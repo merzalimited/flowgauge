@@ -1,0 +1,5 @@
+Key,Status,Resolution,Status Transition,Status Transition.authorDisplayName,Status Transition.authorEmail,Status Transition.date,Status Transition.from,Status Transition.id,Status Transition.to,Status Category Changed,Status Category,Resolved,Created
+TEAM-1,Done,Done,"1002,1001",Alex Stone,,1/11/2025 9:00:00,In Progress,1002,Done,1/11/2025 9:00:00,Done,1/11/2025 9:00:00,1/1/2025 9:00:00
+TEAM-1,Done,Done,"1002,1001",Priya Rao,,1/2/2025 9:00:00,To Do,1001,In Progress,1/11/2025 9:00:00,Done,1/11/2025 9:00:00,1/1/2025 9:00:00
+TEAM-2,To Do,,,,,,,,,1/8/2025 9:00:00,To Do,,1/8/2025 9:00:00
+TEAM-3,Done,Done,2003,Alex Stone,,1/9/2025 9:00:00,In Progress,2003,Done

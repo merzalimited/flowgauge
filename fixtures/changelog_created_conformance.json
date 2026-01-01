@@ -1,0 +1,21 @@
+{
+  "nowMs": 1785300000000,
+  "cases": [
+    { "created": "2026-07-20T09:15:30.250+0300", "expectIso": "2026-07-20T09:15:30.250+0300", "note": "per-issue /changelog shape, invented value: an ISO string passes through VERBATIM, offset and all" },
+    { "created": 1784800000123, "expectIso": "2026-07-23T09:46:40.123Z", "note": "bulkfetch shape, invented value — epoch MILLISECONDS where the spec promises a string" },
+    { "created": 1785200000456, "expectIso": "2026-07-28T00:53:20.456Z", "note": "bulkfetch shape, invented value; its per-issue twin would be 2026-07-28T01:53:20.456+0100 — the same instant in +0100" },
+    { "created": 978307200000, "expectIso": "2001-01-01T00:00:00.000Z", "note": "CHANGELOG_MIN_EPOCH_MS itself — the floor is INCLUSIVE" },
+    { "created": 978307199999, "expectIso": null, "note": "one millisecond below the floor — rejected" },
+    { "created": 1492070429, "expectIso": null, "note": "Atlassian's own docs example: an epoch-SECONDS value that would decode to 1970-01-18 — the exact silent corruption the floor exists to catch" },
+    { "created": 1785386400000, "expectIso": "2026-07-30T04:40:00.000Z", "note": "nowMs + CHANGELOG_FUTURE_SLACK_MS (1 day of clock skew) — the ceiling is INCLUSIVE" },
+    { "created": 1785386400001, "expectIso": null, "note": "one millisecond past the skew ceiling — rejected" },
+    { "created": 1740787200000, "expectIso": "2025-03-01T00:00:00.000Z", "note": "leap pin: 2025 is NOT a leap year, so day 20148 is 1 March" },
+    { "created": 1709251200000, "expectIso": "2024-03-01T00:00:00.000Z", "note": "leap pin: 2024 IS a leap year, so day 19783 is 1 March only after a 29 February" },
+    { "created": -1, "expectIso": null, "note": "negative — rejected, never floored into 1969" },
+    { "created": 1.5, "expectIso": null, "note": "float — rejected, no truncation" },
+    { "created": true, "expectIso": null, "note": "bool — rejected" },
+    { "created": null, "expectIso": null, "note": "missing/null created — rejected LOUDLY, replacing the old silent empty transition date" },
+    { "created": {}, "expectIso": null, "note": "object — rejected" },
+    { "created": [], "expectIso": null, "note": "array — rejected" }
+  ]
+}

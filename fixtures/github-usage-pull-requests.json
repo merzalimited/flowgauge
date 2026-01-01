@@ -1,0 +1,209 @@
+{
+  "inventory": {
+    "total_count": 1,
+    "repositories": [
+      {
+        "node_id": "R_USAGE",
+        "full_name": "octocat/usage-demo",
+        "private": false,
+        "archived": false,
+        "has_issues": false
+      }
+    ]
+  },
+  "metadata": {
+    "node_id": "R_USAGE",
+    "full_name": "octocat/usage-demo",
+    "private": false,
+    "archived": false,
+    "has_issues": false,
+    "default_branch": "develop",
+    "private_payload": "SENTINEL-REST-EXTRA"
+  },
+  "probe": {
+    "data": {
+      "node": {
+        "id": "R_USAGE",
+        "nameWithOwner": "octocat/usage-demo",
+        "pullRequests": {
+          "totalCount": 3,
+          "pageInfo": {
+            "hasNextPage": true,
+            "endCursor": "usage-changed-page-2"
+          },
+          "nodes": [
+            {
+              "id": "PR_MERGED",
+              "number": 44,
+              "title": "Fork work",
+              "state": "MERGED",
+              "isDraft": false,
+              "createdAt": "2026-09-04T10:00:00Z",
+              "closedAt": "2026-09-05T10:00:00Z",
+              "mergedAt": "2026-09-05T10:00:00Z",
+              "updatedAt": "2026-09-05T10:00:00Z",
+              "headRefName": "feature",
+              "headRepository": {
+                "id": "R_FORK",
+                "nameWithOwner": "fork-owner/usage-demo"
+              }
+            },
+            {
+              "id": "PR_CLOSED",
+              "number": 43,
+              "title": "Closed work",
+              "state": "CLOSED",
+              "isDraft": false,
+              "createdAt": "2026-09-02T10:00:00Z",
+              "closedAt": "2026-09-03T10:00:00Z",
+              "mergedAt": null,
+              "updatedAt": "2026-09-03T10:00:00Z",
+              "headRefName": "deleted-branch",
+              "headRepository": null
+            }
+          ]
+        }
+      }
+    }
+  },
+  "repeat_probe": {
+    "data": {
+      "node": {
+        "id": "R_USAGE",
+        "nameWithOwner": "octocat/usage-demo",
+        "pullRequests": {
+          "totalCount": 4,
+          "pageInfo": {
+            "hasNextPage": true,
+            "endCursor": "usage-changed-page-2"
+          },
+          "nodes": [
+            {
+              "id": "PR_NEW",
+              "number": 45,
+              "title": "New work",
+              "state": "OPEN",
+              "isDraft": false,
+              "createdAt": "2026-09-08T10:00:00Z",
+              "closedAt": null,
+              "mergedAt": null,
+              "updatedAt": "2026-09-08T10:00:00Z",
+              "headRefName": "job/8",
+              "headRepository": {
+                "id": "R_USAGE",
+                "nameWithOwner": "octocat/usage-demo"
+              }
+            },
+            {
+              "id": "PR_MERGED",
+              "number": 44,
+              "title": "Fork work, renamed",
+              "state": "MERGED",
+              "isDraft": false,
+              "createdAt": "2026-09-04T10:00:00Z",
+              "closedAt": "2026-09-05T10:00:00Z",
+              "mergedAt": "2026-09-05T10:00:00Z",
+              "updatedAt": "2026-09-06T10:00:00Z",
+              "headRefName": "feature",
+              "headRepository": {
+                "id": "R_FORK",
+                "nameWithOwner": "fork-owner/usage-demo"
+              }
+            },
+            {
+              "id": "PR_CLOSED",
+              "number": 43,
+              "title": "Closed work",
+              "state": "CLOSED",
+              "isDraft": false,
+              "createdAt": "2026-09-02T10:00:00Z",
+              "closedAt": "2026-09-03T10:00:00Z",
+              "mergedAt": null,
+              "updatedAt": "2026-09-03T10:00:00Z",
+              "headRefName": "deleted-branch",
+              "headRepository": null
+            }
+          ]
+        }
+      }
+    }
+  },
+  "pages": [
+    {
+      "data": {
+        "node": {
+          "id": "R_USAGE",
+          "nameWithOwner": "octocat/usage-demo",
+          "pullRequests": {
+            "totalCount": 3,
+            "pageInfo": {
+              "hasNextPage": true,
+              "endCursor": "usage-page-2"
+            },
+            "nodes": [
+              {
+                "id": "PR_OPEN",
+                "number": 42,
+                "title": "Open <work>",
+                "state": "OPEN",
+                "isDraft": true,
+                "createdAt": "2026-09-01T10:00:00Z",
+                "closedAt": null,
+                "mergedAt": null,
+                "headRefName": "job/6",
+                "headRepository": {
+                  "id": "R_USAGE",
+                  "nameWithOwner": "octocat/usage-demo"
+                }
+              },
+              {
+                "id": "PR_CLOSED",
+                "number": 43,
+                "title": "Closed work",
+                "state": "CLOSED",
+                "isDraft": false,
+                "createdAt": "2026-09-02T10:00:00Z",
+                "closedAt": "2026-09-03T10:00:00Z",
+                "mergedAt": null,
+                "headRefName": "deleted-branch",
+                "headRepository": null
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "data": {
+        "node": {
+          "id": "R_USAGE",
+          "nameWithOwner": "octocat/usage-demo",
+          "pullRequests": {
+            "totalCount": 3,
+            "pageInfo": {
+              "hasNextPage": false,
+              "endCursor": null
+            },
+            "nodes": [
+              {
+                "id": "PR_MERGED",
+                "number": 44,
+                "title": "Fork work",
+                "state": "MERGED",
+                "isDraft": false,
+                "createdAt": "2026-09-04T10:00:00Z",
+                "closedAt": "2026-09-05T10:00:00Z",
+                "mergedAt": "2026-09-05T10:00:00Z",
+                "headRefName": "feature",
+                "headRepository": {
+                  "id": "R_FORK",
+                  "nameWithOwner": "fork-owner/usage-demo"
+                }
+              }
+            ]
+          }
+        }
+      }
+    }
+  ]
+}

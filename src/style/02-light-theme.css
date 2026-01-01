@@ -1,0 +1,82 @@
+  /* ── Light theme — applied via data-theme="light" on <html> ─────────────────
+     Overrides the surface/text tokens. The brand --accent (fills, borders,
+     ambient glow) is unchanged across themes, but its TEXT companion
+     --accent-text, the percentile scale (--p50/--p70/--p85/--p95) and the state
+     colours (--good/--warn/--bad) ARE swapped below to darkened text-grade variants
+     (~4.5:1 on white). They colour text, chip edges and accent bars, so labels stay
+     legible in light mode. Data ink (histogram bins, scatter dots, zone fills,
+     percentile LINES) keeps the dark-mode family because it reads the --pNN-rgb
+     channels, which this block leaves alone; canvas label text reads these --pNN
+     through pctText() in 06b-chart-theme.js. See the per-var note just below. */
+  [data-theme="light"] {
+    --standard-bg: #f5f5f7;
+    --bg-rgb: 245 245 247;
+    --standard-surface: #ffffff;
+    --surface-2: #f0f0f5;
+    --standard-border: #d1d1d6;
+    --standard-text: #1d1d1f;
+    --github-mark-color: #000;
+    --standard-text-dim: #48484a;
+    --select-caret: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2.5 4.5 6 8l3.5-3.5' fill='none' stroke='%2348484a' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+    --standard-text-faint: #6b6b70; /* darkened from #86868b: as small text it failed WCAG AA in light (~3.2-3.6:1 on white / #f0f0f5 tab strip); now >=4.5:1. Light block only — dark theme unchanged. (fix/light-accent-text-aa, axe color-contrast) */
+    /* Text-grade family for the percentile scale and the state colours. The dark-mode
+       hues (#6bbf89/#a8c878/#e9c46a/#e76f51) sit at ~1.6–3:1 on white, and amber is
+       illegible as small text, so these keep each hue's identity and darken to ~4.5:1+.
+       They apply ONLY where the vars are used as text, chip edges or accent bars; data
+       ink (histogram bins, scatter dots, zone fills, percentile LINES on canvas) keeps
+       the dark-mode family (canvas label TEXT reads these vars through pctText() in
+       06b-chart-theme.js). --good, --warn, --p50, --p70 and --p85 clear 4.5:1 on white,
+       the page grey, --surface-2 and the headline tile's gradient, held by
+       tests/light-accent-text.spec.ts. */
+    --good: #2a754c;
+    --warn: #8a5d00;
+    --bad: #a43f25;
+    --p50: #2a754c;
+    --p70: #587026;
+    --p85: #8a5d00;
+    --p95: #b9472a;
+    /* Accent as text: a darkened steel blue of the same hue (the #6c91c2 brand
+       blue is only ~3.3:1 as text). Tuned to clear WCAG AA (4.5:1) on EVERY
+       surface it lands on, not just white (~6.6:1): also the light page grey
+       (#f5f5f7, ~6.0:1) and the faint accent-tinted badges (.inferred-badge,
+       the snapshot "current" pill) whose 12–15% blue wash composites to ~5.3:1.
+       Drives the SLE headline label, the active-tab label/sublabel, and every
+       other accent-coloured label; brand --accent above keeps the blue for fills. */
+    --accent-text: #3a5f8c;
+    /* The backdrop dims harder on light: 0.4 black over a white page leaves the
+       dashboard competing with the modal. */
+    --backdrop: rgb(0 0 0 / 0.55);
+    --chart-grid: rgba(0, 0, 0, 0.08);
+    --chart-neutral-exception-rgb: var(--chart-neutral-rgb);
+    /* Elevation lightens: the dark alphas look heavy on a white surface. */
+    --shadow-raised: 0 1px 3px rgb(0 0 0 / 0.12);
+    --shadow-overlay: 0 16px 40px rgb(0 0 0 / 0.16);
+    --shadow-modal: 0 24px 64px rgb(0 0 0 / 0.24);
+    --bd-1-rgb: 96 64 160;
+    --bd-2-rgb: 8 109 126;
+    --bd-3-rgb: 165 38 108;
+    --bd-4-rgb: 41 95 159;
+    --bd-5-rgb: 120 27 126;
+    --bd-6-rgb: 96 138 181;
+    --bd-other-rgb: 100 110 124;
+    --usage-flow-surface: #f3f3f5;
+    --usage-flow-popover: #ffffff;
+    --usage-flow-text: #1d1d1f;
+    --usage-flow-muted: #47474a;
+    --usage-flow-codex: #1f63d6;
+    --usage-flow-claude: #b86b45;
+    --usage-flow-antigravity: #6a3fb5;
+    --usage-flow-unknown: #586274;
+    --usage-flow-other: #267144;
+    --usage-flow-unlinked: #a5266c;
+    --usage-heat-0: #f0f0f5;
+    --usage-heat-1: #ced7e2;
+    --usage-heat-2: #a6b7cb;
+    --usage-heat-3: #758faf;
+    --usage-heat-4: #446792;
+    --cat-todo-rgb: 41 95 159;
+    --cat-active-rgb: 96 64 160;
+    --cat-wait-rgb: 165 38 108;
+    --cat-done-rgb: 8 109 126;
+    --cat-abandoned-rgb: 88 97 109;
+  }

@@ -1,0 +1,41 @@
+{
+  "_comment": "FROZEN — do not regenerate. CSV-kind Dexie snapshot written by an older app version. See fixtures/frozen-saves/README.md. All asserted settings deliberately differ from state.js defaults so a dropped read-side field fails the test.",
+  "meta": {
+    "id": "frozen-csv-v1",
+    "name": "Frozen CSV save (v1)",
+    "createdAt": "2025-03-21T10:00:00.000Z",
+    "rowCount": 4,
+    "csvName": "frozen.csv",
+    "sizeKb": 1,
+    "kind": "csv"
+  },
+  "blob": {
+    "id": "frozen-csv-v1",
+    "ts": "2025-03-21T10:00:00.000Z",
+    "csv": "Issue key,Issue Type,Summary,Status,Status Category,Resolution,Priority,Created,Resolved\nFRZ-1,Story,Login page,Done,Done,Done,High,01/Mar/25 9:00 AM,10/Mar/25 5:00 PM\nFRZ-2,Story,Signup flow,Done,Done,Done,Medium,05/Mar/25 9:00 AM,18/Mar/25 5:00 PM\nFRZ-3,Bug,Crash on save,In Progress,In Progress,,High,12/Mar/25 9:00 AM,\nFRZ-4,Story,Dark mode,To Do,To Do,,Low,20/Mar/25 9:00 AM,\n",
+    "settings": {
+      "filters": { "type": ["Story"] },
+      "dateRange": { "from": "2025-03-01T00:00:00.000Z", "to": "2025-03-31T00:00:00.000Z" },
+      "completionRule": "resolution",
+      "abandonedRule": "discarded",
+      "throughputPeriod": "day",
+      "slashDateOverride": "dmy",
+      "excludeTasksSubtasks": false,
+      "systemLTExcludeUnworked": true,
+      "activeTab": "forecast",
+      "statusCategoriesById": { "To Do": "todo", "In Progress": "wait", "Done": "done" },
+      "statusIdNames": { "To Do": "To Do", "In Progress": "In Progress", "Done": "Done" },
+      "_workflowDefinition_note": "Two deliberate non-inferable signals pin the workflowDefinition read specifically (not the redundant statusCategoriesById→overrides read): (1) In Progress is categorised 'wait', which DIFFERS from what Jira's 'Status Category' column would infer ('active'); (2) its stage is RENAMED 'Doing' — a custom name the default-derived def (which names stages after the status) can't produce. Drop the workflowDefinition read and the stage reverts to name 'In Progress' → the stage-name assertion goes red; drop BOTH category reads and In Progress reverts to 'active' → the cats assertion goes red.",
+      "workflowDefinition": {
+        "stages": [
+          { "id": "stg_todo", "name": "To Do", "category": "todo", "statuses": ["To Do"] },
+          { "id": "stg_prog", "name": "Doing", "category": "wait", "statuses": ["In Progress"] },
+          { "id": "stg_done", "name": "Done", "category": "done", "statuses": ["Done"] }
+        ],
+        "commitmentStageIndex": 1,
+        "doneStageIndex": 2
+      },
+      "projectTitle": "Frozen Board v1"
+    }
+  }
+}

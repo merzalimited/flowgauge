@@ -1,0 +1,431 @@
+{
+  "note": "Verdict contract for the continuous parity probe (probe_signature / probe_verdict in src-tauri/src/jira/changelog.rs). Every case carries the two halves the probe compares, INDEPENDENTLY hand-authored in their own raw on-the-wire shape and parsed by the real production parsers in the test: the bulk half is a /changelog/bulkfetch page whose `created` is epoch MILLISECONDS, the per-issue half is a /issue/{key}/changelog page whose `created` is the OFFSET-BEARING ISO string production actually returns (+0100, never normalised to UTC-Z). A case that needs one also carries `bulkRecheckPage`, the FRESH bulk re-fetch the probe issues for that single issue when the first comparison disagrees — same raw /changelog/bulkfetch page shape, same parser, so the recheck compares like with like and no timestamp is ever compared across transports. Neither half is derived from the other and no shared helper builds both — a shared builder is exactly why an earlier attempt at this probe unit-tested green while its comparison could never have agreed in production. Case 1 is the anchor: the same instant rendered both ways must still read Agree, so it goes red the moment anyone reintroduces a `created` comparison. Epoch/ISO pairs verified against `node -e 'console.log(new Date(MS).toISOString())'`; every epoch sits inside normalize_history_created's accept window relative to nowMs.",
+  "nowMs": 1785300000000,
+  "flagField": "customfield_10021",
+  "cases": [
+    {
+      "note": "AGREE across different `created` renderings: identical items, bulk epoch 1784000000000/1784006400123 against the per-issue +0100 strings for the SAME two instants. No recheck is supplied because agreement never fetches one",
+      "issueId": "20001",
+      "verdict": "Agree",
+      "bulkPage": {
+        "issueChangeLogs": [
+          {
+            "issueId": "20001",
+            "changeHistories": [
+              {
+                "created": 1784000000000,
+                "author": { "displayName": "Ada Lovelace" },
+                "items": [
+                  { "field": "status", "fieldId": "status", "fromString": "To Do", "toString": "In Progress" }
+                ]
+              },
+              {
+                "created": 1784006400123,
+                "author": { "displayName": "Ada Lovelace" },
+                "items": [
+                  { "field": "Flagged", "fieldId": "customfield_10021", "fromString": "null", "toString": "Impediment" }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "perIssuePage": {
+        "values": [
+          {
+            "created": "2026-07-14T04:33:20.000+0100",
+            "author": { "displayName": "Ada Lovelace" },
+            "items": [
+              { "field": "status", "fieldId": "status", "fromString": "To Do", "toString": "In Progress" }
+            ]
+          },
+          {
+            "created": "2026-07-14T06:20:00.123+0100",
+            "author": { "displayName": "Ada Lovelace" },
+            "items": [
+              { "field": "Flagged", "fieldId": "customfield_10021", "fromString": "null", "toString": "Impediment" }
+            ]
+          }
+        ],
+        "isLast": true,
+        "total": 2,
+        "startAt": 0
+      }
+    },
+    {
+      "note": "MISMATCH: a fieldIds filter dropped the flag items — bulk carries only the status item, the per-issue feed carries the status item AND the flag pair, and the fresh bulk re-fetch drops them AGAIN. That is the broken-filter shape: a filter selects the same way on every request, so no amount of concurrent activity can excuse it",
+      "issueId": "20002",
+      "verdict": "Mismatch",
+      "bulkPage": {
+        "issueChangeLogs": [
+          {
+            "issueId": "20002",
+            "changeHistories": [
+              {
+                "created": 1784100000000,
+                "author": { "displayName": "Grace Hopper" },
+                "items": [
+                  { "field": "status", "fieldId": "status", "fromString": "In Progress", "toString": "In Review" }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "perIssuePage": {
+        "values": [
+          {
+            "created": "2026-07-15T08:20:00.000+0100",
+            "author": { "displayName": "Grace Hopper" },
+            "items": [
+              { "field": "status", "fieldId": "status", "fromString": "In Progress", "toString": "In Review" },
+              { "field": "Flagged", "fieldId": "customfield_10021", "fromString": "null", "toString": "Impediment" },
+              { "field": "Flagged", "fieldId": "customfield_10021", "fromString": "Impediment", "toString": "" }
+            ]
+          }
+        ],
+        "isLast": true,
+        "total": 1,
+        "startAt": 0
+      },
+      "bulkRecheckPage": {
+        "issueChangeLogs": [
+          {
+            "issueId": "20002",
+            "changeHistories": [
+              {
+                "created": 1784100000000,
+                "author": { "displayName": "Grace Hopper" },
+                "items": [
+                  { "field": "status", "fieldId": "status", "fromString": "In Progress", "toString": "In Review" }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "note": "CONCURRENT UPDATE: the first bulk drain missed a whole history (the flag add) that the per-issue feed has, and the fresh bulk re-fetch now carries it too — bulk and the per-issue ground truth agree once both are read after the edit, so the issue changed mid-pull rather than the filter being broken",
+      "issueId": "20003",
+      "verdict": "ConcurrentUpdate",
+      "bulkPage": {
+        "issueChangeLogs": [
+          {
+            "issueId": "20003",
+            "changeHistories": [
+              {
+                "created": 1784210000456,
+                "author": { "displayName": "Alan Turing" },
+                "items": [
+                  { "field": "status", "fieldId": "status", "fromString": "To Do", "toString": "In Progress" }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "perIssuePage": {
+        "values": [
+          {
+            "created": "2026-07-16T14:53:20.456+0100",
+            "author": { "displayName": "Alan Turing" },
+            "items": [
+              { "field": "status", "fieldId": "status", "fromString": "To Do", "toString": "In Progress" }
+            ]
+          },
+          {
+            "created": "2026-07-16T15:10:00.000+0100",
+            "author": { "displayName": "Alan Turing" },
+            "items": [
+              { "field": "Flagged", "fieldId": "customfield_10021", "fromString": "null", "toString": "Impediment" }
+            ]
+          }
+        ],
+        "isLast": true,
+        "total": 2,
+        "startAt": 0
+      },
+      "bulkRecheckPage": {
+        "issueChangeLogs": [
+          {
+            "issueId": "20003",
+            "changeHistories": [
+              {
+                "created": 1784210000456,
+                "author": { "displayName": "Alan Turing" },
+                "items": [
+                  { "field": "status", "fieldId": "status", "fromString": "To Do", "toString": "In Progress" }
+                ]
+              },
+              {
+                "created": 1784211000000,
+                "author": { "displayName": "Alan Turing" },
+                "items": [
+                  { "field": "Flagged", "fieldId": "customfield_10021", "fromString": "null", "toString": "Impediment" }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "note": "AGREE under reordering: the same two histories and the same item multiset, delivered flag-first by one transport and status-first by the other, with the two status items swapped inside their history too. No recheck is supplied",
+      "issueId": "20004",
+      "verdict": "Agree",
+      "bulkPage": {
+        "issueChangeLogs": [
+          {
+            "issueId": "20004",
+            "changeHistories": [
+              {
+                "created": 1784300000789,
+                "author": { "displayName": "Ada Lovelace" },
+                "items": [
+                  { "field": "status", "fieldId": "status", "fromString": "To Do", "toString": "In Progress" },
+                  { "field": "status", "fieldId": "status", "fromString": "In Progress", "toString": "In Review" }
+                ]
+              },
+              {
+                "created": 1784390400500,
+                "author": { "displayName": "Ada Lovelace" },
+                "items": [
+                  { "field": "Flagged", "fieldId": "customfield_10021", "fromString": "Impediment", "toString": "" }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "perIssuePage": {
+        "values": [
+          {
+            "created": "2026-07-18T17:00:00.500+0100",
+            "author": { "displayName": "Ada Lovelace" },
+            "items": [
+              { "field": "Flagged", "fieldId": "customfield_10021", "fromString": "Impediment", "toString": "" }
+            ]
+          },
+          {
+            "created": "2026-07-17T15:53:20.789+0100",
+            "author": { "displayName": "Ada Lovelace" },
+            "items": [
+              { "field": "status", "fieldId": "status", "fromString": "In Progress", "toString": "In Review" },
+              { "field": "status", "fieldId": "status", "fromString": "To Do", "toString": "In Progress" }
+            ]
+          }
+        ],
+        "isLast": true,
+        "total": 2,
+        "startAt": 0
+      }
+    },
+    {
+      "note": "MISMATCH on history COUNT: the item multiset is identical, but bulk carries both status items in ONE history while the per-issue feed carries one item per history — a whole dropped history must not hide behind items that duplicate another's. The re-fetch returns the same single history, so the count still differs",
+      "issueId": "20005",
+      "verdict": "Mismatch",
+      "bulkPage": {
+        "issueChangeLogs": [
+          {
+            "issueId": "20005",
+            "changeHistories": [
+              {
+                "created": 1784000000000,
+                "author": { "displayName": "Grace Hopper" },
+                "items": [
+                  { "field": "status", "fieldId": "status", "fromString": "To Do", "toString": "In Progress" },
+                  { "field": "status", "fieldId": "status", "fromString": "To Do", "toString": "In Progress" }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "perIssuePage": {
+        "values": [
+          {
+            "created": "2026-07-14T04:33:20.000+0100",
+            "author": { "displayName": "Grace Hopper" },
+            "items": [
+              { "field": "status", "fieldId": "status", "fromString": "To Do", "toString": "In Progress" }
+            ]
+          },
+          {
+            "created": "2026-07-14T06:20:00.123+0100",
+            "author": { "displayName": "Grace Hopper" },
+            "items": [
+              { "field": "status", "fieldId": "status", "fromString": "To Do", "toString": "In Progress" }
+            ]
+          }
+        ],
+        "isLast": true,
+        "total": 2,
+        "startAt": 0
+      },
+      "bulkRecheckPage": {
+        "issueChangeLogs": [
+          {
+            "issueId": "20005",
+            "changeHistories": [
+              {
+                "created": 1784000000000,
+                "author": { "displayName": "Grace Hopper" },
+                "items": [
+                  { "field": "status", "fieldId": "status", "fromString": "To Do", "toString": "In Progress" },
+                  { "field": "status", "fieldId": "status", "fromString": "To Do", "toString": "In Progress" }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "note": "MISMATCH on `null` vs \"null\": the bulk half's flag add carries a JSON null fromString, the per-issue half's carries the literal string \"null\" that the real flag ON event uses — a token-collapsing signature would call these equal and hide a real content difference. The re-fetch renders it as JSON null again",
+      "issueId": "20006",
+      "verdict": "Mismatch",
+      "bulkPage": {
+        "issueChangeLogs": [
+          {
+            "issueId": "20006",
+            "changeHistories": [
+              {
+                "created": 1784210000456,
+                "author": { "displayName": "Alan Turing" },
+                "items": [
+                  { "field": "Flagged", "fieldId": "customfield_10021", "fromString": null, "toString": "Impediment" }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "perIssuePage": {
+        "values": [
+          {
+            "created": "2026-07-16T14:53:20.456+0100",
+            "author": { "displayName": "Alan Turing" },
+            "items": [
+              { "field": "Flagged", "fieldId": "customfield_10021", "fromString": "null", "toString": "Impediment" }
+            ]
+          }
+        ],
+        "isLast": true,
+        "total": 1,
+        "startAt": 0
+      },
+      "bulkRecheckPage": {
+        "issueChangeLogs": [
+          {
+            "issueId": "20006",
+            "changeHistories": [
+              {
+                "created": 1784210000456,
+                "author": { "displayName": "Alan Turing" },
+                "items": [
+                  { "field": "Flagged", "fieldId": "customfield_10021", "fromString": null, "toString": "Impediment" }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "note": "MISMATCH when the re-fetch disagrees in a NEW way: it matches neither the original bulk answer (which dropped the flag add) nor the per-issue feed, because it now reports a status move nobody else saw. Only agreement with the per-issue ground truth excuses a disagreement — a re-fetch that merely differs from the first one is churn, not an alibi",
+      "issueId": "20007",
+      "verdict": "Mismatch",
+      "bulkPage": {
+        "issueChangeLogs": [
+          {
+            "issueId": "20007",
+            "changeHistories": [
+              {
+                "created": 1784300000789,
+                "author": { "displayName": "Grace Hopper" },
+                "items": [
+                  { "field": "status", "fieldId": "status", "fromString": "In Progress", "toString": "In Review" }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "perIssuePage": {
+        "values": [
+          {
+            "created": "2026-07-17T15:53:20.789+0100",
+            "author": { "displayName": "Grace Hopper" },
+            "items": [
+              { "field": "status", "fieldId": "status", "fromString": "In Progress", "toString": "In Review" },
+              { "field": "Flagged", "fieldId": "customfield_10021", "fromString": "null", "toString": "Impediment" }
+            ]
+          }
+        ],
+        "isLast": true,
+        "total": 1,
+        "startAt": 0
+      },
+      "bulkRecheckPage": {
+        "issueChangeLogs": [
+          {
+            "issueId": "20007",
+            "changeHistories": [
+              {
+                "created": 1784300000789,
+                "author": { "displayName": "Grace Hopper" },
+                "items": [
+                  { "field": "status", "fieldId": "status", "fromString": "In Review", "toString": "Done" }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "note": "MISMATCH when the re-fetch is ABSENT for this issue: the page parses and answers for a DIFFERENT id, so bulk answered once and then did not answer at all — not agreement, and not a fetch failure either. The per-issue half is deliberately an EMPTY changelog, so an absent re-fetch read as an empty one would flip this case to ConcurrentUpdate and the case itself catches that drift",
+      "issueId": "20008",
+      "verdict": "Mismatch",
+      "bulkPage": {
+        "issueChangeLogs": [
+          {
+            "issueId": "20008",
+            "changeHistories": [
+              {
+                "created": 1784100000000,
+                "author": { "displayName": "Ada Lovelace" },
+                "items": [
+                  { "field": "status", "fieldId": "status", "fromString": "To Do", "toString": "In Progress" }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      "perIssuePage": {
+        "values": [],
+        "isLast": true,
+        "total": 0,
+        "startAt": 0
+      },
+      "bulkRecheckPage": {
+        "issueChangeLogs": [
+          {
+            "issueId": "20009",
+            "changeHistories": [
+              {
+                "created": 1784400000321,
+                "author": { "displayName": "Ada Lovelace" },
+                "items": [
+                  { "field": "status", "fieldId": "status", "fromString": "In Review", "toString": "Done" }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

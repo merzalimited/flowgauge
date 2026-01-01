@@ -1,0 +1,82 @@
+  /* Banners and notifications. */
+  .error-banner {
+    background: rgb(var(--p95-rgb) / 0.15);
+    border: 1px solid var(--bad);
+    color: var(--bad);
+    padding: var(--space-3) var(--space-4);
+    border-radius: var(--r-sm);
+    margin-bottom: var(--space-4);
+    font-size: var(--fs-md);
+    display: flex;
+    align-items: flex-start;
+    gap: var(--space-3);
+  }
+  .error-banner-message { flex: 1; }
+  /* Page-level data-quality banner — promoted from inside Lead Time card */
+  .page-banner {
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: var(--r-lg);
+    padding: var(--space-3) var(--space-4);
+    margin-bottom: var(--space-4);
+    display: flex;
+    align-items: flex-start;
+    gap: var(--space-3);
+    font-size: var(--fs-md);
+  }
+  .page-banner .pb-icon {
+    flex-shrink: 0;
+    color: var(--text);
+    margin-top: 1px;
+  }
+  .page-banner .pb-body { flex: 1; min-width: 0; line-height: var(--lh-normal); color: var(--text); }
+  .page-banner .pb-body strong { font-weight: var(--fw-bold); }
+  .page-banner .pb-detail {
+    color: var(--text-dim);
+    font-size: var(--fs-base);
+    margin-top: var(--space-1);
+    display: none;
+  }
+  .page-banner.expanded .pb-detail { display: block; }
+  /* Info variant — an accent icon for "limited" rather than "broken".
+     Uses the same chrome as the warning variant so the layout doesn't shift;
+     we just lean on the icon and copy to set the tone. */
+  .page-banner.info .pb-icon { color: var(--accent-text); }
+  .page-banner .pb-headline { font-weight: var(--fw-semibold); margin-bottom: var(--space-1); }
+  .page-banner .pb-line { color: var(--text-dim); margin-top: var(--space-1); font-size: var(--fs-base); }
+  .page-banner .pb-line strong { color: var(--text); font-weight: var(--fw-semibold); }
+  .page-banner .pb-detail h5 { font-size: var(--fs-base); font-weight: var(--fw-semibold); color: var(--text); margin: var(--space-3) 0 var(--space-1); letter-spacing: 0.02em; }
+  .page-banner .pb-detail p { margin: 0 0 var(--space-1-5); }
+  .page-banner .pb-actions {
+    display: flex;
+    gap: var(--space-2);
+    flex-shrink: 0;
+    align-items: center;
+  }
+  /* A banner brought back by Show: it lands just under the sticky chrome, and a pointer reveal draws
+     the same ring the global :focus-visible rule gives a keyboard one, so the reader sees which arrived. */
+  .is-revealed { scroll-margin-top: calc(var(--chrome-h, 0px) + var(--space-2)); }
+  .is-revealed:focus { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+  .page-banner .pb-dateorder { display: inline-flex; gap: var(--space-1); }
+  /* Notifications panel rows (the panel chrome itself reuses .snapshot-panel). */
+  .notif-panel .notif-row {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    justify-content: space-between;
+    padding: var(--space-3) var(--space-4);
+    border-bottom: 1px solid rgb(var(--wash-rgb) / 0.03);
+  }
+  .notif-panel .notif-row:last-child { border-bottom: none; }
+  .notif-panel .notif-label { font-size: var(--fs-base); color: var(--text-dim); line-height: var(--lh-snug); }
+  .notif-panel .notif-empty { padding: var(--space-4); color: var(--text-faint); font-size: var(--fs-base); }
+  /* Phone: after the base rules above, at their specificity. */
+  @media (max-width: 700px) {
+    /* Page-banner action rows can hold several buttons (e.g. the onboarding card's
+       "Looks right" + "Review setup" + "Why?" + dismiss). On phones drop the whole
+       action group onto its OWN full-width row beneath the body (flex-basis:100%), with
+       the buttons themselves wrapping — so the body keeps full width and nothing forces
+       horizontal overflow (the no-sideways-scroll guard). */
+    .page-banner { flex-wrap: wrap; }
+    .page-banner .pb-actions { flex-basis: 100%; flex-wrap: wrap; margin-top: var(--space-2); }
+  }

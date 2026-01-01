@@ -1,0 +1,15 @@
+# Deterministic first-party line endings. Fixture, vendor, and third-party bytes
+# are evidence/artifacts and are never normalized.
+* text=auto eol=lf
+fixtures/** -text
+vendor/** -text
+src-tauri/THIRD-PARTY-RUST-LICENSES.txt -text
+
+# Generated artifacts: the concatenated deliverable and the inlined shell pieces. linguist-generated
+# collapses them in pull-request views and lets a reviewer judge an
+# artifact-heavy PR on its source rather than on the concatenation.
+index.html linguist-generated=true
+# The page is rebuilt from src/, never merged: Git stops the merge, then run `npm run build` and add the page.
+index.html -merge
+src/shell/01-fonts.html linguist-generated=true
+src/shell/02-vendor-libs.html linguist-generated=true

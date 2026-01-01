@@ -1,0 +1,10 @@
+{
+  "resolvedFlagField": "customfield_10300",
+  "cases": [
+    { "note": "re-provisioned id, non-flag localized label (THE incident)", "item": { "fieldId": "customfield_10300", "field": "Markiert" }, "isFlag": true },
+    { "note": "old default id, non-flag label — keys on RESOLVED id not hardcoded default", "item": { "fieldId": "customfield_10021", "field": "description" }, "isFlag": false },
+    { "note": "label starts flag, id != resolved", "item": { "fieldId": "customfield_99999", "field": "Flagged" }, "isFlag": true },
+    { "note": "status transition — flag predicate drops it (Rust keeps as transport)", "item": { "field": "status" }, "isFlag": false },
+    { "note": "unrelated noise", "item": { "field": "description" }, "isFlag": false }
+  ]
+}

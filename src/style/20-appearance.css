@@ -1,0 +1,20 @@
+  /* ── Appearance — popover panel ──────────────────────────────────────────
+     App-level chrome (theme + CVD palette), NOT analysis state: the button
+     lives in the always-visible header — not the data-gated viewmode strip,
+     not the Filters drawer — so it's reachable from the empty-state
+     storefront too (its spacing rule is in 11-header.css). The panel reuses
+     the snapshot-panel chrome. */
+  .appearance-note { margin: 0; font-size: var(--fs-sm); color: var(--text-dim); }
+  .appearance-panel { width: 330px; }
+  .appearance-panel .snapshot-panel-body {
+    padding: var(--space-3) var(--space-4);
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+  }
+  .appearance-panel .completion-rule { flex-wrap: wrap; }
+  /* With four options (the desktop's Omarchy one showing) the group takes the row under its label and the
+     buttons share it equally; the web's three stay beside the label as they are. */
+  .appearance-panel #themeToggle:has([data-theme-val="omarchy"]:not([hidden])) { flex: 1 1 100%; min-width: 0; }
+  .appearance-panel #themeToggle:has([data-theme-val="omarchy"]:not([hidden])) button { flex: 1 1 0; min-width: 0; padding-inline: var(--space-1-5); }
+

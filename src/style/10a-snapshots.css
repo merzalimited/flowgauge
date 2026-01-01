@@ -1,0 +1,150 @@
+  /* Snapshots: the popover panel chrome every popover panel reuses, then the Snapshot panel. */
+  /* Snapshot panel — slides down from the viewmode strip when the button is clicked.
+     Lives as an absolute-positioned dropdown anchored to the strip. */
+  .snapshot-panel {
+    position: fixed;
+    z-index: var(--z-popover);
+    border-radius: var(--r-lg);
+    width: 420px;
+    max-width: calc(100vw - 32px);
+    overflow: hidden;
+    opacity: 0;
+    pointer-events: none;
+    transform: translateY(-6px);
+    transition: opacity var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease);
+  }
+  #snapshotPanel {
+    max-height: calc(100vh - var(--chrome-h, 0px) - var(--space-1-5) - var(--space-4));
+    overflow-y: auto;
+    box-sizing: border-box;
+    scroll-padding-bottom: var(--space-4);
+  }
+  #snapshotPanel > .snapshot-panel-body { max-height: none; overflow: visible; }
+  .snapshot-panel.open {
+    opacity: 1;
+    pointer-events: auto;
+    transform: translateY(0);
+  }
+  .snapshot-panel-header {
+    padding: var(--space-4);
+    border-bottom: 1px solid var(--border);
+    background: var(--surface-2);
+  }
+  .snapshot-panel-header h3 {
+    font-family: var(--font-display);
+    font-size: var(--fs-lg);
+    margin: 0 0 var(--space-0-5);
+    font-weight: var(--fw-semibold);
+    letter-spacing: -0.01em;
+  }
+  .snapshot-panel-header p {
+    font-size: var(--fs-base);
+    color: var(--text-dim);
+    margin: 0;
+    line-height: var(--lh-snug);
+  }
+  .snapshot-panel-body {
+    max-height: 340px;
+    overflow-y: auto;
+    padding: var(--space-1-5) 0;
+  }
+  .snapshot-row {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    overflow-wrap: anywhere;
+    gap: var(--space-2);
+    align-items: center;
+    padding: var(--space-3) var(--space-4);
+    border-bottom: 1px solid rgb(var(--wash-rgb) / 0.03);
+    cursor: pointer;
+    transition: background-color var(--dur-fast) var(--ease);
+  }
+  .snapshot-row:hover { background: rgb(var(--wash-rgb) / 0.03); }
+  .snapshot-row:last-child { border-bottom: none; }
+  .snapshot-row.current { background: rgb(var(--accent-rgb) / 0.05); }
+  .snapshot-row.current .snapshot-name::after {
+    content: 'current';
+    font-family: var(--font-mono);
+    font-size: var(--fs-2xs);
+    margin-left: var(--space-2);
+    font-weight: var(--fw-bold);
+    vertical-align: middle;
+  }
+  .snapshot-name {
+    font-size: var(--fs-md);
+    color: var(--text);
+    font-weight: var(--fw-medium);
+    margin-bottom: var(--space-0-5);
+  }
+  .snapshot-meta {
+    font-family: var(--font-mono);
+    font-size: var(--fs-xs);
+    color: var(--text-faint);
+    letter-spacing: 0.05em;
+  }
+  .snapshot-actions {
+    display: flex;
+    gap: var(--space-1-5);
+    align-items: center;
+  }
+  /* The in-row Rename edit + Delete confirm — stands in for window.prompt/confirm
+     (silently dead on the desktop build's WKUIDelegate, and in headless Chromium).
+     .snapshot-name-input reuses the .snapshot-save input look; Confirm is .btn-danger. */
+  .snapshot-name-input {
+    width: 100%;
+    background: var(--surface);
+    border: 1px solid var(--accent);
+    color: var(--text);
+    border-radius: var(--r-sm);
+    padding: var(--space-1) var(--space-2);
+    font-size: var(--fs-md);
+    font-family: var(--font-ui);
+  }
+  .delete-confirm-label {
+    font-size: var(--fs-xs);
+    color: var(--text-dim);
+    white-space: nowrap;
+  }
+  .snapshot-save {
+    padding: var(--space-4);
+    border-top: 1px solid var(--border);
+    background: var(--surface-2);
+    display: flex;
+    gap: var(--space-2);
+    align-items: center;
+  }
+  .snapshot-save input {
+    flex: 1;
+    min-width: 0;
+    background: var(--surface);
+    border: 1px solid var(--control-border);
+    color: var(--text);
+    border-radius: var(--r-sm);
+    padding: var(--space-2);
+    font-size: var(--fs-base);
+    font-family: var(--font-ui);
+  }
+  .snapshot-save input:focus { border-color: var(--accent); }
+  .snapshot-empty {
+    padding: var(--space-5) var(--space-4);
+    text-align: center;
+    color: var(--text-dim);
+    font-size: var(--fs-base);
+    font-style: italic;
+  }
+  .snapshot-quota {
+    font-family: var(--font-ui);
+    font-size: var(--fs-sm);
+    line-height: var(--lh-snug);
+    color: var(--text-faint);
+    padding: var(--space-1-5) var(--space-4);
+    text-align: left;
+  }
+  .snapshot-storage-details {
+    font-size: var(--fs-sm);
+    color: var(--text-dim);
+    line-height: var(--lh-snug);
+    padding: 0 var(--space-4) var(--space-1-5);
+  }
+  .snapshot-storage-details summary { width: fit-content; min-height: 24px; cursor: pointer; }
+  .snapshot-storage-details p { margin: var(--space-1) 0 0; }

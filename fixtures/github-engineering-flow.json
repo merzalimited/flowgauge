@@ -1,0 +1,980 @@
+{
+  "provenance": "Hand-authored SYNTHETIC pull request review pages in GitHub's GraphQL envelope, and deployment, status, closed pull request and commit answers in GitHub's REST and GraphQL shapes, never captured from a real repository and never reader output; identities, logins, commit ids and dates are invented, and every expected value was worked by hand from the pages",
+  "repository": {
+    "installationId": 101,
+    "id": "R_REPOSITORY",
+    "nameWithOwner": "octo-team/flow",
+    "isPrivate": true,
+    "isArchived": true,
+    "hasIssues": true
+  },
+  "inventory": {
+    "total_count": 1,
+    "repositories": [
+      {
+        "node_id": "R_REPOSITORY",
+        "full_name": "octo-team/flow",
+        "private": true,
+        "archived": true,
+        "has_issues": true
+      }
+    ]
+  },
+  "multiInventory": {
+    "total_count": 3,
+    "repositories": [
+      { "node_id": "R_FAILS_500", "full_name": "octo-team/five", "private": true, "archived": false, "has_issues": true },
+      { "node_id": "R_FAILS_404", "full_name": "octo-team/four", "private": true, "archived": false, "has_issues": true },
+      { "node_id": "R_REPOSITORY", "full_name": "octo-team/flow", "private": true, "archived": true, "has_issues": true }
+    ]
+  },
+  "pages": [
+    {
+      "data": {
+        "node": {
+          "id": "R_REPOSITORY",
+          "nameWithOwner": "octo-team/flow",
+          "pullRequests": {
+            "totalCount": 3,
+            "pageInfo": { "hasNextPage": true, "endCursor": "engineering-page-2" },
+            "nodes": [
+              {
+                "id": "PR_FLOW_12",
+                "number": 12,
+                "state": "OPEN",
+                "isDraft": true,
+                "createdAt": "2026-08-20T09:00:00Z",
+                "mergedAt": null,
+                "closedAt": null,
+                "author": { "__typename": "User", "login": "octo-author" },
+                "title": "SENTINEL-TITLE",
+                "body": "SENTINEL-BODY",
+                "reviews": { "pageInfo": { "hasNextPage": false }, "nodes": [] },
+                "draftEvents": { "pageInfo": { "hasNextPage": false }, "nodes": [] }
+              },
+              {
+                "id": "PR_FLOW_11",
+                "number": 11,
+                "state": "MERGED",
+                "isDraft": false,
+                "createdAt": "2026-08-10T09:00:00Z",
+                "mergedAt": "2026-08-12T15:00:00Z",
+                "closedAt": "2026-08-12T15:00:00Z",
+                "author": { "__typename": "User", "login": "Octo-Author" },
+                "reviews": {
+                  "pageInfo": { "hasNextPage": false },
+                  "nodes": [
+                    { "state": "COMMENTED", "submittedAt": "2026-08-10T10:00:00Z", "author": { "__typename": "Bot", "login": "review-bot" } },
+                    { "state": "APPROVED", "submittedAt": "2026-08-11T09:30:00Z", "author": { "__typename": "User", "login": "mona-reviewer" } },
+                    { "state": "CHANGES_REQUESTED", "submittedAt": "2026-08-11T13:00:00Z", "author": { "__typename": "User", "login": "mona-reviewer" } },
+                    { "state": "APPROVED", "submittedAt": "2026-08-12T10:00:00Z", "author": { "__typename": "User", "login": "mona-reviewer" } }
+                  ]
+                },
+                "draftEvents": {
+                  "pageInfo": { "hasNextPage": false },
+                  "nodes": [
+                    { "__typename": "ReadyForReviewEvent", "createdAt": "2026-08-10T12:00:00Z" }
+                  ]
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "data": {
+        "node": {
+          "id": "R_REPOSITORY",
+          "nameWithOwner": "octo-team/flow",
+          "pullRequests": {
+            "totalCount": 3,
+            "pageInfo": { "hasNextPage": false, "endCursor": null },
+            "nodes": [
+              {
+                "id": "PR_FLOW_10",
+                "number": 10,
+                "state": "CLOSED",
+                "isDraft": false,
+                "createdAt": "2026-08-01T09:00:00Z",
+                "mergedAt": null,
+                "closedAt": "2026-08-05T09:00:00Z",
+                "author": { "__typename": "User", "login": "octo-author" },
+                "reviews": {
+                  "pageInfo": { "hasNextPage": false },
+                  "nodes": [
+                    { "state": "COMMENTED", "submittedAt": "2026-08-02T09:00:00Z", "author": { "__typename": "User", "login": "OCTO-AUTHOR" } }
+                  ]
+                },
+                "draftEvents": { "pageInfo": { "hasNextPage": false }, "nodes": [] }
+              }
+            ]
+          }
+        }
+      }
+    }
+  ],
+  "answer": [
+    {
+      "repositoryId": "R_REPOSITORY",
+      "readAt": "2026-09-01T00:00:00Z",
+      "reviews": {
+        "status": "read",
+        "capped": false,
+        "oldestCreatedAt": "2026-08-01T09:00:00Z",
+        "pullRequests": [
+          {
+            "id": "PR_FLOW_12",
+            "number": 12,
+            "state": "OPEN",
+            "createdAt": "2026-08-20T09:00:00Z",
+            "readyAt": null,
+            "firstResponseAt": null,
+            "returnedToDraft": false,
+            "mergedAt": null,
+            "closedAt": null,
+            "evidence": "read",
+            "reviewRounds": { "kind": "counted", "rounds": 0 }
+          },
+          {
+            "id": "PR_FLOW_11",
+            "number": 11,
+            "state": "MERGED",
+            "createdAt": "2026-08-10T09:00:00Z",
+            "readyAt": "2026-08-10T12:00:00Z",
+            "firstResponseAt": "2026-08-11T09:30:00Z",
+            "returnedToDraft": false,
+            "mergedAt": "2026-08-12T15:00:00Z",
+            "closedAt": "2026-08-12T15:00:00Z",
+            "evidence": "read",
+            "reviewRounds": { "kind": "counted", "rounds": 1 }
+          },
+          {
+            "id": "PR_FLOW_10",
+            "number": 10,
+            "state": "CLOSED",
+            "createdAt": "2026-08-01T09:00:00Z",
+            "readyAt": "2026-08-01T09:00:00Z",
+            "firstResponseAt": null,
+            "returnedToDraft": false,
+            "mergedAt": null,
+            "closedAt": "2026-08-05T09:00:00Z",
+            "evidence": "read",
+            "reviewRounds": { "kind": "counted", "rounds": 0 }
+          }
+        ]
+      },
+      "changes": {
+        "status": "read",
+        "readAt": "2026-09-01T00:00:00Z",
+        "deployments": { "read": 4, "capped": false, "oldestCreatedAt": "2026-08-06T10:00:00Z", "production": 3, "statusesCapped": 0 },
+        "pulls": { "read": 5, "capped": false, "oldestCreatedAt": "2026-08-05T09:00:00Z" },
+        "merges": [
+          { "number": 24, "mergedAt": "2026-08-21T09:00:00Z", "trace": "awaiting", "deployedAt": null, "commits": null, "committedAt": [] },
+          { "number": 23, "mergedAt": "2026-08-18T12:00:00Z", "trace": "traced", "deployedAt": "2026-08-20T10:05:00Z", "commits": "read", "committedAt": ["2026-08-16T08:00:00Z", "2026-08-18T11:00:00Z"] },
+          { "number": 21, "mergedAt": "2026-08-12T09:00:00Z", "trace": "untraced", "deployedAt": null, "commits": null, "committedAt": [] },
+          { "number": 20, "mergedAt": "2026-08-06T09:00:00Z", "trace": "traced", "deployedAt": "2026-08-06T10:30:00Z", "commits": "read", "committedAt": ["2026-08-05T10:00:00Z"] }
+        ],
+        "productionDeployments": [
+          { "succeededAt": "2026-08-20T10:05:00Z", "statusesCapped": false },
+          { "succeededAt": null, "statusesCapped": false },
+          { "succeededAt": "2026-08-06T10:30:00Z", "statusesCapped": false }
+        ]
+      }
+    }
+  ],
+  "clockCases": {
+    "page": {
+      "data": {
+        "node": {
+          "id": "R_REPOSITORY",
+          "nameWithOwner": "octo-team/flow",
+          "pullRequests": {
+            "totalCount": 22,
+            "pageInfo": { "hasNextPage": false, "endCursor": null },
+            "nodes": [
+              {
+                "id": "PR_CASE_124",
+                "number": 124,
+                "state": "MERGED",
+                "isDraft": false,
+                "createdAt": "2026-07-24T09:00:00Z",
+                "mergedAt": "2026-07-25T12:00:00Z",
+                "closedAt": "2026-07-25T12:00:00Z",
+                "author": { "__typename": "User", "login": "octo-author" },
+                "reviews": {
+                  "pageInfo": { "hasNextPage": false },
+                  "nodes": [
+                    { "state": "CHANGES_REQUESTED", "submittedAt": "2026-07-24T10:00:00Z", "author": { "__typename": "User", "login": "alice-reviewer" } },
+                    { "state": "CHANGES_REQUESTED", "submittedAt": "2026-07-24T11:00:00Z", "author": { "__typename": "User", "login": "bob-reviewer" } },
+                    { "state": "CHANGES_REQUESTED", "submittedAt": "2026-07-24T14:00:00Z", "author": { "__typename": "User", "login": "alice-reviewer" } },
+                    { "state": "APPROVED", "submittedAt": "2026-07-25T10:00:00Z", "author": { "__typename": "User", "login": "alice-reviewer" } },
+                    { "state": "APPROVED", "submittedAt": "2026-07-25T10:30:00Z", "author": { "__typename": "User", "login": "bob-reviewer" } }
+                  ]
+                },
+                "draftEvents": { "pageInfo": { "hasNextPage": false }, "nodes": [] }
+              },
+              {
+                "id": "PR_CASE_123",
+                "number": 123,
+                "state": "OPEN",
+                "isDraft": false,
+                "createdAt": "2026-07-23T09:00:00Z",
+                "mergedAt": null,
+                "closedAt": null,
+                "author": { "__typename": "User", "login": "octo-author" },
+                "reviews": {
+                  "pageInfo": { "hasNextPage": false },
+                  "nodes": [
+                    { "state": "APPROVED", "submittedAt": "2026-07-23T10:00:00Z", "author": { "__typename": "User", "login": "mona-reviewer" } }
+                  ]
+                },
+                "draftEvents": { "pageInfo": { "hasNextPage": false }, "nodes": [] }
+              },
+              {
+                "id": "PR_CASE_122",
+                "number": 122,
+                "state": "OPEN",
+                "isDraft": false,
+                "createdAt": "2026-07-22T09:00:00Z",
+                "mergedAt": null,
+                "closedAt": null,
+                "author": { "__typename": "User", "login": "octo-author" },
+                "reviews": {
+                  "pageInfo": { "hasNextPage": false },
+                  "nodes": [
+                    { "state": "CHANGES_REQUESTED", "submittedAt": "2026-07-22T10:00:00Z", "author": { "__typename": "Bot", "login": "review-bot" } },
+                    { "state": "CHANGES_REQUESTED", "submittedAt": "2026-07-22T10:30:00Z", "author": { "__typename": "User", "login": "OCTO-AUTHOR" } },
+                    { "state": "CHANGES_REQUESTED", "submittedAt": "2026-07-22T11:00:00Z", "author": null },
+                    { "state": "COMMENTED", "submittedAt": "2026-07-22T12:00:00Z", "author": { "__typename": "User", "login": "mona-reviewer" } }
+                  ]
+                },
+                "draftEvents": { "pageInfo": { "hasNextPage": false }, "nodes": [] }
+              },
+              {
+                "id": "PR_CASE_121",
+                "number": 121,
+                "state": "OPEN",
+                "isDraft": false,
+                "createdAt": "2026-07-21T09:00:00Z",
+                "mergedAt": null,
+                "closedAt": null,
+                "author": { "__typename": "User", "login": "octo-author" },
+                "reviews": {
+                  "pageInfo": { "hasNextPage": false },
+                  "nodes": [
+                    { "state": "DISMISSED", "submittedAt": "2026-07-21T10:00:00Z", "author": { "__typename": "User", "login": "mona-reviewer" } },
+                    { "state": "APPROVED", "submittedAt": "2026-07-21T12:00:00Z", "author": { "__typename": "User", "login": "lisa-reviewer" } }
+                  ]
+                },
+                "draftEvents": { "pageInfo": { "hasNextPage": false }, "nodes": [] }
+              },
+              {
+                "id": "PR_CASE_118",
+                "number": 118,
+                "state": "OPEN",
+                "isDraft": false,
+                "createdAt": "2026-07-18T09:00:00Z",
+                "mergedAt": null,
+                "closedAt": null,
+                "author": { "__typename": "User", "login": "octo-author" },
+                "reviews": {
+                  "pageInfo": { "hasNextPage": true },
+                  "nodes": [
+                    { "state": "CHANGES_REQUESTED", "submittedAt": "2026-07-18T10:00:00Z", "author": { "__typename": "User", "login": "mona-reviewer" } }
+                  ]
+                },
+                "draftEvents": { "pageInfo": { "hasNextPage": false }, "nodes": [] }
+              },
+              {
+                "id": "PR_CASE_117",
+                "number": 117,
+                "state": "OPEN",
+                "isDraft": false,
+                "createdAt": "2026-07-17T09:00:00Z",
+                "mergedAt": null,
+                "closedAt": null,
+                "author": null,
+                "reviews": {
+                  "pageInfo": { "hasNextPage": false },
+                  "nodes": [
+                    { "state": "CHANGES_REQUESTED", "submittedAt": "2026-07-17T10:00:00Z", "author": { "__typename": "User", "login": "mona-reviewer" } }
+                  ]
+                },
+                "draftEvents": { "pageInfo": { "hasNextPage": false }, "nodes": [] }
+              },
+              {
+                "id": "PR_CASE_116",
+                "number": 116,
+                "state": "OPEN",
+                "isDraft": false,
+                "createdAt": "2026-07-16T09:00:00Z",
+                "mergedAt": null,
+                "closedAt": null,
+                "author": { "__typename": "User", "login": "octo-author" },
+                "reviews": {
+                  "pageInfo": { "hasNextPage": false },
+                  "nodes": [
+                    { "state": "CHANGES_REQUESTED", "submittedAt": "2026-07-16T10:00:00Z", "author": { "__typename": "User", "login": "mona-reviewer" } }
+                  ]
+                },
+                "draftEvents": {
+                  "pageInfo": { "hasNextPage": true },
+                  "nodes": [
+                    { "__typename": "ReadyForReviewEvent", "createdAt": "2026-07-16T09:30:00Z" }
+                  ]
+                }
+              },
+              {
+                "id": "PR_CASE_115",
+                "number": 115,
+                "state": "OPEN",
+                "isDraft": true,
+                "createdAt": "2026-07-15T09:00:00Z",
+                "mergedAt": null,
+                "closedAt": null,
+                "author": { "__typename": "User", "login": "octo-author" },
+                "reviews": { "pageInfo": { "hasNextPage": false }, "nodes": [] },
+                "draftEvents": {
+                  "pageInfo": { "hasNextPage": false },
+                  "nodes": [
+                    { "__typename": "ConvertToDraftEvent", "createdAt": "2026-07-15T11:00:00Z" }
+                  ]
+                }
+              },
+              {
+                "id": "PR_CASE_114",
+                "number": 114,
+                "state": "OPEN",
+                "isDraft": false,
+                "createdAt": "2026-07-14T09:00:00Z",
+                "mergedAt": null,
+                "closedAt": null,
+                "author": { "__typename": "User", "login": "octo-author" },
+                "reviews": {
+                  "pageInfo": { "hasNextPage": true },
+                  "nodes": [
+                    { "state": "COMMENTED", "submittedAt": "2026-07-15T09:00:00Z", "author": { "__typename": "User", "login": "mona-reviewer" } }
+                  ]
+                },
+                "draftEvents": { "pageInfo": { "hasNextPage": false }, "nodes": [] }
+              },
+              {
+                "id": "PR_CASE_113",
+                "number": 113,
+                "state": "OPEN",
+                "isDraft": true,
+                "createdAt": "2026-07-13T09:00:00Z",
+                "mergedAt": null,
+                "closedAt": null,
+                "author": { "__typename": "User", "login": "octo-author" },
+                "reviews": {
+                  "pageInfo": { "hasNextPage": false },
+                  "nodes": [
+                    { "state": "COMMENTED", "submittedAt": "2026-07-14T10:00:00Z", "author": { "__typename": "User", "login": "mona-reviewer" } }
+                  ]
+                },
+                "draftEvents": {
+                  "pageInfo": { "hasNextPage": false },
+                  "nodes": [
+                    { "__typename": "ReadyForReviewEvent", "createdAt": "2026-07-14T09:00:00Z" }
+                  ]
+                }
+              },
+              {
+                "id": "PR_CASE_112",
+                "number": 112,
+                "state": "OPEN",
+                "isDraft": false,
+                "createdAt": "2026-07-12T09:00:00Z",
+                "mergedAt": null,
+                "closedAt": null,
+                "author": { "__typename": "User", "login": "octo-author" },
+                "reviews": {
+                  "pageInfo": { "hasNextPage": false },
+                  "nodes": [
+                    { "state": "COMMENTED", "submittedAt": "2026-07-13T11:00:00Z", "author": { "__typename": "User", "login": "mona-reviewer" } }
+                  ]
+                },
+                "draftEvents": {
+                  "pageInfo": { "hasNextPage": false },
+                  "nodes": [
+                    { "__typename": "ReadyForReviewEvent", "createdAt": "2026-07-13T09:00:00Z" },
+                    { "__typename": "ReadyForReviewEvent", "createdAt": "2026-07-13T10:00:00Z" }
+                  ]
+                }
+              },
+              {
+                "id": "PR_CASE_111",
+                "number": 111,
+                "state": "OPEN",
+                "isDraft": false,
+                "createdAt": "2026-07-11T09:00:00Z",
+                "mergedAt": null,
+                "closedAt": null,
+                "author": { "__typename": "User", "login": "octo-author" },
+                "reviews": {
+                  "pageInfo": { "hasNextPage": false },
+                  "nodes": [
+                    { "state": "COMMENTED", "submittedAt": "2026-07-12T10:00:00Z", "author": { "__typename": "User", "login": "mona-reviewer" } }
+                  ]
+                },
+                "draftEvents": {
+                  "pageInfo": { "hasNextPage": true },
+                  "nodes": [
+                    { "__typename": "ReadyForReviewEvent", "createdAt": "2026-07-12T09:00:00Z" }
+                  ]
+                }
+              },
+              {
+                "id": "PR_CASE_110",
+                "number": 110,
+                "state": "OPEN",
+                "isDraft": false,
+                "createdAt": "2026-07-10T09:00:00Z",
+                "mergedAt": null,
+                "closedAt": null,
+                "author": { "__typename": "User", "login": "octo-author" },
+                "reviews": {
+                  "pageInfo": { "hasNextPage": false },
+                  "nodes": [
+                    { "state": "APPROVED", "submittedAt": "2026-07-11T10:00:00Z", "author": { "__typename": "User", "login": "mona-reviewer" } }
+                  ]
+                },
+                "draftEvents": {
+                  "pageInfo": { "hasNextPage": false },
+                  "nodes": [
+                    { "__typename": "ReadyForReviewEvent", "createdAt": "2026-07-11T09:00:00Z" },
+                    { "__typename": "ConvertToDraftEvent", "createdAt": "2026-07-10T11:00:00Z" }
+                  ]
+                }
+              },
+              {
+                "id": "PR_CASE_109",
+                "number": 109,
+                "state": "CLOSED",
+                "isDraft": false,
+                "createdAt": "2026-07-09T09:00:00Z",
+                "mergedAt": null,
+                "closedAt": "2026-07-10T12:00:00Z",
+                "author": { "__typename": "User", "login": "octo-author" },
+                "reviews": {
+                  "pageInfo": { "hasNextPage": false },
+                  "nodes": [
+                    { "state": "COMMENTED", "submittedAt": "2026-07-09T15:00:00Z", "author": { "__typename": "User", "login": "mona-reviewer" } }
+                  ]
+                },
+                "draftEvents": {
+                  "pageInfo": { "hasNextPage": false },
+                  "nodes": [
+                    { "__typename": "ReadyForReviewEvent", "createdAt": "2026-07-10T09:00:00Z" }
+                  ]
+                }
+              },
+              {
+                "id": "PR_CASE_108",
+                "number": 108,
+                "state": "OPEN",
+                "isDraft": true,
+                "createdAt": "2026-07-08T09:00:00Z",
+                "mergedAt": null,
+                "closedAt": null,
+                "author": { "__typename": "User", "login": "octo-author" },
+                "reviews": { "pageInfo": { "hasNextPage": false }, "nodes": [] },
+                "draftEvents": { "pageInfo": { "hasNextPage": false }, "nodes": [] }
+              },
+              {
+                "id": "PR_CASE_107",
+                "number": 107,
+                "state": "OPEN",
+                "isDraft": false,
+                "createdAt": "2026-07-07T09:00:00Z",
+                "mergedAt": null,
+                "closedAt": null,
+                "author": { "__typename": "User", "login": "octo-author" },
+                "reviews": {
+                  "pageInfo": { "hasNextPage": false },
+                  "nodes": [
+                    { "state": "APPROVED", "submittedAt": "2026-07-08T12:00:00Z", "author": { "__typename": "User", "login": "mona-reviewer" } }
+                  ]
+                },
+                "draftEvents": {
+                  "pageInfo": { "hasNextPage": false },
+                  "nodes": [
+                    { "__typename": "ReadyForReviewEvent", "createdAt": "2026-07-08T09:00:00Z" }
+                  ]
+                }
+              },
+              {
+                "id": "PR_CASE_106",
+                "number": 106,
+                "state": "MERGED",
+                "isDraft": false,
+                "createdAt": "2026-07-06T09:00:00Z",
+                "mergedAt": "2026-07-07T12:00:00Z",
+                "closedAt": "2026-07-07T12:00:00Z",
+                "author": { "__typename": "User", "login": "octo-author" },
+                "reviews": {
+                  "pageInfo": { "hasNextPage": false },
+                  "nodes": [
+                    { "state": "COMMENTED", "submittedAt": "2026-07-07T09:00:00Z", "author": { "__typename": "User", "login": "mona-reviewer" } }
+                  ]
+                },
+                "draftEvents": { "pageInfo": { "hasNextPage": false }, "nodes": [] }
+              },
+              {
+                "id": "PR_CASE_105",
+                "number": 105,
+                "state": "OPEN",
+                "isDraft": false,
+                "createdAt": "2026-07-05T09:00:00Z",
+                "mergedAt": null,
+                "closedAt": null,
+                "author": null,
+                "reviews": {
+                  "pageInfo": { "hasNextPage": false },
+                  "nodes": [
+                    { "state": "APPROVED", "submittedAt": "2026-07-05T10:00:00Z", "author": { "__typename": "User", "login": "mona-reviewer" } }
+                  ]
+                },
+                "draftEvents": { "pageInfo": { "hasNextPage": false }, "nodes": [] }
+              },
+              {
+                "id": "PR_CASE_104",
+                "number": 104,
+                "state": "OPEN",
+                "isDraft": false,
+                "createdAt": "2026-07-04T09:00:00Z",
+                "mergedAt": null,
+                "closedAt": null,
+                "author": { "__typename": "User", "login": "octo-author" },
+                "reviews": {
+                  "pageInfo": { "hasNextPage": false },
+                  "nodes": [
+                    { "state": "COMMENTED", "submittedAt": "2026-07-04T10:00:00Z", "author": null },
+                    { "state": "APPROVED", "submittedAt": "2026-07-04T14:00:00Z", "author": { "__typename": "User", "login": "mona-reviewer" } }
+                  ]
+                },
+                "draftEvents": { "pageInfo": { "hasNextPage": false }, "nodes": [] }
+              },
+              {
+                "id": "PR_CASE_103",
+                "number": 103,
+                "state": "OPEN",
+                "isDraft": false,
+                "createdAt": "2026-07-03T09:00:00Z",
+                "mergedAt": null,
+                "closedAt": null,
+                "author": { "__typename": "User", "login": "octo-author" },
+                "reviews": {
+                  "pageInfo": { "hasNextPage": false },
+                  "nodes": [
+                    { "state": "COMMENTED", "submittedAt": "2026-07-03T15:00:00Z", "author": { "__typename": "User", "login": "lisa-reviewer" } },
+                    { "state": "PENDING", "submittedAt": null, "author": { "__typename": "User", "login": "mona-reviewer" } },
+                    { "state": "DISMISSED", "submittedAt": "2026-07-03T13:00:00Z", "author": { "__typename": "User", "login": "mona-reviewer" } }
+                  ]
+                },
+                "draftEvents": { "pageInfo": { "hasNextPage": false }, "nodes": [] }
+              },
+              {
+                "id": "PR_CASE_102",
+                "number": 102,
+                "state": "OPEN",
+                "isDraft": false,
+                "createdAt": "2026-07-02T09:00:00Z",
+                "mergedAt": null,
+                "closedAt": null,
+                "author": { "__typename": "User", "login": "octo-author" },
+                "reviews": {
+                  "pageInfo": { "hasNextPage": false },
+                  "nodes": [
+                    { "state": "APPROVED", "submittedAt": "2026-07-02T10:00:00Z", "author": { "__typename": "User", "login": "Octo-Author" } },
+                    { "state": "CHANGES_REQUESTED", "submittedAt": "2026-07-02T12:00:00Z", "author": { "__typename": "User", "login": "hubot-person" } }
+                  ]
+                },
+                "draftEvents": { "pageInfo": { "hasNextPage": false }, "nodes": [] }
+              },
+              {
+                "id": "PR_CASE_101",
+                "number": 101,
+                "state": "OPEN",
+                "isDraft": false,
+                "createdAt": "2026-07-01T09:00:00Z",
+                "mergedAt": null,
+                "closedAt": null,
+                "author": { "__typename": "User", "login": "octo-author" },
+                "reviews": {
+                  "pageInfo": { "hasNextPage": false },
+                  "nodes": [
+                    { "state": "COMMENTED", "submittedAt": "2026-07-01T10:00:00Z", "author": { "__typename": "Bot", "login": "ci-bot" } },
+                    { "state": "COMMENTED", "submittedAt": "2026-07-01T11:00:00Z", "author": { "__typename": "User", "login": "mona-reviewer" } }
+                  ]
+                },
+                "draftEvents": { "pageInfo": { "hasNextPage": false }, "nodes": [] }
+              }
+            ]
+          }
+        }
+      }
+    },
+    "expected": [
+      {
+        "case": "two people send the first version back and one the second: three change requests, three rounds",
+        "pullRequest": { "id": "PR_CASE_124", "number": 124, "state": "MERGED", "createdAt": "2026-07-24T09:00:00Z", "readyAt": "2026-07-24T09:00:00Z", "firstResponseAt": "2026-07-24T10:00:00Z", "returnedToDraft": false, "mergedAt": "2026-07-25T12:00:00Z", "closedAt": "2026-07-25T12:00:00Z", "evidence": "read", "reviewRounds": { "kind": "counted", "rounds": 3 } }
+      },
+      {
+        "case": "approved only",
+        "pullRequest": { "id": "PR_CASE_123", "number": 123, "state": "OPEN", "createdAt": "2026-07-23T09:00:00Z", "readyAt": "2026-07-23T09:00:00Z", "firstResponseAt": "2026-07-23T10:00:00Z", "returnedToDraft": false, "mergedAt": null, "closedAt": null, "evidence": "read", "reviewRounds": { "kind": "counted", "rounds": 0 } }
+      },
+      {
+        "case": "change requests by a bot, the author and a deleted account never count",
+        "pullRequest": { "id": "PR_CASE_122", "number": 122, "state": "OPEN", "createdAt": "2026-07-22T09:00:00Z", "readyAt": "2026-07-22T09:00:00Z", "firstResponseAt": "2026-07-22T12:00:00Z", "returnedToDraft": false, "mergedAt": null, "closedAt": null, "evidence": "read", "reviewRounds": { "kind": "counted", "rounds": 0 } }
+      },
+      {
+        "case": "dismissed review then approval",
+        "pullRequest": { "id": "PR_CASE_121", "number": 121, "state": "OPEN", "createdAt": "2026-07-21T09:00:00Z", "readyAt": "2026-07-21T09:00:00Z", "firstResponseAt": "2026-07-21T10:00:00Z", "returnedToDraft": false, "mergedAt": null, "closedAt": null, "evidence": "read", "reviewRounds": { "kind": "counted", "rounds": 0 } }
+      },
+      {
+        "case": "reviews capped over a change request",
+        "pullRequest": { "id": "PR_CASE_118", "number": 118, "state": "OPEN", "createdAt": "2026-07-18T09:00:00Z", "readyAt": "2026-07-18T09:00:00Z", "firstResponseAt": null, "returnedToDraft": false, "mergedAt": null, "closedAt": null, "evidence": "reviews-capped", "reviewRounds": { "kind": "unknown", "reason": "reviews-capped" } }
+      },
+      {
+        "case": "deleted author with a change request",
+        "pullRequest": { "id": "PR_CASE_117", "number": 117, "state": "OPEN", "createdAt": "2026-07-17T09:00:00Z", "readyAt": "2026-07-17T09:00:00Z", "firstResponseAt": null, "returnedToDraft": false, "mergedAt": null, "closedAt": null, "evidence": "author-unknown", "reviewRounds": { "kind": "unknown", "reason": "author-unknown" } }
+      },
+      {
+        "case": "draft history capped with a change request",
+        "pullRequest": { "id": "PR_CASE_116", "number": 116, "state": "OPEN", "createdAt": "2026-07-16T09:00:00Z", "readyAt": null, "firstResponseAt": "2026-07-16T10:00:00Z", "returnedToDraft": false, "mergedAt": null, "closedAt": null, "evidence": "draft-history-capped", "reviewRounds": { "kind": "counted", "rounds": 1 } }
+      },
+      {
+        "case": "opened ready then back to draft",
+        "pullRequest": { "id": "PR_CASE_115", "number": 115, "state": "OPEN", "createdAt": "2026-07-15T09:00:00Z", "readyAt": "2026-07-15T09:00:00Z", "firstResponseAt": null, "returnedToDraft": true, "mergedAt": null, "closedAt": null, "evidence": "read", "reviewRounds": { "kind": "counted", "rounds": 0 } }
+      },
+      {
+        "case": "reviews capped",
+        "pullRequest": { "id": "PR_CASE_114", "number": 114, "state": "OPEN", "createdAt": "2026-07-14T09:00:00Z", "readyAt": "2026-07-14T09:00:00Z", "firstResponseAt": null, "returnedToDraft": false, "mergedAt": null, "closedAt": null, "evidence": "reviews-capped", "reviewRounds": { "kind": "unknown", "reason": "reviews-capped" } }
+      },
+      {
+        "case": "draft flag and events disagree",
+        "pullRequest": { "id": "PR_CASE_113", "number": 113, "state": "OPEN", "createdAt": "2026-07-13T09:00:00Z", "readyAt": null, "firstResponseAt": "2026-07-14T10:00:00Z", "returnedToDraft": false, "mergedAt": null, "closedAt": null, "evidence": "draft-history-unreadable", "reviewRounds": { "kind": "counted", "rounds": 0 } }
+      },
+      {
+        "case": "repeated events",
+        "pullRequest": { "id": "PR_CASE_112", "number": 112, "state": "OPEN", "createdAt": "2026-07-12T09:00:00Z", "readyAt": null, "firstResponseAt": "2026-07-13T11:00:00Z", "returnedToDraft": false, "mergedAt": null, "closedAt": null, "evidence": "draft-history-unreadable", "reviewRounds": { "kind": "counted", "rounds": 0 } }
+      },
+      {
+        "case": "events capped",
+        "pullRequest": { "id": "PR_CASE_111", "number": 111, "state": "OPEN", "createdAt": "2026-07-11T09:00:00Z", "readyAt": null, "firstResponseAt": "2026-07-12T10:00:00Z", "returnedToDraft": false, "mergedAt": null, "closedAt": null, "evidence": "draft-history-capped", "reviewRounds": { "kind": "counted", "rounds": 0 } }
+      },
+      {
+        "case": "returned to draft",
+        "pullRequest": { "id": "PR_CASE_110", "number": 110, "state": "OPEN", "createdAt": "2026-07-10T09:00:00Z", "readyAt": "2026-07-10T09:00:00Z", "firstResponseAt": "2026-07-11T10:00:00Z", "returnedToDraft": true, "mergedAt": null, "closedAt": null, "evidence": "read", "reviewRounds": { "kind": "counted", "rounds": 0 } }
+      },
+      {
+        "case": "review before ready",
+        "pullRequest": { "id": "PR_CASE_109", "number": 109, "state": "CLOSED", "createdAt": "2026-07-09T09:00:00Z", "readyAt": "2026-07-10T09:00:00Z", "firstResponseAt": "2026-07-09T15:00:00Z", "returnedToDraft": false, "mergedAt": null, "closedAt": "2026-07-10T12:00:00Z", "evidence": "read", "reviewRounds": { "kind": "counted", "rounds": 0 } }
+      },
+      {
+        "case": "still draft",
+        "pullRequest": { "id": "PR_CASE_108", "number": 108, "state": "OPEN", "createdAt": "2026-07-08T09:00:00Z", "readyAt": null, "firstResponseAt": null, "returnedToDraft": false, "mergedAt": null, "closedAt": null, "evidence": "read", "reviewRounds": { "kind": "counted", "rounds": 0 } }
+      },
+      {
+        "case": "draft then ready",
+        "pullRequest": { "id": "PR_CASE_107", "number": 107, "state": "OPEN", "createdAt": "2026-07-07T09:00:00Z", "readyAt": "2026-07-08T09:00:00Z", "firstResponseAt": "2026-07-08T12:00:00Z", "returnedToDraft": false, "mergedAt": null, "closedAt": null, "evidence": "read", "reviewRounds": { "kind": "counted", "rounds": 0 } }
+      },
+      {
+        "case": "opened ready",
+        "pullRequest": { "id": "PR_CASE_106", "number": 106, "state": "MERGED", "createdAt": "2026-07-06T09:00:00Z", "readyAt": "2026-07-06T09:00:00Z", "firstResponseAt": "2026-07-07T09:00:00Z", "returnedToDraft": false, "mergedAt": "2026-07-07T12:00:00Z", "closedAt": "2026-07-07T12:00:00Z", "evidence": "read", "reviewRounds": { "kind": "counted", "rounds": 0 } }
+      },
+      {
+        "case": "deleted author",
+        "pullRequest": { "id": "PR_CASE_105", "number": 105, "state": "OPEN", "createdAt": "2026-07-05T09:00:00Z", "readyAt": "2026-07-05T09:00:00Z", "firstResponseAt": null, "returnedToDraft": false, "mergedAt": null, "closedAt": null, "evidence": "author-unknown", "reviewRounds": { "kind": "unknown", "reason": "author-unknown" } }
+      },
+      {
+        "case": "deleted reviewer",
+        "pullRequest": { "id": "PR_CASE_104", "number": 104, "state": "OPEN", "createdAt": "2026-07-04T09:00:00Z", "readyAt": "2026-07-04T09:00:00Z", "firstResponseAt": "2026-07-04T14:00:00Z", "returnedToDraft": false, "mergedAt": null, "closedAt": null, "evidence": "read", "reviewRounds": { "kind": "counted", "rounds": 0 } }
+      },
+      {
+        "case": "pending",
+        "pullRequest": { "id": "PR_CASE_103", "number": 103, "state": "OPEN", "createdAt": "2026-07-03T09:00:00Z", "readyAt": "2026-07-03T09:00:00Z", "firstResponseAt": "2026-07-03T13:00:00Z", "returnedToDraft": false, "mergedAt": null, "closedAt": null, "evidence": "read", "reviewRounds": { "kind": "counted", "rounds": 0 } }
+      },
+      {
+        "case": "own review",
+        "pullRequest": { "id": "PR_CASE_102", "number": 102, "state": "OPEN", "createdAt": "2026-07-02T09:00:00Z", "readyAt": "2026-07-02T09:00:00Z", "firstResponseAt": "2026-07-02T12:00:00Z", "returnedToDraft": false, "mergedAt": null, "closedAt": null, "evidence": "read", "reviewRounds": { "kind": "counted", "rounds": 1 } }
+      },
+      {
+        "case": "bot then human",
+        "pullRequest": { "id": "PR_CASE_101", "number": 101, "state": "OPEN", "createdAt": "2026-07-01T09:00:00Z", "readyAt": "2026-07-01T09:00:00Z", "firstResponseAt": "2026-07-01T11:00:00Z", "returnedToDraft": false, "mergedAt": null, "closedAt": null, "evidence": "read", "reviewRounds": { "kind": "counted", "rounds": 0 } }
+      }
+    ]
+  },
+  "hostile": {
+    "page": {
+      "data": {
+        "node": {
+          "id": "R_REPOSITORY",
+          "nameWithOwner": "octo-team/flow",
+          "pullRequests": {
+            "totalCount": 2,
+            "pageInfo": { "hasNextPage": false, "endCursor": null },
+            "nodes": [
+              {
+                "id": "PR_HOSTILE_22",
+                "number": 22,
+                "state": "OPEN",
+                "isDraft": false,
+                "createdAt": "2026-08-22T09:00:00Z",
+                "mergedAt": null,
+                "closedAt": null,
+                "author": { "__typename": "User", "login": "octo-author" },
+                "reviews": { "pageInfo": { "hasNextPage": false }, "nodes": [] },
+                "draftEvents": { "pageInfo": { "hasNextPage": false }, "nodes": [] }
+              },
+              {
+                "id": "PR_HOSTILE_21",
+                "number": 21,
+                "state": "OPEN",
+                "isDraft": false,
+                "createdAt": "2026-08-21T09:00:00Z",
+                "mergedAt": null,
+                "closedAt": null,
+                "author": { "__typename": "User", "login": "octo-author" },
+                "reviews": {
+                  "pageInfo": { "hasNextPage": false },
+                  "nodes": [
+                    { "state": "CHANGES_REQUESTED", "submittedAt": "2026-08-21T10:00:00Z", "author": { "__typename": "User", "login": "mona-reviewer" } }
+                  ]
+                },
+                "draftEvents": { "pageInfo": { "hasNextPage": false }, "nodes": [] }
+              }
+            ]
+          }
+        }
+      }
+    },
+    "cases": [
+      { "case": "unknown state", "pointer": "/data/node/pullRequests/nodes/0/state", "value": "DRAFT" },
+      { "case": "bad instant", "pointer": "/data/node/pullRequests/nodes/0/createdAt", "value": "2026-02-30T09:00:00Z" },
+      { "case": "duplicate id", "pointer": "/data/node/pullRequests/nodes/1/id", "value": "PR_HOSTILE_22" },
+      { "case": "duplicate number", "pointer": "/data/node/pullRequests/nodes/1/number", "value": 22 },
+      { "case": "foreign repository", "pointer": "/data/node/id", "value": "R_FOREIGN" },
+      { "case": "unsafe number", "pointer": "/data/node/pullRequests/nodes/0/number", "value": 9007199254740992 }
+    ],
+    "expected": { "status": "unavailable", "reason": "read-failed", "reset": null }
+  },
+  "changes": {
+    "installations": {
+      "total_count": 2,
+      "installations": [
+        { "id": 1, "account": { "login": "octo-team", "id": 100, "type": "Organization" }, "repository_selection": "selected", "permissions": { "deployments": "read", "pull_requests": "read", "metadata": "read" } },
+        { "id": 2, "account": { "login": "other-labs", "id": 101, "type": "Organization" }, "repository_selection": "all", "permissions": { "metadata": "read" } }
+      ]
+    },
+    "deployments": [
+      {
+        "url": "https://api.github.com/repos/octo-team/flow/deployments/9000000004",
+        "id": 9000000004,
+        "node_id": "D_kwDOAAAE",
+        "sha": "2323232323232323232323232323232323232323",
+        "ref": "release-sentinel",
+        "task": "deploy",
+        "payload": { "note": "payload-sentinel" },
+        "original_environment": "prod-eu-west",
+        "environment": "prod-eu-west",
+        "description": "sentinel deploy message",
+        "creator": { "login": "deploy-bot", "id": 9, "type": "Bot" },
+        "created_at": "2026-08-20T10:00:00Z",
+        "updated_at": "2026-08-20T10:05:00Z",
+        "transient_environment": false,
+        "production_environment": true
+      },
+      {
+        "url": "https://api.github.com/repos/octo-team/flow/deployments/9000000003",
+        "id": 9000000003,
+        "node_id": "D_kwDOAAAD",
+        "sha": "2121212121212121212121212121212121212121",
+        "ref": "release-sentinel",
+        "task": "deploy",
+        "payload": {},
+        "original_environment": "prod-eu-west",
+        "environment": "prod-eu-west",
+        "description": null,
+        "creator": { "login": "deploy-bot", "id": 9, "type": "Bot" },
+        "created_at": "2026-08-12T11:00:00Z",
+        "updated_at": "2026-08-12T11:04:00Z",
+        "transient_environment": false,
+        "production_environment": true
+      },
+      {
+        "url": "https://api.github.com/repos/octo-team/flow/deployments/9000000002",
+        "id": 9000000002,
+        "node_id": "D_kwDOAAAC",
+        "sha": "2121212121212121212121212121212121212121",
+        "ref": "release-sentinel",
+        "task": "deploy",
+        "payload": {},
+        "original_environment": "qa-sentinel",
+        "environment": "qa-sentinel",
+        "description": null,
+        "creator": { "login": "deploy-bot", "id": 9, "type": "Bot" },
+        "created_at": "2026-08-12T10:00:00Z",
+        "updated_at": "2026-08-12T10:05:00Z",
+        "transient_environment": false,
+        "production_environment": false
+      },
+      {
+        "url": "https://api.github.com/repos/octo-team/flow/deployments/9000000001",
+        "id": 9000000001,
+        "node_id": "D_kwDOAAAB",
+        "sha": "2020202020202020202020202020202020202020",
+        "ref": "release-sentinel",
+        "task": "deploy",
+        "payload": {},
+        "original_environment": "PRODUCTION",
+        "environment": "PRODUCTION",
+        "description": null,
+        "creator": { "login": "deploy-bot", "id": 9, "type": "Bot" },
+        "created_at": "2026-08-06T10:00:00Z",
+        "updated_at": "2026-08-20T10:05:01Z",
+        "transient_environment": false
+      }
+    ],
+    "statuses": {
+      "data": {
+        "nodes": [
+          {
+            "databaseId": 9000000004,
+            "commitOid": "2323232323232323232323232323232323232323",
+            "environment": "prod-eu-west",
+            "statuses": {
+              "pageInfo": { "hasNextPage": false },
+              "nodes": [
+                { "state": "SUCCESS", "createdAt": "2026-08-20T10:05:00Z" },
+                { "state": "IN_PROGRESS", "createdAt": "2026-08-20T10:00:05Z" }
+              ]
+            }
+          },
+          {
+            "databaseId": 9000000003,
+            "commitOid": "2121212121212121212121212121212121212121",
+            "environment": "prod-eu-west",
+            "statuses": {
+              "pageInfo": { "hasNextPage": false },
+              "nodes": [
+                { "state": "FAILURE", "createdAt": "2026-08-12T11:04:00Z" },
+                { "state": "IN_PROGRESS", "createdAt": "2026-08-12T11:00:05Z" }
+              ]
+            }
+          },
+          {
+            "databaseId": 9000000001,
+            "commitOid": "2020202020202020202020202020202020202020",
+            "environment": "PRODUCTION",
+            "statuses": {
+              "pageInfo": { "hasNextPage": false },
+              "nodes": [
+                { "state": "INACTIVE", "createdAt": "2026-08-20T10:05:01Z" },
+                { "state": "SUCCESS", "createdAt": "2026-08-06T10:30:00Z" }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    "pulls": [
+      {
+        "id": 1024, "node_id": "PR_kwDOAAAY", "number": 24, "state": "closed", "title": "sentinel title 24", "body": "sentinel body",
+        "user": { "login": "octo-author", "id": 7, "type": "User" },
+        "created_at": "2026-08-19T09:00:00Z", "updated_at": "2026-08-21T09:00:00Z", "closed_at": "2026-08-21T09:00:00Z", "merged_at": "2026-08-21T09:00:00Z",
+        "merge_commit_sha": "2424242424242424242424242424242424242424",
+        "head": { "ref": "feature-sentinel", "sha": "a424242424242424242424242424242424242424" },
+        "base": { "ref": "main", "sha": "b424242424242424242424242424242424242424" }
+      },
+      {
+        "id": 1023, "node_id": "PR_kwDOAAAX", "number": 23, "state": "closed", "title": "sentinel title 23", "body": "sentinel body",
+        "user": { "login": "octo-author", "id": 7, "type": "User" },
+        "created_at": "2026-08-17T09:00:00Z", "updated_at": "2026-08-18T12:00:00Z", "closed_at": "2026-08-18T12:00:00Z", "merged_at": "2026-08-18T12:00:00Z",
+        "merge_commit_sha": "2323232323232323232323232323232323232323",
+        "head": { "ref": "feature-sentinel", "sha": "a323232323232323232323232323232323232323" },
+        "base": { "ref": "main", "sha": "b323232323232323232323232323232323232323" }
+      },
+      {
+        "id": 1022, "node_id": "PR_kwDOAAAW", "number": 22, "state": "closed", "title": "sentinel title 22", "body": null,
+        "user": { "login": "octo-author", "id": 7, "type": "User" },
+        "created_at": "2026-08-14T09:00:00Z", "updated_at": "2026-08-15T09:00:00Z", "closed_at": "2026-08-15T09:00:00Z", "merged_at": null,
+        "merge_commit_sha": "2222222222222222222222222222222222222222",
+        "head": { "ref": "feature-sentinel", "sha": "a222222222222222222222222222222222222222" },
+        "base": { "ref": "main", "sha": "b222222222222222222222222222222222222222" }
+      },
+      {
+        "id": 1021, "node_id": "PR_kwDOAAAV", "number": 21, "state": "closed", "title": "sentinel title 21", "body": "sentinel body",
+        "user": { "login": "octo-author", "id": 7, "type": "User" },
+        "created_at": "2026-08-10T09:00:00Z", "updated_at": "2026-08-12T09:00:00Z", "closed_at": "2026-08-12T09:00:00Z", "merged_at": "2026-08-12T09:00:00Z",
+        "merge_commit_sha": "2121212121212121212121212121212121212121",
+        "head": { "ref": "feature-sentinel", "sha": "a121212121212121212121212121212121212121" },
+        "base": { "ref": "main", "sha": "b121212121212121212121212121212121212121" }
+      },
+      {
+        "id": 1020, "node_id": "PR_kwDOAAAU", "number": 20, "state": "closed", "title": "sentinel title 20", "body": "sentinel body",
+        "user": { "login": "octo-author", "id": 7, "type": "User" },
+        "created_at": "2026-08-05T09:00:00Z", "updated_at": "2026-08-06T09:00:00Z", "closed_at": "2026-08-06T09:00:00Z", "merged_at": "2026-08-06T09:00:00Z",
+        "merge_commit_sha": "2020202020202020202020202020202020202020",
+        "head": { "ref": "feature-sentinel", "sha": "a020202020202020202020202020202020202020" },
+        "base": { "ref": "main", "sha": "b020202020202020202020202020202020202020" }
+      }
+    ],
+    "commits": {
+      "23": [
+        {
+          "sha": "c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1", "node_id": "C_kwDOAAAB",
+          "commit": {
+            "author": { "name": "Mona Committer", "email": "mona@sentinel.example", "date": "2026-08-16T07:00:00Z" },
+            "committer": { "name": "Mona Committer", "email": "mona@sentinel.example", "date": "2026-08-16T08:00:00Z" },
+            "message": "sentinel commit message", "tree": { "sha": "e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1" }
+          },
+          "author": { "login": "octo-author", "id": 7, "type": "User" },
+          "committer": { "login": "octo-author", "id": 7, "type": "User" },
+          "parents": []
+        },
+        {
+          "sha": "c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2c2", "node_id": "C_kwDOAAAC",
+          "commit": {
+            "author": { "name": "Mona Committer", "email": "mona@sentinel.example", "date": "2026-08-17T10:00:00Z" },
+            "committer": { "name": "Web Flow", "email": "noreply@sentinel.example", "date": "2026-08-18T11:00:00Z" },
+            "message": "sentinel second message", "tree": { "sha": "e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2e2" }
+          },
+          "author": { "login": "octo-author", "id": 7, "type": "User" },
+          "committer": { "login": "web-flow", "id": 8, "type": "User" },
+          "parents": [{ "sha": "c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1c1" }]
+        }
+      ],
+      "20": [
+        {
+          "sha": "c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3", "node_id": "C_kwDOAAAD",
+          "commit": {
+            "author": { "name": "Mona Committer", "email": "mona@sentinel.example", "date": "2026-08-05T09:30:00Z" },
+            "committer": { "name": "Mona Committer", "email": "mona@sentinel.example", "date": "2026-08-05T10:00:00Z" },
+            "message": "sentinel third message", "tree": { "sha": "e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3e3" }
+          },
+          "author": { "login": "octo-author", "id": 7, "type": "User" },
+          "committer": { "login": "octo-author", "id": 7, "type": "User" },
+          "parents": []
+        }
+      ]
+    },
+    "hostile": {
+      "cases": [
+        { "case": "deployment sha not a commit id", "pointer": "/deployments/0/sha", "value": "main" },
+        { "case": "impossible deployment date", "pointer": "/deployments/1/created_at", "value": "2026-02-31T09:00:00Z" },
+        { "case": "duplicate deployment id", "pointer": "/deployments/1/id", "value": 9000000004 },
+        { "case": "identity mismatch", "pointer": "/statuses/data/nodes/0/commitOid", "value": "2424242424242424242424242424242424242424" },
+        { "case": "null deployment node", "pointer": "/statuses/data/nodes/1", "value": null },
+        { "case": "impossible status date", "pointer": "/statuses/data/nodes/2/statuses/nodes/1/createdAt", "value": "2026-02-31T09:00:00Z" },
+        { "case": "merged pull without a merge commit", "pointer": "/pulls/0/merge_commit_sha", "value": null },
+        { "case": "duplicate pull number", "pointer": "/pulls/1/number", "value": 24 },
+        { "case": "impossible merge date", "pointer": "/pulls/0/merged_at", "value": "2026-02-31T09:00:00Z" }
+      ],
+      "expected": { "status": "unavailable", "reason": "read-failed", "reset": null, "deploymentsMissing": [] }
+    }
+  }
+}

@@ -1,0 +1,16 @@
+Key,Status,Resolution,Status Transition,Status Transition.authorDisplayName,Status Transition.authorEmail,Status Transition.date,Status Transition.from,Status Transition.id,Status Transition.to,Status Category Changed,Status Category,Resolved,Created
+RDY-1,Done,Done,"1003,1002,1001",Priya Rao,,1/2/2025 9:00:00,To Do,1001,In Progress,1/6/2025 9:00:00,Done,1/6/2025 9:00:00,1/1/2025 9:00:00
+RDY-1,Done,Done,"1003,1002,1001",Alex Stone,,1/4/2025 9:00:00,In Progress,1002,Ready,1/6/2025 9:00:00,Done,1/6/2025 9:00:00,1/1/2025 9:00:00
+RDY-1,Done,Done,"1003,1002,1001",Sam Lee,,1/6/2025 9:00:00,Ready,1003,Done,1/6/2025 9:00:00,Done,1/6/2025 9:00:00,1/1/2025 9:00:00
+RDY-2,Done,Done,"2003,2002,2001",Priya Rao,,1/3/2025 9:00:00,To Do,2001,In Progress,1/7/2025 9:00:00,Done,1/7/2025 9:00:00,1/1/2025 9:00:00
+RDY-2,Done,Done,"2003,2002,2001",Alex Stone,,1/5/2025 9:00:00,In Progress,2002,Ready,1/7/2025 9:00:00,Done,1/7/2025 9:00:00,1/1/2025 9:00:00
+RDY-2,Done,Done,"2003,2002,2001",Sam Lee,,1/7/2025 9:00:00,Ready,2003,Done,1/7/2025 9:00:00,Done,1/7/2025 9:00:00,1/1/2025 9:00:00
+RDY-3,Done,Done,"3003,3002,3001",Priya Rao,,1/2/2025 9:00:00,To Do,3001,In Progress,1/8/2025 9:00:00,Done,1/8/2025 9:00:00,1/1/2025 9:00:00
+RDY-3,Done,Done,"3003,3002,3001",Alex Stone,,1/3/2025 9:00:00,In Progress,3002,Ready,1/8/2025 9:00:00,Done,1/8/2025 9:00:00,1/1/2025 9:00:00
+RDY-3,Done,Done,"3003,3002,3001",Sam Lee,,1/8/2025 9:00:00,Ready,3003,Done,1/8/2025 9:00:00,Done,1/8/2025 9:00:00,1/1/2025 9:00:00
+RDY-6,Done,Done,"6003,6002,6001",Priya Rao,,1/2/2025 9:00:00,To Do,6001,In Progress,1/9/2025 9:00:00,Done,1/9/2025 9:00:00,1/1/2025 9:00:00
+RDY-6,Done,Done,"6003,6002,6001",Alex Stone,,1/5/2025 9:00:00,In Progress,6002,Ready,1/9/2025 9:00:00,Done,1/9/2025 9:00:00,1/1/2025 9:00:00
+RDY-6,Done,Done,"6003,6002,6001",Sam Lee,,1/9/2025 9:00:00,Ready,6003,Done,1/9/2025 9:00:00,Done,1/9/2025 9:00:00,1/1/2025 9:00:00
+RDY-4,Ready,,"4002,4001",Priya Rao,,1/3/2025 9:00:00,To Do,4001,In Progress,1/5/2025 9:00:00,To Do,,1/2/2025 9:00:00
+RDY-4,Ready,,"4002,4001",Alex Stone,,1/5/2025 9:00:00,In Progress,4002,Ready,1/5/2025 9:00:00,To Do,,1/2/2025 9:00:00
+RDY-5,In Progress,,"5001",Priya Rao,,1/4/2025 9:00:00,To Do,5001,In Progress,1/4/2025 9:00:00,In Progress,,1/3/2025 9:00:00

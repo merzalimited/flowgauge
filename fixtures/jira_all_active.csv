@@ -1,0 +1,6 @@
+Key,Status,Resolution,Status Transition,Status Transition.authorDisplayName,Status Transition.authorEmail,Status Transition.date,Status Transition.from,Status Transition.id,Status Transition.to,Status Category Changed,Status Category,Resolved,Created
+GA-1,Erledigt,Fertig,"2,1",Alex,,3/11/2025 9:00:00,In Bearbeitung,2,Erledigt,3/11/2025 9:00:00,,3/11/2025 9:00:00,3/1/2025 9:00:00
+GA-1,Erledigt,Fertig,"2,1",Priya,,3/2/2025 9:00:00,Zu erledigen,1,In Bearbeitung,3/11/2025 9:00:00,,3/11/2025 9:00:00,3/1/2025 9:00:00
+GA-2,In Bearbeitung,,"1",Sam,,3/5/2025 9:00:00,Zu erledigen,1,In Bearbeitung,3/5/2025 9:00:00,,,3/1/2025 9:00:00
+GA-3,Erledigt,Fertig,"2,1",Alex,,3/12/2025 9:00:00,In Bearbeitung,2,Erledigt,3/12/2025 9:00:00,,3/12/2025 9:00:00,3/1/2025 9:00:00
+GA-3,Erledigt,Fertig,"2,1",Priya,,3/3/2025 9:00:00,Zu erledigen,1,In Bearbeitung,3/12/2025 9:00:00,,3/12/2025 9:00:00,3/1/2025 9:00:00

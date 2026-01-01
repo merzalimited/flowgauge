@@ -1,0 +1,14 @@
+{
+  "removeComments": true,
+  "collapseWhitespace": true,
+  "conservativeCollapse": false,
+  "minifyCSS": true,
+  "minifyJS": {
+    "mangle": true,
+    "compress": true,
+    "sourceMap": false,
+    "format": {
+      "comments": false
+    }
+  }
+}

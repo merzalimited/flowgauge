@@ -1,0 +1,324 @@
+  /* Charts: chart holders, the scatter view toggle, the per-chart date control and popover, the Cycle Time toggle, the Lead and Cycle grid, small multiples, the Lead Time legend, chart cursors, footnotes and flow bars. */
+  /* Charts deliberately have NO entrance animation:
+     a CSS rise is imperceptible at the viewport edge and the Chart.js
+     wipe almost never fires in a real browser. Chart motion lives on
+     INTERACTION instead — upsertChart() morphs an existing chart in place via
+     chart.update(). The KPI-cluster and storefront rises STAY (visible
+     and cheap). */
+  /* min-width: 0 is LOAD-BEARING. A
+     chart-wrap is a grid item in several layouts (the MC subgrid columns, the
+     lead/cycle lt-grid) and a block's default min-width:auto lets the CANVAS's
+     intrinsic/inline width size the grid track via min-content propagation.
+     A destroy/recreate render model would mask that — Chart.js
+     restores the canvas's original attributes on destroy(), collapsing the
+     track every render. The interaction morph keeps ONE long-lived canvas, so
+     a single transient over-measurement (browser zoom change, resize mid-
+     layout) would otherwise LOCK the track wide and ratchet: track sized by
+     canvas → observer sees the wide wrap → Chart.js grows the canvas → the
+     card blows out sideways and never recovers. min-width:0 makes the wrap's
+     width purely layout-determined, so the ResizeObserver always reads the
+     true cell size and any bad state self-heals on the next resize tick. */
+  .chart-wrap { position: relative; height: 280px; min-width: 0; }
+  .chart-wrap-tall { position: relative; height: 340px; min-width: 0; }
+  /* display:flex above would otherwise override the UA [hidden] rule (same gotcha as
+     .live-project-chooser et al.) — keep the scatter-view toggle actually hidden when toggled off. */
+  .scatter-view-toggle[hidden] { display: none; }
+  /* Per-chart date window control: a compact header button + a shared popover. */
+  .chart-date-control { display: inline-flex; align-items: stretch; min-width: 0; max-width: 100%; }
+  .chart-date-btn {
+    min-width: 0;
+    font-family: var(--font-mono);
+    font-size: var(--fs-sm);
+    white-space: nowrap;
+  }
+  .chart-date-btn .cdb-caret { font-size: var(--fs-2xs); opacity: 0.7; }
+  .chart-date-clear {
+    display: inline-flex; align-items: center; justify-content: center;
+    min-width: 26px;
+    margin-left: -1px;
+    padding: var(--space-1) var(--space-1-5);
+    background: var(--accent);
+    border: 1px solid var(--accent);
+    border-radius: 0 var(--r-pill) var(--r-pill) 0;
+    color: var(--on-accent);
+    font-size: var(--fs-sm);
+    cursor: pointer;
+  }
+  .chart-date-clear[hidden] { display: none; }
+  /* Active = this chart is on its own window, diverging from the global filter. */
+  .chart-date-btn.is-active {
+    border-color: var(--accent);
+    border-radius: var(--r-pill) 0 0 var(--r-pill);
+    color: var(--on-accent);
+    background: var(--accent);
+    font-weight: var(--fw-semibold);
+  }
+  .chart-date-btn.is-active .cdb-label { white-space: normal; }
+  .chart-date-control.is-active .chart-date-btn:focus,
+  .chart-date-control.is-active .chart-date-clear:focus {
+    position: relative;
+    z-index: var(--z-local);
+    outline: 2px solid var(--on-accent);
+    outline-offset: -3px;
+  }
+  .chart-date-popover {
+    position: absolute;
+    z-index: var(--z-tip);
+    width: 232px;
+    border-radius: var(--r-md);
+    padding: var(--space-3);
+    font-family: var(--font-mono);
+  }
+  .chart-date-popover[hidden] { display: none; }
+  .cdp-title {
+    font-size: var(--fs-xs);
+    color: var(--text-faint); margin-bottom: var(--space-2);
+    display: flex; justify-content: space-between; align-items: baseline; gap: var(--space-2);
+  }
+  .cdp-scope { text-transform: none; letter-spacing: 0; color: var(--accent-text); font-size: var(--fs-xs); }
+  .cdp-presets { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-1-5); margin-bottom: var(--space-2); }
+  .cdp-custom { display: flex; flex-direction: column; gap: var(--space-1-5); margin-bottom: var(--space-2); }
+  .cdp-custom label { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); font-size: var(--fs-sm); color: var(--text-dim); }
+  .cdp-custom input[type="date"] {
+    background: var(--surface-2); border: 1px solid var(--control-border); color: var(--text);
+    font-family: inherit; font-size: var(--fs-sm); padding: var(--space-1) var(--space-1-5); border-radius: var(--r-sm);
+  }
+  .cdp-custom input[type="date"]:focus { border-color: var(--accent); }
+  .cdp-actions { display: flex; gap: var(--space-1-5); }
+  .cdp-actions button { flex: 1; }
+  /* Cycle Time card — exclude-unworked toggle row. Spec moved this toggle out
+     of the (removed) System LT banner into the Cycle Time card body. */
+  .cycle-toggle-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2) var(--space-4);
+    margin-top: var(--space-3);
+    padding: var(--space-2) var(--space-3);
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: var(--r-sm);
+    font-size: var(--fs-base);
+  }
+  .cycle-toggle-label {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+    cursor: pointer;
+    color: var(--text);
+  }
+  .cycle-toggle-label input[type="checkbox"] {
+    accent-color: var(--accent-2);
+    cursor: pointer;
+  }
+  .cycle-toggle-hint {
+    color: var(--text-faint);
+    font-size: var(--fs-sm);
+    font-family: var(--font-mono);
+  }
+  .lt-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: var(--space-5);
+  }
+  .lt-grid .chart-wrap { height: 340px; }
+  /* Grid items default to min-width: auto, which lets a Chart.js canvas push past
+     its track when the chart was sized before layout settled (font swap, etc.).
+     min-width: 0 forces the track width to win. Fixes histogram overflow at >1400px. */
+  .lt-grid > * { min-width: 0; }
+  /* Both charts of a Lead Time or Cycle Time card are empty together with the same
+     text, so one message spans the card and the second is not shown. */
+  .lt-grid > .card-empty:has(~ .card-empty) { grid-column: 1 / -1; }
+  .lt-grid > .card-empty ~ .card-empty { display: none; }
+  @media (max-width: 1400px) { .lt-grid { grid-template-columns: 1fr; } }
+
+  /* Small-multiples layout for the per-group scatter split — the grid of
+     per-group mini panels renderScatterSmallMultiples builds inside a scatter's
+     host when >1 breakdown group is visible. */
+  .sm-grid {
+    display: grid;
+    /* Balanced sqrt-rule columns set by renderScatterSmallMultiples via
+       --sm-cols (ceil(sqrt(groupCount)) — 6 groups -> 3, 9 -> 3). Panels absorb
+       extra width instead of the grid adding columns as the window widens (an auto-fill would pack many small panels + an orphan row). */
+    grid-template-columns: repeat(var(--sm-cols, 3), minmax(0, 1fr));
+    gap: var(--space-3);
+  }
+  /* Panels grow BOTH ways with the window via the aspect ratio, not just
+     wider — the clamps keep them chart-readable at extreme widths. */
+  .sm-panel { position: relative; aspect-ratio: 16 / 10; min-height: 220px; max-height: 440px; }
+  /* Narrow-window fallbacks: panels must never get cramped —
+     override the balanced-columns formula below its useful range. */
+  @media (max-width: 1000px) { .sm-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  @media (max-width: 640px) { .sm-grid { grid-template-columns: minmax(0, 1fr); } }
+  /* With 6 groups the .sm-grid needs 2-3 rows (~460-680px), overflowing the
+     fixed 280px .chart-wrap slot — the overflow painted over the histogram / cycle
+     toggle strip below it. While split, the slot grows to fit the grid instead
+     (every OTHER chart-wrap keeps the fixed 280px). Keyed off the grid's presence
+     with :has() (the established idiom here — see .empty-state:has(.live-connect))
+     so the layout can never desync from what the renderer actually mounted. */
+  .chart-wrap:has(.sm-grid) { height: auto; min-height: 280px; }
+  /* While split, the card stacks scatter-over-histogram at EVERY width — the
+     same single-column layout the ≤1400px media query below already uses — so the
+     grown scatter slot gets the full card width instead of squeezing into one of
+     two columns. */
+  .lt-grid:has(.sm-grid) { grid-template-columns: 1fr; }
+  /* The Lead/Cycle cards are half-width above 1100px (no .grid-full), so
+     their internals must stop assuming a full-width card. Two lt-grid columns
+     inside a half-width card would give ~300px canvases, which crushes the P85
+     percentile labels; one column keeps each canvas at about its previous
+     rendered width (~610px at a 1440 viewport). Same reason for capping the
+     small-multiples grid at 2 columns — the sqrt-rule 3 columns would land ~195px
+     panels. Scoped to min-width:1101px because at or below that the .grid is
+     already single-column, where the existing ≤1400 / ≤1000 / ≤640 fallbacks own
+     the layout. */
+  @media (min-width: 1101px) {
+    .card:not(.grid-full) .lt-grid { grid-template-columns: 1fr; }
+    .card:not(.grid-full) .sm-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    /* A .sm-panel's width is auto, so its 220px min-height transfers back through
+       the 16/10 aspect-ratio into a 352px width — wider than the ~318px track of
+       a half-width card, painting the right-hand panels outside the card box.
+       A definite width stops the transfer (the min-height still applies, the panel
+       is just slightly taller than 16/10). */
+    .card:not(.grid-full) .sm-panel { width: 100%; }
+  }
+  .sm-panel-title {
+    font-family: var(--font-mono);
+    font-size: var(--fs-xs);
+    color: var(--text-faint);
+  }
+  /* Positioning wrapper the single-chart canvas (leadScatter / cycleScatter)
+     lives inside; renderScatterSmallMultiples swaps its contents for an .sm-grid
+     of .sm-panel without touching the surrounding chart-wrap markup. Fills the
+     parent .chart-wrap so Chart.js's responsive:true, maintainAspectRatio:false
+     sizing (which reads the canvas's immediate parent) is unchanged by the extra
+     nesting. */
+  .sm-host { position: relative; height: 100%; }
+
+  /* Shared HTML legend for the Lead Time charts. Chart.js
+     built-in legends (one per chart, positioned 'top') would steal
+     vertical space from the histogram AND crash into the per-group P85
+     labels above the chart area. Moving the legend OUT of the canvas
+     reservation entirely solves both: each canvas gets the full vertical
+     budget for its plot, and the legend has its own row above. */
+  .lt-shared-legend {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-1-5) var(--space-2);
+    margin-bottom: var(--space-3);
+    min-height: 0;
+  }
+  .lt-shared-legend:empty {
+    display: none;
+  }
+  .lt-shared-legend .lt-chip {
+    font-size: var(--fs-base);
+    font-family: inherit;
+  }
+  /* Hidden state: strike-through on the grammar's off chip, so the user sees this
+     dataset is currently off in both charts. */
+  .lt-shared-legend .lt-chip.hidden { text-decoration: line-through; }
+  .lt-shared-legend .lt-chip-swatch {
+    font-size: var(--fs-base);
+    line-height: var(--lh-none);
+    flex-shrink: 0;
+    /* A glyph (●▲■◆★✚) coloured per group, matching the scatter pointStyle — group
+       identity is carried by SHAPE as well as hue, so CVD viewers can tell apart
+       adjacent-colour groups in the legend the same way they can on the plot. */
+  }
+  .lt-shared-legend .lt-chip-count {
+    font-family: var(--font-mono);
+    font-size: var(--fs-xs);
+    color: var(--text-faint);
+    margin-left: var(--space-0-5);
+  }
+  .lt-shared-legend .lt-chip.hidden .lt-chip-count { color: var(--text-faint); }
+  /* Dim the glyph when the group is hidden (the chip also gets a line-through),
+     so a toggled-off group reads as inactive. */
+  .lt-shared-legend .lt-chip.hidden .lt-chip-swatch {
+    opacity: 0.35;
+  }
+  /* Refused click (trying to hide the LAST visible group): a brief pulse so the
+     no-op reads as a deliberate refusal, not a dead control. Reduced-motion users get
+     the global reset's --dur-instant / --delay-instant override above. */
+  .lt-shared-legend .lt-chip.refused {
+    animation: ltChipRefuse var(--dur-base) var(--ease);
+  }
+  @keyframes ltChipRefuse {
+    0%, 100% { transform: translateX(0); }
+    25% { transform: translateX(-3px); }
+    75% { transform: translateX(3px); }
+  }
+  /* Aging chart dots get a pointer cursor so users discover they're clickable */
+  #agingChart { cursor: pointer; }
+  /* A chart's List button: a native 24px target, in sentence case even inside an uppercase title row. */
+  .chart-list-btn { min-block-size: var(--space-5); text-transform: none; letter-spacing: normal; }
+  /* With List statuses at the end of the bug backlog title row, the legend stacks its keys when the row runs short. */
+  .quality-chart-title .quality-legend { flex-wrap: wrap; }
+  /* The phone key: at the phone turn the canvas gutter holds ranks only, and this list carries the
+     values, the ↑ and the calendar-age dot. Hidden above the turn; the markup is hidden too until
+     renderAgingChart fills it. */
+  .aging-band-key {
+    display: none; flex-wrap: wrap; gap: var(--space-1) var(--space-3);
+    margin: var(--space-2) 0 0; padding: 0; list-style: none;
+  }
+  .aging-band-key li {
+    display: inline-flex; align-items: center; gap: var(--space-1);
+    font-family: var(--font-mono); font-size: var(--fs-sm); font-weight: var(--fw-semibold);
+    line-height: var(--lh-snug); color: var(--text-dim);
+  }
+  .aging-band-key li[data-pct="p50"] { color: var(--p50); }
+  .aging-band-key li[data-pct="p85"] { color: var(--p85); }
+  .aging-band-key li[data-pct="p95"] { color: var(--p95); }
+  .aging-band-swatch {
+    width: 8px; height: 8px; border-radius: 50%; flex: none;
+    background: rgb(var(--chart-neutral-soft-rgb) / 0.5); border: 1px solid rgb(var(--chart-neutral-rgb));
+  }
+  @media (max-width: 700px) { .aging-band-key:not([hidden]) { display: flex; } }
+  /* Lead time scatter points are clickable too — same affordance. */
+  #leadScatter { cursor: pointer; }
+  /* Cycle time scatter has the same click-through to the item detail panel. */
+  #cycleScatter { cursor: pointer; }
+  /* Split-view panels keep the same affordance — their canvases carry
+     per-panel ids (leadScatter-sm-N), so the id rules above can't reach them. */
+  .sm-panel canvas { cursor: pointer; }
+  /* Chart footnote — caveats and data-quality fine print below a chart body.
+     Quieter than card-subtitle so it reads as "fine print" rather than
+     "secondary heading". Used by CFD for its 2-band limitation note. */
+  .chart-footnote {
+    margin-top: var(--space-3);
+    font-family: var(--font-mono);
+    font-size: var(--fs-xs);
+    line-height: var(--lh-relaxed);
+    color: var(--text-faint);
+    letter-spacing: 0.02em;
+    max-width: 760px;
+  }
+
+  .chart-footnote .linklike {
+    font-size: var(--fs-xs);
+    font-family: var(--font-mono);
+  }
+  .flow-bar-frame {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+  }
+  .flow-bar-frame[hidden] { display: none; }
+  .flow-bar-viewport {
+    width: 100%; min-width: 0; min-height: 0; flex: 1;
+    overflow-x: auto; overflow-y: hidden;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
+  }
+  .flow-bar-plot { position: relative; width: 100%; height: 100%; }
+  .flow-bar-legend { display: flex; justify-content: flex-end; gap: var(--space-1); }
+  .flow-bar-legend .btn { font-size: var(--fs-xs); }
+  .flow-bar-swatch { width: 10px; height: 10px; border-radius: var(--r-xs); }
+  .flow-bar-legend [aria-pressed="false"] .flow-bar-label { text-decoration: line-through; }
+  .flow-bar-hint, .flow-bar-print-note {
+    font-family: var(--font-ui); font-size: var(--fs-xs); line-height: var(--lh-snug);
+    color: var(--text-dim); margin: 0;
+  }
+  .flow-bar-print-note { display: none; }

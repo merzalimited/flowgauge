@@ -1,0 +1,18 @@
+Key,Status,Resolution,Status Transition,Status Transition.authorDisplayName,Status Transition.authorEmail,Status Transition.from,Status Transition.id,Status Transition.to,Status Category Changed,Status Category,Resolved,Created
+TEAM-1,Done,Done,"1002,1001",Alex Stone,,In Progress,1002,Done,1/11/2025 9:00:00,Done,1/11/2025 9:00:00,1/1/2025 9:00:00
+TEAM-1,Done,Done,"1002,1001",Priya Rao,,To Do,1001,In Progress,1/11/2025 9:00:00,Done,1/11/2025 9:00:00,1/1/2025 9:00:00
+TEAM-2,Done,Done,"2004,2003,2002,2001",Alex Stone,,In Progress,2004,Done,1/11/2025 9:00:00,Done,1/11/2025 9:00:00,1/1/2025 9:00:00
+TEAM-2,Done,Done,"2004,2003,2002,2001",Priya Rao,,To Do,2003,In Progress,1/11/2025 9:00:00,Done,1/11/2025 9:00:00,1/1/2025 9:00:00
+TEAM-2,Done,Done,"2004,2003,2002,2001",Sam Lee,,In Progress,2002,To Do,1/11/2025 9:00:00,Done,1/11/2025 9:00:00,1/1/2025 9:00:00
+TEAM-2,Done,Done,"2004,2003,2002,2001",Priya Rao,,To Do,2001,In Progress,1/11/2025 9:00:00,Done,1/11/2025 9:00:00,1/1/2025 9:00:00
+TEAM-3,To Do,,,,,,,,1/8/2025 9:00:00,To Do,,1/8/2025 9:00:00
+TEAM-4,In Progress,,4001,Priya Rao,,To Do,4001,In Progress,1/6/2025 9:00:00,In Progress,,1/5/2025 9:00:00
+TEAM-5,Done,Done,"5002,5001",Alex Stone,,In Progress,5002,Done,1/6/2025 9:00:00,Done,1/6/2025 9:00:00,1/1/2025 9:00:00
+TEAM-5,Done,Done,"5002,5001",Priya Rao,,To Do,5001,In Progress,1/6/2025 9:00:00,Done,1/6/2025 9:00:00,1/1/2025 9:00:00
+TEAM-6,Done,Done,"6002,6001",Alex Stone,,In Progress,6002,Done,1/5/2025 9:00:00,Done,1/5/2025 9:00:00,1/1/2025 9:00:00
+TEAM-6,Done,Done,"6002,6001",Priya Rao,,To Do,6001,In Progress,1/5/2025 9:00:00,Done,1/5/2025 9:00:00,1/1/2025 9:00:00
+TEAM-7,Done,Done,"7002,7001",Alex Stone,,In Progress,7002,Done,1/9/2025 9:00:00,Done,1/9/2025 9:00:00,1/1/2025 9:00:00
+TEAM-7,Done,Done,"7002,7001",Priya Rao,,To Do,7001,In Progress,1/9/2025 9:00:00,Done,1/9/2025 9:00:00,1/1/2025 9:00:00
+TEAM-8,Done,Done,"8003,8002,8001",Alex Stone,,In Review,8003,Done,1/9/2025 9:00:00,Done,1/9/2025 9:00:00,1/1/2025 9:00:00
+TEAM-8,Done,Done,"8003,8002,8001",Sam Lee,,In Progress,8002,In Review,1/9/2025 9:00:00,Done,1/9/2025 9:00:00,1/1/2025 9:00:00
+TEAM-8,Done,Done,"8003,8002,8001",Priya Rao,,To Do,8001,In Progress,1/9/2025 9:00:00,Done,1/9/2025 9:00:00,1/1/2025 9:00:00

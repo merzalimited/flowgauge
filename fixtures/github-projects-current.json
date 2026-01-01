@@ -1,0 +1,2217 @@
+{
+  "note": "One organisation Project read, on the wire and in the shape it reaches the page (github_project_fetch in src-tauri/src/github/commands.rs). `responses` are the ten GraphQL answers the scripted server returns IN ORDER: the Project identity (with the rate-limit budget and item count the preflight reads, and the Project's creation time, before every date here), the fields connection over two pages, the items connection over two pages, the seventeen issues' Status timelines read by id in one batch (timelineBatch1, in item order), then the three nested connections that carried a second page of their own (item PVTI_a's field values, issue I_a's labels, and issue I_reopen's Status timeline), then the cross-references of the four merged closing pull requests read by id in one batch (revertBatch1: PR_73, PR_81, PR_82, PR_110, in item order). PVTI_e's issue on the items page still carries a nested timeline shortened to its first move, standing in for the shortened timeline GitHub serves there; the items query never asks for it and the read never reads it, so I_e keeps both of its moves from the batch. Every envelope, connection and node shape is authored from GitHub's published GraphQL schema and pagination guide (docs.github.com/en/graphql/reference/projects, /reference/issues, /guides/using-pagination-in-the-graphql-api) rather than from any production parser; the identifiers and dates are synthetic. Each nested node carries the identity the read asks for, checked by schema introspection on 2026-09-22: a label its own id, and a field value the id of the field it belongs to. Every issue carries its sub-issue count as the schema gives it (Issue.subIssuesSummary: SubIssuesSummary!, total: Int!), zero on each here, and the read hands it to the page as subIssueCount. `expected` is the whole GithubProjectRead the load must produce, hand-derived from those answers: the Status field is the single-select field NAMED Status (the Priority single-select is a decoy, so a read that took the first single-select value would put High on PVTI_a), each item's Status is matched by that field's ID, and the redacted item is an inventory member with no issue behind it rather than a failed request. The pull request item is no work item either, and names the repository it lives in, which the read hands the page as `pullRequest`. Status options run Ready, Building, Review, Shipped, while more cards move through Review before Building, so order inferred from moves disagrees with the board. The history cases, one issue each: I_open opens with '' -> Ready at exactly its item createdAt (label in-progress planted, never a Status); I_addtime holds a Status with no move; I_reopen ships, returns to Building and ships again, its timeline continued on a second page, closed within a day of its first Shipped move, with one closing pull request; I_foreign carries a move on Project PVT_other and a move whose project is null beside a FORBIDDEN error at that path (both dropped and counted, never kept); I_restore is cleared and restored ('' -> Building mid-history); I_rejoined moved before its current item createdAt and not since, was removed from this Project two days after that move and re-added at that createdAt, and carries a removal from Project PVT_other (dropped, and not counted with the foreign Status moves); I_addedclosed was closed before it joined; I_duplicate is CLOSED DUPLICATE with an automated move to Shipped and twelve closing pull requests of which ten are read (capped); I_opendone is OPEN in Shipped; I_neverplaced never held a Status; I_renamed last moved to 'Done (old)', a name the board no longer offers (renamedTail, not a failure); I_prunreadable's closing pull request sits behind a FORBIDDEN error under closedByPullRequestsReferences (closingPrs null); I_noremoval moved before its current item createdAt with no removal from this Project on record. I_unrecorded moved '' -> Ready at its item createdAt and Ready -> Building a day later, yet stands in Shipped: its last recorded move disagrees with its Status and predates the read, so GitHub omitted the move that reached Shipped and the item is unrecordedStatus rather than a failure. I_unrecorded_open is the open twin: '' -> Ready at its item createdAt and Ready -> Building a day later, yet standing in Review, so it is unrecordedStatus and still WIP. Each closing-pull-request date is the earliest non-null mergedAt of those read (I_restore's three are out of order on purpose). The revert cases, authored from GitHub's schema (CrossReferencedEvent.source is an Issue or a PullRequest, an Issue source arriving as an empty object under the pull-request fragment) and GitHub's revert button (title `Revert \"<title>\"`, body `Reverts <owner>/<repo>#<n>`), each merged closing pull request carrying its own title for a revert title to match exactly: PR_73 is reverted by PR_120, whose body names it by repository and number, beside five references that do not revert it (PR_121 mentions it with no Reverts line and carries the title and body sentinels; PR_122 is titled Revert \"…\" but its Reverts line names #70; PR_website_7's `Reverts #73` names #73 in its own repository; PR_124 names it but never merged; the last source is an issue); PR_81 is reverted twice, by PR_125's same-repository `Reverts #81`, cross-referenced twice and kept once, and by PR_126's title `Revert \"Restore the cleared Status\"`, exactly PR_81's own title, with no Reverts line; PR_82 and PR_110 are referenced by nothing, and PR_82's title carries a sentinel that must never reach the read. What that batch adds to `expected`: each closing pull request's `reverts` (an unmerged one has nothing to revert) and `revertsCapped` (whether its references ran past the fifty read, false on each here), and the read's two revert-reference counts, `unreadableRevertRefs` and `revertRefsCapped`. The CI evidence cases: revertBatch1 also carries each merged pull request's head (headRefOid, headRefName, createdAt, headRepository, draft events, whether it was force-pushed), and after the installations page, which the harness builds with the Checks, Actions and Commit statuses grants for flowgauge-labs, `responses` carries thirteen REST answers in the order the Actions route asks for them, shaped from GitHub's REST reference (docs.github.com/en/rest/actions/workflow-runs, /rest/checks/runs, /rest/commits/statuses, /rest/pulls/pulls#list-commits-on-a-pull-request). Each pull request's merged head is read for another reporter after its runs: its check runs from every app (unless the cross-check or a hidden-attempt read already read them) and its commit statuses; here none shows one, so every verdict is the runs' own. pr73Runs, pr73MergedCheckRuns and pr73Statuses (a failed head then a passing merged head, which carries no other app's check run and no commit status: one failed head, green); pr81Runs, pr81CheckRuns and pr81Statuses (a draft placeholder pass before the ready event, which never witnesses, then the merged head's cancelled run and its later pass; the merged head's check runs, read once for both the discovery and the hidden attempt, show the cancelled run hid a failed check run in its own check suite, so the merged head is red and green: one failed head, green); pr82Runs, pr82Commits, pr82MergedCheckRuns and pr82Statuses (a push run created before the pull request opened on a commit in neither its commit list nor its heads is dropped, so the commit list is read and no failure counts: zero failed heads, green); pr110Runs, pr110CheckRuns and pr110Statuses (an empty runs list, so the merged head's check runs are read; they hold only a GitHub Actions run started after the merge, no evidence the list was short, and the merged head's one commit status was posted after the merge, so it reveals no other reporter and the empty list stands: nochecks). Runs, check runs, commits and that status carry sentinels (run titles, actor logins, commit messages, author emails, check-run names and output, and a status's description, link, context and poster) and distinctive workflow and check-suite ids that must never reach the read or the log. Each closing pull request's `ci` in `expected` is its verdict (null for an unmerged one); the read's `ciPermissions` names no account withholding a grant, and its `ciBudgetReset` is null because no answer ran out of budget.",
+  "responses": {
+    "identity": {
+      "data": {
+        "rateLimit": { "remaining": 4999 },
+        "organization": { "projectV2": { "id": "PVT_kwDOAlpha", "number": 7, "title": "Delivery", "createdAt": "2026-06-01T00:00:00Z", "items": { "totalCount": 20 } } }
+      }
+    },
+    "fieldsPage1": {
+      "data": {
+        "organization": {
+          "projectV2": {
+            "fields": {
+              "totalCount": 4,
+              "pageInfo": { "hasNextPage": true, "endCursor": "FIELDS_1" },
+              "nodes": [
+                { "__typename": "ProjectV2Field", "id": "PVTF_title", "name": "Title", "dataType": "TITLE" },
+                {
+                  "__typename": "ProjectV2SingleSelectField",
+                  "id": "PVTSSF_prio",
+                  "name": "Priority",
+                  "dataType": "SINGLE_SELECT",
+                  "options": [{ "id": "p1", "name": "High" }, { "id": "p2", "name": "Low" }]
+                }
+              ]
+            }
+          }
+        }
+      }
+    },
+    "fieldsPage2": {
+      "data": {
+        "organization": {
+          "projectV2": {
+            "fields": {
+              "totalCount": 4,
+              "pageInfo": { "hasNextPage": false, "endCursor": "FIELDS_2" },
+              "nodes": [
+                { "__typename": "ProjectV2IterationField", "id": "PVTIF_it", "name": "Iteration", "dataType": "ITERATION" },
+                {
+                  "__typename": "ProjectV2SingleSelectField",
+                  "id": "PVTSSF_status",
+                  "name": "Status",
+                  "dataType": "SINGLE_SELECT",
+                  "options": [
+                    { "id": "o1", "name": "Ready" },
+                    { "id": "o2", "name": "Building" },
+                    { "id": "o4", "name": "Review" },
+                    { "id": "o3", "name": "Shipped" }
+                  ]
+                }
+              ]
+            }
+          }
+        }
+      }
+    },
+    "itemsPage1": {
+      "data": {
+        "organization": {
+          "projectV2": {
+            "items": {
+              "totalCount": 20,
+              "pageInfo": { "hasNextPage": true, "endCursor": "ITEMS_1" },
+              "nodes": [
+                {
+                  "id": "PVTI_a",
+                  "type": "ISSUE",
+                  "isArchived": false,
+                  "createdAt": "2026-07-06T10:00:00Z",
+                  "fieldValues": {
+                    "totalCount": 3,
+                    "pageInfo": { "hasNextPage": true, "endCursor": "VALUES_a1" },
+                    "nodes": [
+                      { "__typename": "ProjectV2ItemFieldTextValue", "field": { "id": "PVTF_title" } },
+                      { "__typename": "ProjectV2ItemFieldSingleSelectValue", "name": "High", "field": { "id": "PVTSSF_prio" } }
+                    ]
+                  },
+                  "content": {
+                    "__typename": "Issue",
+                    "id": "I_a",
+                    "number": 1220,
+                    "title": "Ship the connector",
+                    "createdAt": "2026-07-05T09:00:00Z",
+                    "closedAt": null,
+                    "updatedAt": "2026-09-01T10:00:00Z",
+                    "state": "OPEN",
+                    "stateReason": null,
+                    "repository": { "id": "R_a", "nameWithOwner": "flowgauge-labs/flow-metrics-dashboard" },
+                    "issueType": { "name": "Feature" },
+                    "parent": null,
+                    "subIssuesSummary": { "total": 0 },
+                    "labels": {
+                      "totalCount": 3,
+                      "pageInfo": { "hasNextPage": true, "endCursor": "LABELS_a1" },
+                      "nodes": [{ "id": "LA_bug", "name": "bug" }, { "id": "LA_area_ingest", "name": "area:ingest" }]
+                    },
+                    "closedByPullRequestsReferences": { "totalCount": 0, "nodes": [] }
+                  }
+                },
+                {
+                  "id": "PVTI_b",
+                  "type": "PULL_REQUEST",
+                  "isArchived": true,
+                  "createdAt": "2026-07-07T10:00:00Z",
+                  "fieldValues": {
+                    "totalCount": 1,
+                    "pageInfo": { "hasNextPage": false, "endCursor": "VALUES_b1" },
+                    "nodes": [
+                      { "__typename": "ProjectV2ItemFieldSingleSelectValue", "name": "Shipped", "field": { "id": "PVTSSF_status" } }
+                    ]
+                  },
+                  "content": { "__typename": "PullRequest", "repository": { "id": "R_a", "nameWithOwner": "flowgauge-labs/flow-metrics-dashboard" } }
+                }
+              ]
+            }
+          }
+        }
+      }
+    },
+    "itemsPage2": {
+      "data": {
+        "organization": {
+          "projectV2": {
+            "items": {
+              "totalCount": 20,
+              "pageInfo": { "hasNextPage": false, "endCursor": "ITEMS_2" },
+              "nodes": [
+                {
+                  "id": "PVTI_c",
+                  "type": "REDACTED",
+                  "isArchived": false,
+                  "createdAt": "2026-07-08T10:00:00Z",
+                  "fieldValues": { "totalCount": 0, "pageInfo": { "hasNextPage": false, "endCursor": null }, "nodes": [] },
+                  "content": null
+                },
+                {
+                  "id": "PVTI_d",
+                  "type": "DRAFT_ISSUE",
+                  "isArchived": false,
+                  "createdAt": "2026-07-09T10:00:00Z",
+                  "fieldValues": {
+                    "totalCount": 1,
+                    "pageInfo": { "hasNextPage": false, "endCursor": "VALUES_d1" },
+                    "nodes": [{ "__typename": "ProjectV2ItemFieldSingleSelectValue", "name": "Ready", "field": { "id": "PVTSSF_status" } }]
+                  },
+                  "content": { "__typename": "DraftIssue" }
+                },
+                {
+                  "id": "PVTI_e",
+                  "type": "ISSUE",
+                  "isArchived": true,
+                  "createdAt": "2026-08-01T08:05:00Z",
+                  "fieldValues": {
+                    "totalCount": 1,
+                    "pageInfo": { "hasNextPage": false, "endCursor": "VALUES_e1" },
+                    "nodes": [
+                      { "__typename": "ProjectV2ItemFieldSingleSelectValue", "name": "Shipped", "field": { "id": "PVTSSF_status" } }
+                    ]
+                  },
+                  "content": {
+                    "__typename": "Issue",
+                    "id": "I_e",
+                    "number": 650,
+                    "title": "Abandoned spike",
+                    "createdAt": "2026-08-01T08:00:00Z",
+                    "closedAt": "2026-08-20T17:30:00Z",
+                    "updatedAt": "2026-08-20T17:30:00Z",
+                    "state": "CLOSED",
+                    "stateReason": "NOT_PLANNED",
+                    "repository": { "id": "R_a", "nameWithOwner": "flowgauge-labs/flow-metrics-dashboard" },
+                    "issueType": null,
+                    "parent": null,
+                    "subIssuesSummary": { "total": 0 },
+                    "labels": { "totalCount": 0, "pageInfo": { "hasNextPage": false, "endCursor": null }, "nodes": [] },
+                    "timelineItems": {
+                      "totalCount": 1,
+                      "pageInfo": { "hasNextPage": false, "endCursor": "TIMELINE_e1" },
+                      "nodes": [
+                        {
+                          "__typename": "ProjectV2ItemStatusChangedEvent",
+                          "id": "PVTISC_1",
+                          "createdAt": "2026-08-01T08:05:00Z",
+                          "previousStatus": "",
+                          "status": "Ready",
+                          "wasAutomated": false,
+                          "project": { "id": "PVT_kwDOAlpha" }
+                        }
+                      ]
+                    },
+                    "closedByPullRequestsReferences": { "totalCount": 0, "nodes": [] }
+                  }
+                },
+                {
+                  "id": "PVTI_open",
+                  "type": "ISSUE",
+                  "isArchived": false,
+                  "createdAt": "2026-08-03T09:00:00Z",
+                  "fieldValues": {
+                    "totalCount": 1,
+                    "pageInfo": { "hasNextPage": false, "endCursor": "VALUES_PVTI_open" },
+                    "nodes": [
+                      { "__typename": "ProjectV2ItemFieldSingleSelectValue", "name": "Building", "field": { "id": "PVTSSF_status" } }
+                    ]
+                  },
+                  "content": {
+                    "__typename": "Issue",
+                    "id": "I_open",
+                    "number": 1301,
+                    "title": "Wire the Status timeline",
+                    "createdAt": "2026-08-03T08:00:00Z",
+                    "closedAt": null,
+                    "updatedAt": "2026-08-06T10:00:00Z",
+                    "state": "OPEN",
+                    "stateReason": null,
+                    "repository": { "id": "R_a", "nameWithOwner": "flowgauge-labs/flow-metrics-dashboard" },
+                    "issueType": { "name": "Task" },
+                    "parent": null,
+                    "subIssuesSummary": { "total": 0 },
+                    "labels": {
+                      "totalCount": 1,
+                      "pageInfo": { "hasNextPage": false, "endCursor": "LABELS_I_open" },
+                      "nodes": [{ "id": "LA_in_progress", "name": "in-progress" }]
+                    },
+                    "closedByPullRequestsReferences": { "totalCount": 0, "nodes": [] }
+                  }
+                },
+                {
+                  "id": "PVTI_addtime",
+                  "type": "ISSUE",
+                  "isArchived": false,
+                  "createdAt": "2026-08-04T09:00:00Z",
+                  "fieldValues": {
+                    "totalCount": 1,
+                    "pageInfo": { "hasNextPage": false, "endCursor": "VALUES_PVTI_addtime" },
+                    "nodes": [{ "__typename": "ProjectV2ItemFieldSingleSelectValue", "name": "Ready", "field": { "id": "PVTSSF_status" } }]
+                  },
+                  "content": {
+                    "__typename": "Issue",
+                    "id": "I_addtime",
+                    "number": 1302,
+                    "title": "Tidy the export copy",
+                    "createdAt": "2026-08-02T08:00:00Z",
+                    "closedAt": null,
+                    "updatedAt": "2026-08-04T09:00:00Z",
+                    "state": "OPEN",
+                    "stateReason": null,
+                    "repository": { "id": "R_a", "nameWithOwner": "flowgauge-labs/flow-metrics-dashboard" },
+                    "issueType": { "name": "Task" },
+                    "parent": null,
+                    "subIssuesSummary": { "total": 0 },
+                    "labels": { "totalCount": 0, "pageInfo": { "hasNextPage": false, "endCursor": null }, "nodes": [] },
+                    "closedByPullRequestsReferences": { "totalCount": 0, "nodes": [] }
+                  }
+                },
+                {
+                  "id": "PVTI_reopen",
+                  "type": "ISSUE",
+                  "isArchived": false,
+                  "createdAt": "2026-08-05T09:00:00Z",
+                  "fieldValues": {
+                    "totalCount": 1,
+                    "pageInfo": { "hasNextPage": false, "endCursor": "VALUES_PVTI_reopen" },
+                    "nodes": [
+                      { "__typename": "ProjectV2ItemFieldSingleSelectValue", "name": "Shipped", "field": { "id": "PVTSSF_status" } }
+                    ]
+                  },
+                  "content": {
+                    "__typename": "Issue",
+                    "id": "I_reopen",
+                    "number": 1303,
+                    "title": "Fix the throughput bucket",
+                    "createdAt": "2026-08-04T08:00:00Z",
+                    "closedAt": "2026-08-10T16:00:00Z",
+                    "updatedAt": "2026-08-14T16:00:00Z",
+                    "state": "CLOSED",
+                    "stateReason": "COMPLETED",
+                    "repository": { "id": "R_a", "nameWithOwner": "flowgauge-labs/flow-metrics-dashboard" },
+                    "issueType": { "name": "Task" },
+                    "parent": null,
+                    "subIssuesSummary": { "total": 0 },
+                    "labels": { "totalCount": 0, "pageInfo": { "hasNextPage": false, "endCursor": null }, "nodes": [] },
+                    "closedByPullRequestsReferences": { "totalCount": 1, "nodes": [{"id": "PR_73", "number": 73, "repository": {"nameWithOwner": "flowgauge-labs/flow-metrics-dashboard"}, "mergedAt": "2026-08-10T15:40:00Z", "body": "Review: tier=sign-off rounds=7 raised=16 fixed=13 dismissed=2 deferred=1 greptile_rounds=2 greptile_raised=1 greptile_true=1\nSENTINEL_PRIVATE_BODY"}] }
+                  }
+                },
+                {
+                  "id": "PVTI_foreign",
+                  "type": "ISSUE",
+                  "isArchived": false,
+                  "createdAt": "2026-08-06T09:00:00Z",
+                  "fieldValues": {
+                    "totalCount": 1,
+                    "pageInfo": { "hasNextPage": false, "endCursor": "VALUES_PVTI_foreign" },
+                    "nodes": [
+                      { "__typename": "ProjectV2ItemFieldSingleSelectValue", "name": "Building", "field": { "id": "PVTSSF_status" } }
+                    ]
+                  },
+                  "content": {
+                    "__typename": "Issue",
+                    "id": "I_foreign",
+                    "number": 1304,
+                    "title": "Share the board with ops",
+                    "createdAt": "2026-07-15T08:00:00Z",
+                    "closedAt": null,
+                    "updatedAt": "2026-08-08T09:00:00Z",
+                    "state": "OPEN",
+                    "stateReason": null,
+                    "repository": { "id": "R_a", "nameWithOwner": "flowgauge-labs/flow-metrics-dashboard" },
+                    "issueType": { "name": "Task" },
+                    "parent": null,
+                    "subIssuesSummary": { "total": 0 },
+                    "labels": { "totalCount": 0, "pageInfo": { "hasNextPage": false, "endCursor": null }, "nodes": [] },
+                    "closedByPullRequestsReferences": { "totalCount": 0, "nodes": [] }
+                  }
+                },
+                {
+                  "id": "PVTI_restore",
+                  "type": "ISSUE",
+                  "isArchived": false,
+                  "createdAt": "2026-08-07T09:00:00Z",
+                  "fieldValues": {
+                    "totalCount": 1,
+                    "pageInfo": { "hasNextPage": false, "endCursor": "VALUES_PVTI_restore" },
+                    "nodes": [
+                      { "__typename": "ProjectV2ItemFieldSingleSelectValue", "name": "Shipped", "field": { "id": "PVTSSF_status" } }
+                    ]
+                  },
+                  "content": {
+                    "__typename": "Issue",
+                    "id": "I_restore",
+                    "number": 1305,
+                    "title": "Restore the saved view",
+                    "createdAt": "2026-08-06T08:00:00Z",
+                    "closedAt": "2026-08-12T09:30:00Z",
+                    "updatedAt": "2026-08-12T09:30:00Z",
+                    "state": "CLOSED",
+                    "stateReason": "COMPLETED",
+                    "repository": { "id": "R_a", "nameWithOwner": "flowgauge-labs/flow-metrics-dashboard" },
+                    "issueType": { "name": "Task" },
+                    "parent": null,
+                    "subIssuesSummary": { "total": 0 },
+                    "labels": { "totalCount": 0, "pageInfo": { "hasNextPage": false, "endCursor": null }, "nodes": [] },
+                    "closedByPullRequestsReferences": {
+                      "totalCount": 3,
+                      "nodes": [{"id": "PR_80", "number": 80, "repository": {"nameWithOwner": "flowgauge-labs/flow-metrics-dashboard"}, "mergedAt": null, "body": "A pre-review pull request without a line"}, {"id": "PR_81", "number": 81, "repository": {"nameWithOwner": "flowgauge-labs/flow-metrics-dashboard"}, "mergedAt": "2026-08-12T08:00:00Z", "body": "Review: tier=code rounds=0"}, {"id": "PR_82", "number": 82, "repository": {"nameWithOwner": "flowgauge-labs/flow-metrics-dashboard"}, "mergedAt": "2026-08-11T20:00:00Z", "body": "Review: tier=code rounds=2 raised=0 fixed=0 dismissed=0 deferred=0 greptile_rounds=0 greptile_raised=0 greptile_true=0"}]
+                    }
+                  }
+                },
+                {
+                  "id": "PVTI_rejoined",
+                  "type": "ISSUE",
+                  "isArchived": false,
+                  "createdAt": "2026-08-08T09:00:00Z",
+                  "fieldValues": {
+                    "totalCount": 1,
+                    "pageInfo": { "hasNextPage": false, "endCursor": "VALUES_PVTI_rejoined" },
+                    "nodes": [{ "__typename": "ProjectV2ItemFieldSingleSelectValue", "name": "Ready", "field": { "id": "PVTSSF_status" } }]
+                  },
+                  "content": {
+                    "__typename": "Issue",
+                    "id": "I_rejoined",
+                    "number": 1306,
+                    "title": "Rework the aging chart",
+                    "createdAt": "2026-06-25T08:00:00Z",
+                    "closedAt": null,
+                    "updatedAt": "2026-08-08T09:00:00Z",
+                    "state": "OPEN",
+                    "stateReason": null,
+                    "repository": { "id": "R_a", "nameWithOwner": "flowgauge-labs/flow-metrics-dashboard" },
+                    "issueType": { "name": "Task" },
+                    "parent": null,
+                    "subIssuesSummary": { "total": 0 },
+                    "labels": { "totalCount": 0, "pageInfo": { "hasNextPage": false, "endCursor": null }, "nodes": [] },
+                    "closedByPullRequestsReferences": { "totalCount": 0, "nodes": [] }
+                  }
+                },
+                {
+                  "id": "PVTI_addedclosed",
+                  "type": "ISSUE",
+                  "isArchived": false,
+                  "createdAt": "2026-08-09T09:00:00Z",
+                  "fieldValues": {
+                    "totalCount": 1,
+                    "pageInfo": { "hasNextPage": false, "endCursor": "VALUES_PVTI_addedclosed" },
+                    "nodes": [
+                      { "__typename": "ProjectV2ItemFieldSingleSelectValue", "name": "Shipped", "field": { "id": "PVTSSF_status" } }
+                    ]
+                  },
+                  "content": {
+                    "__typename": "Issue",
+                    "id": "I_addedclosed",
+                    "number": 1307,
+                    "title": "Archive the old tracker",
+                    "createdAt": "2026-07-01T09:00:00Z",
+                    "closedAt": "2026-07-15T09:00:00Z",
+                    "updatedAt": "2026-08-09T09:00:00Z",
+                    "state": "CLOSED",
+                    "stateReason": "COMPLETED",
+                    "repository": { "id": "R_a", "nameWithOwner": "flowgauge-labs/flow-metrics-dashboard" },
+                    "issueType": { "name": "Task" },
+                    "parent": null,
+                    "subIssuesSummary": { "total": 0 },
+                    "labels": { "totalCount": 0, "pageInfo": { "hasNextPage": false, "endCursor": null }, "nodes": [] },
+                    "closedByPullRequestsReferences": { "totalCount": 0, "nodes": [] }
+                  }
+                },
+                {
+                  "id": "PVTI_duplicate",
+                  "type": "ISSUE",
+                  "isArchived": false,
+                  "createdAt": "2026-08-10T09:00:00Z",
+                  "fieldValues": {
+                    "totalCount": 1,
+                    "pageInfo": { "hasNextPage": false, "endCursor": "VALUES_PVTI_duplicate" },
+                    "nodes": [
+                      { "__typename": "ProjectV2ItemFieldSingleSelectValue", "name": "Shipped", "field": { "id": "PVTSSF_status" } }
+                    ]
+                  },
+                  "content": {
+                    "__typename": "Issue",
+                    "id": "I_duplicate",
+                    "number": 1308,
+                    "title": "Duplicate of the export bug",
+                    "createdAt": "2026-08-09T08:00:00Z",
+                    "closedAt": "2026-08-12T10:00:00Z",
+                    "updatedAt": "2026-08-12T10:00:03Z",
+                    "state": "CLOSED",
+                    "stateReason": "DUPLICATE",
+                    "repository": { "id": "R_a", "nameWithOwner": "flowgauge-labs/flow-metrics-dashboard" },
+                    "issueType": { "name": "Task" },
+                    "parent": null,
+                    "subIssuesSummary": { "total": 0 },
+                    "labels": { "totalCount": 0, "pageInfo": { "hasNextPage": false, "endCursor": null }, "nodes": [] },
+                    "closedByPullRequestsReferences": {
+                      "totalCount": 12,
+                      "nodes": [
+                        {"id": "PR_90", "number": 90, "repository": {"nameWithOwner": "flowgauge-labs/flow-metrics-dashboard"}, "mergedAt": null, "body": "No review line"},
+                        {"id": "PR_91", "number": 91, "repository": {"nameWithOwner": "flowgauge-labs/flow-metrics-dashboard"}, "mergedAt": null, "body": "No review line"},
+                        {"id": "PR_92", "number": 92, "repository": {"nameWithOwner": "flowgauge-labs/flow-metrics-dashboard"}, "mergedAt": null, "body": "No review line"},
+                        {"id": "PR_93", "number": 93, "repository": {"nameWithOwner": "flowgauge-labs/flow-metrics-dashboard"}, "mergedAt": null, "body": "No review line"},
+                        {"id": "PR_94", "number": 94, "repository": {"nameWithOwner": "flowgauge-labs/flow-metrics-dashboard"}, "mergedAt": null, "body": "No review line"},
+                        {"id": "PR_95", "number": 95, "repository": {"nameWithOwner": "flowgauge-labs/flow-metrics-dashboard"}, "mergedAt": null, "body": "No review line"},
+                        {"id": "PR_96", "number": 96, "repository": {"nameWithOwner": "flowgauge-labs/flow-metrics-dashboard"}, "mergedAt": null, "body": "No review line"},
+                        {"id": "PR_97", "number": 97, "repository": {"nameWithOwner": "flowgauge-labs/flow-metrics-dashboard"}, "mergedAt": null, "body": "No review line"},
+                        {"id": "PR_98", "number": 98, "repository": {"nameWithOwner": "flowgauge-labs/flow-metrics-dashboard"}, "mergedAt": null, "body": "No review line"},
+                        {"id": "PR_99", "number": 99, "repository": {"nameWithOwner": "flowgauge-labs/flow-metrics-dashboard"}, "mergedAt": null, "body": "No review line"}
+                      ]
+                    }
+                  }
+                },
+                {
+                  "id": "PVTI_opendone",
+                  "type": "ISSUE",
+                  "isArchived": false,
+                  "createdAt": "2026-08-11T09:00:00Z",
+                  "fieldValues": {
+                    "totalCount": 1,
+                    "pageInfo": { "hasNextPage": false, "endCursor": "VALUES_PVTI_opendone" },
+                    "nodes": [
+                      { "__typename": "ProjectV2ItemFieldSingleSelectValue", "name": "Shipped", "field": { "id": "PVTSSF_status" } }
+                    ]
+                  },
+                  "content": {
+                    "__typename": "Issue",
+                    "id": "I_opendone",
+                    "number": 1309,
+                    "title": "Publish the flow report",
+                    "createdAt": "2026-08-10T08:00:00Z",
+                    "closedAt": null,
+                    "updatedAt": "2026-08-15T09:00:00Z",
+                    "state": "OPEN",
+                    "stateReason": null,
+                    "repository": { "id": "R_a", "nameWithOwner": "flowgauge-labs/flow-metrics-dashboard" },
+                    "issueType": { "name": "Task" },
+                    "parent": null,
+                    "subIssuesSummary": { "total": 0 },
+                    "labels": { "totalCount": 0, "pageInfo": { "hasNextPage": false, "endCursor": null }, "nodes": [] },
+                    "closedByPullRequestsReferences": { "totalCount": 0, "nodes": [] }
+                  }
+                },
+                {
+                  "id": "PVTI_neverplaced",
+                  "type": "ISSUE",
+                  "isArchived": false,
+                  "createdAt": "2026-08-12T09:00:00Z",
+                  "fieldValues": {
+                    "totalCount": 1,
+                    "pageInfo": { "hasNextPage": false, "endCursor": "VALUES_PVTI_neverplaced" },
+                    "nodes": [{ "__typename": "ProjectV2ItemFieldSingleSelectValue", "name": "Low", "field": { "id": "PVTSSF_prio" } }]
+                  },
+                  "content": {
+                    "__typename": "Issue",
+                    "id": "I_neverplaced",
+                    "number": 1310,
+                    "title": "Investigate the sync lag",
+                    "createdAt": "2026-08-11T08:00:00Z",
+                    "closedAt": "2026-08-14T09:00:00Z",
+                    "updatedAt": "2026-08-14T09:00:00Z",
+                    "state": "CLOSED",
+                    "stateReason": "NOT_PLANNED",
+                    "repository": { "id": "R_a", "nameWithOwner": "flowgauge-labs/flow-metrics-dashboard" },
+                    "issueType": { "name": "Task" },
+                    "parent": null,
+                    "subIssuesSummary": { "total": 0 },
+                    "labels": { "totalCount": 0, "pageInfo": { "hasNextPage": false, "endCursor": null }, "nodes": [] },
+                    "closedByPullRequestsReferences": { "totalCount": 0, "nodes": [] }
+                  }
+                },
+                {
+                  "id": "PVTI_renamed",
+                  "type": "ISSUE",
+                  "isArchived": false,
+                  "createdAt": "2026-08-13T09:00:00Z",
+                  "fieldValues": {
+                    "totalCount": 1,
+                    "pageInfo": { "hasNextPage": false, "endCursor": "VALUES_PVTI_renamed" },
+                    "nodes": [
+                      { "__typename": "ProjectV2ItemFieldSingleSelectValue", "name": "Shipped", "field": { "id": "PVTSSF_status" } }
+                    ]
+                  },
+                  "content": {
+                    "__typename": "Issue",
+                    "id": "I_renamed",
+                    "number": 1311,
+                    "title": "Ship the onboarding tour",
+                    "createdAt": "2026-08-12T08:00:00Z",
+                    "closedAt": "2026-08-17T12:00:00Z",
+                    "updatedAt": "2026-08-17T12:00:00Z",
+                    "state": "CLOSED",
+                    "stateReason": "COMPLETED",
+                    "repository": { "id": "R_a", "nameWithOwner": "flowgauge-labs/flow-metrics-dashboard" },
+                    "issueType": { "name": "Task" },
+                    "parent": null,
+                    "subIssuesSummary": { "total": 0 },
+                    "labels": { "totalCount": 0, "pageInfo": { "hasNextPage": false, "endCursor": null }, "nodes": [] },
+                    "closedByPullRequestsReferences": { "totalCount": 1, "nodes": [{"id": "PR_110", "number": 110, "repository": {"nameWithOwner": "flowgauge-labs/flow-metrics-dashboard"}, "mergedAt": "2026-08-17T10:30:00Z", "body": "Review: tier=code rounds=1 raised=2 fixed=0 dismissed=0 deferred=0 greptile_rounds=0 greptile_raised=0 greptile_true=0"}] }
+                  }
+                },
+                {
+                  "id": "PVTI_prunreadable",
+                  "type": "ISSUE",
+                  "isArchived": false,
+                  "createdAt": "2026-08-14T09:00:00Z",
+                  "fieldValues": {
+                    "totalCount": 1,
+                    "pageInfo": { "hasNextPage": false, "endCursor": "VALUES_PVTI_prunreadable" },
+                    "nodes": [
+                      { "__typename": "ProjectV2ItemFieldSingleSelectValue", "name": "Shipped", "field": { "id": "PVTSSF_status" } }
+                    ]
+                  },
+                  "content": {
+                    "__typename": "Issue",
+                    "id": "I_prunreadable",
+                    "number": 1312,
+                    "title": "Harden the token refresh",
+                    "createdAt": "2026-08-13T08:00:00Z",
+                    "closedAt": "2026-08-19T12:00:00Z",
+                    "updatedAt": "2026-08-19T12:00:00Z",
+                    "state": "CLOSED",
+                    "stateReason": "COMPLETED",
+                    "repository": { "id": "R_a", "nameWithOwner": "flowgauge-labs/flow-metrics-dashboard" },
+                    "issueType": { "name": "Task" },
+                    "parent": null,
+                    "subIssuesSummary": { "total": 0 },
+                    "labels": { "totalCount": 0, "pageInfo": { "hasNextPage": false, "endCursor": null }, "nodes": [] },
+                    "closedByPullRequestsReferences": { "totalCount": 1, "nodes": [null] }
+                  }
+                },
+                {
+                  "id": "PVTI_noremoval",
+                  "type": "ISSUE",
+                  "isArchived": false,
+                  "createdAt": "2026-08-16T09:00:00Z",
+                  "fieldValues": {
+                    "totalCount": 1,
+                    "pageInfo": { "hasNextPage": false, "endCursor": "VALUES_PVTI_noremoval" },
+                    "nodes": [{ "__typename": "ProjectV2ItemFieldSingleSelectValue", "name": "Ready", "field": { "id": "PVTSSF_status" } }]
+                  },
+                  "content": {
+                    "__typename": "Issue",
+                    "id": "I_noremoval",
+                    "number": 1314,
+                    "title": "Tidy the export menu",
+                    "createdAt": "2026-06-28T08:00:00Z",
+                    "closedAt": null,
+                    "updatedAt": "2026-08-16T09:00:00Z",
+                    "state": "OPEN",
+                    "stateReason": null,
+                    "repository": { "id": "R_a", "nameWithOwner": "flowgauge-labs/flow-metrics-dashboard" },
+                    "issueType": { "name": "Task" },
+                    "parent": null,
+                    "subIssuesSummary": { "total": 0 },
+                    "labels": { "totalCount": 0, "pageInfo": { "hasNextPage": false, "endCursor": null }, "nodes": [] },
+                    "closedByPullRequestsReferences": { "totalCount": 0, "nodes": [] }
+                  }
+                },
+                {
+                  "id": "PVTI_unrecorded",
+                  "type": "ISSUE",
+                  "isArchived": false,
+                  "createdAt": "2026-08-18T09:00:00Z",
+                  "fieldValues": {
+                    "totalCount": 1,
+                    "pageInfo": { "hasNextPage": false, "endCursor": "VALUES_PVTI_unrecorded" },
+                    "nodes": [{ "__typename": "ProjectV2ItemFieldSingleSelectValue", "name": "Shipped", "field": { "id": "PVTSSF_status" } }]
+                  },
+                  "content": {
+                    "__typename": "Issue",
+                    "id": "I_unrecorded",
+                    "number": 1315,
+                    "title": "Retire the legacy export",
+                    "createdAt": "2026-08-10T08:00:00Z",
+                    "closedAt": "2026-08-22T09:00:00Z",
+                    "updatedAt": "2026-08-22T09:00:00Z",
+                    "state": "CLOSED",
+                    "stateReason": "COMPLETED",
+                    "repository": { "id": "R_a", "nameWithOwner": "flowgauge-labs/flow-metrics-dashboard" },
+                    "issueType": { "name": "Task" },
+                    "parent": null,
+                    "subIssuesSummary": { "total": 0 },
+                    "labels": { "totalCount": 0, "pageInfo": { "hasNextPage": false, "endCursor": null }, "nodes": [] },
+                    "closedByPullRequestsReferences": { "totalCount": 0, "nodes": [] }
+                  }
+                },
+                {
+                  "id": "PVTI_unrecorded_open",
+                  "type": "ISSUE",
+                  "isArchived": false,
+                  "createdAt": "2026-08-17T09:00:00Z",
+                  "fieldValues": {
+                    "totalCount": 1,
+                    "pageInfo": { "hasNextPage": false, "endCursor": "VALUES_PVTI_unrecorded_open" },
+                    "nodes": [{ "__typename": "ProjectV2ItemFieldSingleSelectValue", "name": "Review", "field": { "id": "PVTSSF_status" } }]
+                  },
+                  "content": {
+                    "__typename": "Issue",
+                    "id": "I_unrecorded_open",
+                    "number": 1316,
+                    "title": "Trim the coach prompts",
+                    "createdAt": "2026-08-12T08:00:00Z",
+                    "closedAt": null,
+                    "updatedAt": "2026-08-18T09:00:00Z",
+                    "state": "OPEN",
+                    "stateReason": null,
+                    "repository": { "id": "R_a", "nameWithOwner": "flowgauge-labs/flow-metrics-dashboard" },
+                    "issueType": { "name": "Task" },
+                    "parent": null,
+                    "subIssuesSummary": { "total": 0 },
+                    "labels": { "totalCount": 0, "pageInfo": { "hasNextPage": false, "endCursor": null }, "nodes": [] },
+                    "closedByPullRequestsReferences": { "totalCount": 0, "nodes": [] }
+                  }
+                }
+              ]
+            }
+          }
+        }
+      },
+      "errors": [
+        {
+          "type": "FORBIDDEN",
+          "path": ["organization", "projectV2", "items", "nodes", 14, "content", "closedByPullRequestsReferences", "nodes", 0],
+          "locations": [{ "line": 1, "column": 1 }],
+          "message": "Resource not accessible by integration"
+        }
+      ]
+    },
+    "timelineBatch1": {
+      "data": {
+        "nodes": [
+          {
+            "__typename": "Issue",
+            "id": "I_a",
+            "timelineItems": {
+              "totalCount": 2,
+              "pageInfo": { "hasNextPage": false, "endCursor": "TIMELINE_a1" },
+              "nodes": [
+                {
+                  "__typename": "ProjectV2ItemStatusChangedEvent",
+                  "id": "PVTISC_2",
+                  "createdAt": "2026-07-10T09:00:00Z",
+                  "previousStatus": "Ready",
+                  "status": "Review",
+                  "wasAutomated": false,
+                  "project": { "id": "PVT_kwDOAlpha" }
+                },
+                {
+                  "__typename": "ProjectV2ItemStatusChangedEvent",
+                  "id": "PVTISC_3",
+                  "createdAt": "2026-07-12T09:00:00Z",
+                  "previousStatus": "Review",
+                  "status": "Building",
+                  "wasAutomated": false,
+                  "project": { "id": "PVT_kwDOAlpha" }
+                }
+              ]
+            }
+          },
+          {
+            "__typename": "Issue",
+            "id": "I_e",
+            "timelineItems": {
+              "totalCount": 2,
+              "pageInfo": { "hasNextPage": false, "endCursor": "TIMELINE_e1" },
+              "nodes": [
+                {
+                  "__typename": "ProjectV2ItemStatusChangedEvent",
+                  "id": "PVTISC_4",
+                  "createdAt": "2026-08-01T08:05:00Z",
+                  "previousStatus": "",
+                  "status": "Ready",
+                  "wasAutomated": false,
+                  "project": { "id": "PVT_kwDOAlpha" }
+                },
+                {
+                  "__typename": "ProjectV2ItemStatusChangedEvent",
+                  "id": "PVTISC_5",
+                  "createdAt": "2026-08-20T17:30:05Z",
+                  "previousStatus": "Ready",
+                  "status": "Shipped",
+                  "wasAutomated": true,
+                  "project": { "id": "PVT_kwDOAlpha" }
+                }
+              ]
+            }
+          },
+          {
+            "__typename": "Issue",
+            "id": "I_open",
+            "timelineItems": {
+              "totalCount": 2,
+              "pageInfo": { "hasNextPage": false, "endCursor": "TIMELINE_open1" },
+              "nodes": [
+                {
+                  "__typename": "ProjectV2ItemStatusChangedEvent",
+                  "id": "PVTISC_6",
+                  "createdAt": "2026-08-03T09:00:00Z",
+                  "previousStatus": "",
+                  "status": "Ready",
+                  "wasAutomated": false,
+                  "project": { "id": "PVT_kwDOAlpha" }
+                },
+                {
+                  "__typename": "ProjectV2ItemStatusChangedEvent",
+                  "id": "PVTISC_7",
+                  "createdAt": "2026-08-05T10:00:00Z",
+                  "previousStatus": "Ready",
+                  "status": "Building",
+                  "wasAutomated": false,
+                  "project": { "id": "PVT_kwDOAlpha" }
+                }
+              ]
+            }
+          },
+          {
+            "__typename": "Issue",
+            "id": "I_addtime",
+            "timelineItems": { "totalCount": 0, "pageInfo": { "hasNextPage": false, "endCursor": null }, "nodes": [] }
+          },
+          {
+            "__typename": "Issue",
+            "id": "I_reopen",
+            "timelineItems": {
+              "totalCount": 6,
+              "pageInfo": { "hasNextPage": true, "endCursor": "TIMELINE_reopen1" },
+              "nodes": [
+                { "__typename": "LabeledEvent", "id": "LE_1", "createdAt": "2026-08-09T00:00:00Z", "label": { "id": "LA_blocked", "name": "blocked" } },
+                {
+                  "__typename": "ProjectV2ItemStatusChangedEvent",
+                  "id": "PVTISC_8",
+                  "createdAt": "2026-08-06T09:00:00Z",
+                  "previousStatus": "Ready",
+                  "status": "Building",
+                  "wasAutomated": false,
+                  "project": { "id": "PVT_kwDOAlpha" }
+                },
+                {
+                  "__typename": "ProjectV2ItemStatusChangedEvent",
+                  "id": "PVTISC_9",
+                  "createdAt": "2026-08-10T15:00:00Z",
+                  "previousStatus": "Building",
+                  "status": "Shipped",
+                  "wasAutomated": false,
+                  "project": { "id": "PVT_kwDOAlpha" }
+                }
+              ]
+            }
+          },
+          {
+            "__typename": "Issue",
+            "id": "I_foreign",
+            "timelineItems": {
+              "totalCount": 4,
+              "pageInfo": { "hasNextPage": false, "endCursor": "TIMELINE_foreign1" },
+              "nodes": [
+                {
+                  "__typename": "ProjectV2ItemStatusChangedEvent",
+                  "id": "PVTISC_10",
+                  "createdAt": "2026-07-20T10:00:00Z",
+                  "previousStatus": "Ready",
+                  "status": "Shipped",
+                  "wasAutomated": false,
+                  "project": { "id": "PVT_other" }
+                },
+                {
+                  "__typename": "ProjectV2ItemStatusChangedEvent",
+                  "id": "PVTISC_11",
+                  "createdAt": "2026-08-06T09:00:00Z",
+                  "previousStatus": "",
+                  "status": "Ready",
+                  "wasAutomated": false,
+                  "project": { "id": "PVT_kwDOAlpha" }
+                },
+                {
+                  "__typename": "ProjectV2ItemStatusChangedEvent",
+                  "id": "PVTISC_12",
+                  "createdAt": "2026-08-07T09:00:00Z",
+                  "previousStatus": "Todo",
+                  "status": "Done",
+                  "wasAutomated": false,
+                  "project": null
+                },
+                {
+                  "__typename": "ProjectV2ItemStatusChangedEvent",
+                  "id": "PVTISC_13",
+                  "createdAt": "2026-08-08T09:00:00Z",
+                  "previousStatus": "Ready",
+                  "status": "Building",
+                  "wasAutomated": false,
+                  "project": { "id": "PVT_kwDOAlpha" }
+                }
+              ]
+            }
+          },
+          {
+            "__typename": "Issue",
+            "id": "I_restore",
+            "timelineItems": {
+              "totalCount": 3,
+              "pageInfo": { "hasNextPage": false, "endCursor": "TIMELINE_restore1" },
+              "nodes": [
+                {
+                  "__typename": "ProjectV2ItemStatusChangedEvent",
+                  "id": "PVTISC_14",
+                  "createdAt": "2026-08-08T09:00:00Z",
+                  "previousStatus": "Ready",
+                  "status": "Building",
+                  "wasAutomated": false,
+                  "project": { "id": "PVT_kwDOAlpha" }
+                },
+                {
+                  "__typename": "ProjectV2ItemStatusChangedEvent",
+                  "id": "PVTISC_15",
+                  "createdAt": "2026-08-09T09:00:00Z",
+                  "previousStatus": "",
+                  "status": "Building",
+                  "wasAutomated": false,
+                  "project": { "id": "PVT_kwDOAlpha" }
+                },
+                {
+                  "__typename": "ProjectV2ItemStatusChangedEvent",
+                  "id": "PVTISC_16",
+                  "createdAt": "2026-08-12T09:00:00Z",
+                  "previousStatus": "Building",
+                  "status": "Shipped",
+                  "wasAutomated": false,
+                  "project": { "id": "PVT_kwDOAlpha" }
+                }
+              ]
+            }
+          },
+          {
+            "__typename": "Issue",
+            "id": "I_rejoined",
+            "timelineItems": {
+              "totalCount": 4,
+              "pageInfo": { "hasNextPage": false, "endCursor": "TIMELINE_rejoined1" },
+              "nodes": [
+                {
+                  "__typename": "ProjectV2ItemStatusChangedEvent",
+                  "id": "PVTISC_17",
+                  "createdAt": "2026-07-01T09:00:00Z",
+                  "previousStatus": "Ready",
+                  "status": "Building",
+                  "wasAutomated": false,
+                  "project": { "id": "PVT_kwDOAlpha" }
+                },
+                { "__typename": "RemovedFromProjectV2Event", "id": "RFPVE_1", "createdAt": "2026-07-03T09:00:00Z", "project": { "id": "PVT_kwDOAlpha" } },
+                { "__typename": "RemovedFromProjectV2Event", "id": "RFPVE_2", "createdAt": "2026-07-20T09:00:00Z", "project": { "id": "PVT_other" } },
+                { "__typename": "AddedToProjectV2Event", "id": "ATPVE_1", "createdAt": "2026-08-08T09:00:00Z", "project": { "id": "PVT_kwDOAlpha" } }
+              ]
+            }
+          },
+          {
+            "__typename": "Issue",
+            "id": "I_addedclosed",
+            "timelineItems": { "totalCount": 0, "pageInfo": { "hasNextPage": false, "endCursor": null }, "nodes": [] }
+          },
+          {
+            "__typename": "Issue",
+            "id": "I_duplicate",
+            "timelineItems": {
+              "totalCount": 2,
+              "pageInfo": { "hasNextPage": false, "endCursor": "TIMELINE_duplicate1" },
+              "nodes": [
+                {
+                  "__typename": "ProjectV2ItemStatusChangedEvent",
+                  "id": "PVTISC_18",
+                  "createdAt": "2026-08-10T09:00:00Z",
+                  "previousStatus": "",
+                  "status": "Ready",
+                  "wasAutomated": false,
+                  "project": { "id": "PVT_kwDOAlpha" }
+                },
+                {
+                  "__typename": "ProjectV2ItemStatusChangedEvent",
+                  "id": "PVTISC_19",
+                  "createdAt": "2026-08-12T10:00:03Z",
+                  "previousStatus": "Ready",
+                  "status": "Shipped",
+                  "wasAutomated": true,
+                  "project": { "id": "PVT_kwDOAlpha" }
+                }
+              ]
+            }
+          },
+          {
+            "__typename": "Issue",
+            "id": "I_opendone",
+            "timelineItems": {
+              "totalCount": 3,
+              "pageInfo": { "hasNextPage": false, "endCursor": "TIMELINE_opendone1" },
+              "nodes": [
+                {
+                  "__typename": "ProjectV2ItemStatusChangedEvent",
+                  "id": "PVTISC_20",
+                  "createdAt": "2026-08-12T09:00:00Z",
+                  "previousStatus": "Ready",
+                  "status": "Review",
+                  "wasAutomated": false,
+                  "project": { "id": "PVT_kwDOAlpha" }
+                },
+                {
+                  "__typename": "ProjectV2ItemStatusChangedEvent",
+                  "id": "PVTISC_21",
+                  "createdAt": "2026-08-13T09:00:00Z",
+                  "previousStatus": "Review",
+                  "status": "Building",
+                  "wasAutomated": false,
+                  "project": { "id": "PVT_kwDOAlpha" }
+                },
+                {
+                  "__typename": "ProjectV2ItemStatusChangedEvent",
+                  "id": "PVTISC_22",
+                  "createdAt": "2026-08-15T09:00:00Z",
+                  "previousStatus": "Building",
+                  "status": "Shipped",
+                  "wasAutomated": false,
+                  "project": { "id": "PVT_kwDOAlpha" }
+                }
+              ]
+            }
+          },
+          {
+            "__typename": "Issue",
+            "id": "I_neverplaced",
+            "timelineItems": { "totalCount": 0, "pageInfo": { "hasNextPage": false, "endCursor": null }, "nodes": [] }
+          },
+          {
+            "__typename": "Issue",
+            "id": "I_renamed",
+            "timelineItems": {
+              "totalCount": 3,
+              "pageInfo": { "hasNextPage": false, "endCursor": "TIMELINE_renamed1" },
+              "nodes": [
+                {
+                  "__typename": "ProjectV2ItemStatusChangedEvent",
+                  "id": "PVTISC_23",
+                  "createdAt": "2026-08-14T09:00:00Z",
+                  "previousStatus": "Ready",
+                  "status": "Review",
+                  "wasAutomated": false,
+                  "project": { "id": "PVT_kwDOAlpha" }
+                },
+                {
+                  "__typename": "ProjectV2ItemStatusChangedEvent",
+                  "id": "PVTISC_24",
+                  "createdAt": "2026-08-15T09:00:00Z",
+                  "previousStatus": "Review",
+                  "status": "Building",
+                  "wasAutomated": false,
+                  "project": { "id": "PVT_kwDOAlpha" }
+                },
+                {
+                  "__typename": "ProjectV2ItemStatusChangedEvent",
+                  "id": "PVTISC_25",
+                  "createdAt": "2026-08-17T11:00:00Z",
+                  "previousStatus": "Building",
+                  "status": "Done (old)",
+                  "wasAutomated": false,
+                  "project": { "id": "PVT_kwDOAlpha" }
+                }
+              ]
+            }
+          },
+          {
+            "__typename": "Issue",
+            "id": "I_prunreadable",
+            "timelineItems": {
+              "totalCount": 3,
+              "pageInfo": { "hasNextPage": false, "endCursor": "TIMELINE_prunreadable1" },
+              "nodes": [
+                {
+                  "__typename": "ProjectV2ItemStatusChangedEvent",
+                  "id": "PVTISC_26",
+                  "createdAt": "2026-08-14T09:00:00Z",
+                  "previousStatus": "",
+                  "status": "Ready",
+                  "wasAutomated": false,
+                  "project": { "id": "PVT_kwDOAlpha" }
+                },
+                {
+                  "__typename": "ProjectV2ItemStatusChangedEvent",
+                  "id": "PVTISC_27",
+                  "createdAt": "2026-08-15T09:00:00Z",
+                  "previousStatus": "Ready",
+                  "status": "Building",
+                  "wasAutomated": false,
+                  "project": { "id": "PVT_kwDOAlpha" }
+                },
+                {
+                  "__typename": "ProjectV2ItemStatusChangedEvent",
+                  "id": "PVTISC_28",
+                  "createdAt": "2026-08-19T11:00:00Z",
+                  "previousStatus": "Building",
+                  "status": "Shipped",
+                  "wasAutomated": false,
+                  "project": { "id": "PVT_kwDOAlpha" }
+                }
+              ]
+            }
+          },
+          {
+            "__typename": "Issue",
+            "id": "I_noremoval",
+            "timelineItems": {
+              "totalCount": 2,
+              "pageInfo": { "hasNextPage": false, "endCursor": "TIMELINE_noremoval1" },
+              "nodes": [
+                {
+                  "__typename": "ProjectV2ItemStatusChangedEvent",
+                  "id": "PVTISC_29",
+                  "createdAt": "2026-07-02T09:00:00Z",
+                  "previousStatus": "Ready",
+                  "status": "Building",
+                  "wasAutomated": false,
+                  "project": { "id": "PVT_kwDOAlpha" }
+                },
+                { "__typename": "AddedToProjectV2Event", "id": "ATPVE_2", "createdAt": "2026-08-16T09:00:00Z", "project": { "id": "PVT_kwDOAlpha" } }
+              ]
+            }
+          },
+          {
+            "__typename": "Issue",
+            "id": "I_unrecorded",
+            "timelineItems": {
+              "totalCount": 2,
+              "pageInfo": { "hasNextPage": false, "endCursor": "TIMELINE_unrecorded1" },
+              "nodes": [
+                {
+                  "__typename": "ProjectV2ItemStatusChangedEvent",
+                  "id": "PVTISC_30",
+                  "createdAt": "2026-08-18T09:00:00Z",
+                  "previousStatus": "",
+                  "status": "Ready",
+                  "wasAutomated": false,
+                  "project": { "id": "PVT_kwDOAlpha" }
+                },
+                {
+                  "__typename": "ProjectV2ItemStatusChangedEvent",
+                  "id": "PVTISC_31",
+                  "createdAt": "2026-08-19T09:00:00Z",
+                  "previousStatus": "Ready",
+                  "status": "Building",
+                  "wasAutomated": false,
+                  "project": { "id": "PVT_kwDOAlpha" }
+                }
+              ]
+            }
+          },
+          {
+            "__typename": "Issue",
+            "id": "I_unrecorded_open",
+            "timelineItems": {
+              "totalCount": 2,
+              "pageInfo": { "hasNextPage": false, "endCursor": "TIMELINE_unrecorded_open1" },
+              "nodes": [
+                {
+                  "__typename": "ProjectV2ItemStatusChangedEvent",
+                  "id": "PVTISC_32",
+                  "createdAt": "2026-08-17T09:00:00Z",
+                  "previousStatus": "",
+                  "status": "Ready",
+                  "wasAutomated": false,
+                  "project": { "id": "PVT_kwDOAlpha" }
+                },
+                {
+                  "__typename": "ProjectV2ItemStatusChangedEvent",
+                  "id": "PVTISC_33",
+                  "createdAt": "2026-08-18T09:00:00Z",
+                  "previousStatus": "Ready",
+                  "status": "Building",
+                  "wasAutomated": false,
+                  "project": { "id": "PVT_kwDOAlpha" }
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "errors": [
+        {
+          "type": "FORBIDDEN",
+          "path": ["nodes", 5, "timelineItems", "nodes", 2, "project"],
+          "locations": [{ "line": 1, "column": 1 }],
+          "message": "Resource not accessible by integration"
+        }
+      ]
+    },
+    "itemFieldValuesPage2": {
+      "data": {
+        "node": {
+          "fieldValues": {
+            "totalCount": 3,
+            "pageInfo": { "hasNextPage": false, "endCursor": "VALUES_a2" },
+            "nodes": [{ "__typename": "ProjectV2ItemFieldSingleSelectValue", "name": "Building", "field": { "id": "PVTSSF_status" } }]
+          }
+        }
+      }
+    },
+    "issueLabelsPage2": {
+      "data": {
+        "node": {
+          "labels": {
+            "totalCount": 3,
+            "pageInfo": { "hasNextPage": false, "endCursor": "LABELS_a2" },
+            "nodes": [{ "id": "LA_ready_for_review", "name": "ready-for-review" }]
+          }
+        }
+      }
+    },
+    "issueTimelinePage2": {
+      "data": {
+        "node": {
+          "timelineItems": {
+            "totalCount": 6,
+            "pageInfo": { "hasNextPage": false, "endCursor": "TIMELINE_reopen2" },
+            "nodes": [
+            { "__typename": "UnlabeledEvent", "id": "LE_2", "createdAt": "2026-08-13T00:00:00Z", "label": { "id": "LA_blocked", "name": "blocked" } },
+              {
+                "__typename": "ProjectV2ItemStatusChangedEvent",
+                "id": "PVTISC_34",
+                "createdAt": "2026-08-11T09:00:00Z",
+                "previousStatus": "Shipped",
+                "status": "Building",
+                "wasAutomated": false,
+                "project": { "id": "PVT_kwDOAlpha" }
+              },
+              {
+                "__typename": "ProjectV2ItemStatusChangedEvent",
+                "id": "PVTISC_35",
+                "createdAt": "2026-08-14T16:00:00Z",
+                "previousStatus": "Building",
+                "status": "Shipped",
+                "wasAutomated": false,
+                "project": { "id": "PVT_kwDOAlpha" }
+              }
+            ]
+          }
+        }
+      }
+    },
+    "revertBatch1": {
+      "data": {
+        "nodes": [
+          {
+            "id": "PR_73",
+            "title": "Ship the reopen fix",
+            "headRefOid": "73a0000000000000000000000000000000000002",
+            "headRefName": "fix/reopen",
+            "createdAt": "2026-08-09T09:00:00Z",
+            "headRepository": { "nameWithOwner": "flowgauge-labs/flow-metrics-dashboard" },
+            "draftEvents": { "pageInfo": { "hasNextPage": false }, "nodes": [] },
+            "forcePushes": { "totalCount": 0 },
+            "crossRefs": {
+              "pageInfo": { "hasNextPage": false },
+              "nodes": [
+                {
+                  "source": {
+                    "id": "PR_120",
+                    "number": 120,
+                    "repository": { "nameWithOwner": "flowgauge-labs/flow-metrics-dashboard" },
+                    "mergedAt": "2026-08-13T11:00:00Z",
+                    "title": "Revert \"Ship the reopen fix\"",
+                    "body": "Reverts flowgauge-labs/flow-metrics-dashboard#73"
+                  }
+                },
+                {
+                  "source": {
+                    "id": "PR_121",
+                    "number": 121,
+                    "repository": { "nameWithOwner": "flowgauge-labs/flow-metrics-dashboard" },
+                    "mergedAt": "2026-08-12T10:00:00Z",
+                    "title": "SENTINEL_PRIVATE_TITLE Follow up on the reopen fix",
+                    "body": "Builds on #73.\n\nSENTINEL_PRIVATE_BODY"
+                  }
+                },
+                {
+                  "source": {
+                    "id": "PR_122",
+                    "number": 122,
+                    "repository": { "nameWithOwner": "flowgauge-labs/flow-metrics-dashboard" },
+                    "mergedAt": "2026-08-15T10:00:00Z",
+                    "title": "Revert \"Tidy the importer\"",
+                    "body": "Reverts flowgauge-labs/flow-metrics-dashboard#70\n\nThe importer tidy-up clashed with #73."
+                  }
+                },
+                {
+                  "source": {
+                    "id": "PR_website_7",
+                    "number": 7,
+                    "repository": { "nameWithOwner": "flowgauge-labs/website" },
+                    "mergedAt": "2026-08-16T10:00:00Z",
+                    "title": "Roll back the banner",
+                    "body": "Reverts #73"
+                  }
+                },
+                {
+                  "source": {
+                    "id": "PR_124",
+                    "number": 124,
+                    "repository": { "nameWithOwner": "flowgauge-labs/flow-metrics-dashboard" },
+                    "mergedAt": null,
+                    "title": "Revert \"Ship the reopen fix\"",
+                    "body": "Reverts flowgauge-labs/flow-metrics-dashboard#73"
+                  }
+                },
+                { "source": {} }
+              ]
+            }
+          },
+          {
+            "id": "PR_81",
+            "title": "Restore the cleared Status",
+            "headRefOid": "81a0000000000000000000000000000000000002",
+            "headRefName": "fix/restore-status",
+            "createdAt": "2026-08-11T09:00:00Z",
+            "headRepository": { "nameWithOwner": "flowgauge-labs/flow-metrics-dashboard" },
+            "draftEvents": {
+              "pageInfo": { "hasNextPage": false },
+              "nodes": [{ "__typename": "ReadyForReviewEvent", "createdAt": "2026-08-11T10:00:00Z" }]
+            },
+            "forcePushes": { "totalCount": 0 },
+            "crossRefs": {
+              "pageInfo": { "hasNextPage": false },
+              "nodes": [
+                {
+                  "source": {
+                    "id": "PR_125",
+                    "number": 125,
+                    "repository": { "nameWithOwner": "flowgauge-labs/flow-metrics-dashboard" },
+                    "mergedAt": "2026-08-14T09:00:00Z",
+                    "title": "Back out the restore change",
+                    "body": "Reverts #81\n\nThe restore dropped Status history."
+                  }
+                },
+                {
+                  "source": {
+                    "id": "PR_126",
+                    "number": 126,
+                    "repository": { "nameWithOwner": "flowgauge-labs/flow-metrics-dashboard" },
+                    "mergedAt": "2026-08-19T15:00:00Z",
+                    "title": "Revert \"Restore the cleared Status\"",
+                    "body": "The restore broke the nightly import."
+                  }
+                },
+                {
+                  "source": {
+                    "id": "PR_125",
+                    "number": 125,
+                    "repository": { "nameWithOwner": "flowgauge-labs/flow-metrics-dashboard" },
+                    "mergedAt": "2026-08-14T09:00:00Z",
+                    "title": "Back out the restore change",
+                    "body": "Reverts #81\n\nThe restore dropped Status history."
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "id": "PR_82",
+            "title": "SENTINEL_TARGET_TITLE Restore the Status order",
+            "headRefOid": "82a0000000000000000000000000000000000002",
+            "headRefName": "fix/restore-order",
+            "createdAt": "2026-08-11T12:00:00Z",
+            "headRepository": { "nameWithOwner": "flowgauge-labs/flow-metrics-dashboard" },
+            "draftEvents": { "pageInfo": { "hasNextPage": false }, "nodes": [] },
+            "forcePushes": { "totalCount": 0 },
+            "crossRefs": { "pageInfo": { "hasNextPage": false }, "nodes": [] }
+          },
+          {
+            "id": "PR_110",
+            "title": "Rename the column",
+            "headRefOid": "110a000000000000000000000000000000000001",
+            "headRefName": "feature/rename-column",
+            "createdAt": "2026-08-17T09:00:00Z",
+            "headRepository": { "nameWithOwner": "flowgauge-labs/flow-metrics-dashboard" },
+            "draftEvents": { "pageInfo": { "hasNextPage": false }, "nodes": [] },
+            "forcePushes": { "totalCount": 0 },
+            "crossRefs": { "pageInfo": { "hasNextPage": false }, "nodes": [] }
+          }
+        ]
+      }
+    },
+    "pr73Runs": {
+      "total_count": 2,
+      "workflow_runs": [
+        {
+          "id": 7302,
+          "name": "CI",
+          "node_id": "WFR_7302",
+          "head_branch": "fix/reopen",
+          "head_sha": "73a0000000000000000000000000000000000002",
+          "path": ".github/workflows/ci.yml",
+          "display_title": "SENTINEL_RUN_TITLE Ship the reopen fix",
+          "run_number": 402,
+          "event": "pull_request",
+          "status": "completed",
+          "conclusion": "success",
+          "workflow_id": 97310001,
+          "check_suite_id": 97320002,
+          "created_at": "2026-08-10T12:00:00Z",
+          "updated_at": "2026-08-10T12:06:00Z",
+          "run_attempt": 1,
+          "actor": { "login": "sentinel-actor", "id": 501 },
+          "head_commit": {
+            "id": "73a0000000000000000000000000000000000002",
+            "message": "SENTINEL_HEAD_COMMIT_MESSAGE",
+            "author": { "name": "Sentinel Author", "email": "sentinel-author@example.com" }
+          },
+          "head_repository": { "id": 1001, "full_name": "flowgauge-labs/flow-metrics-dashboard", "owner": { "login": "flowgauge-labs" } }
+        },
+        {
+          "id": 7301,
+          "name": "CI",
+          "node_id": "WFR_7301",
+          "head_branch": "fix/reopen",
+          "head_sha": "73a0000000000000000000000000000000000001",
+          "path": ".github/workflows/ci.yml",
+          "display_title": "SENTINEL_RUN_TITLE Ship the reopen fix",
+          "run_number": 401,
+          "event": "pull_request",
+          "status": "completed",
+          "conclusion": "failure",
+          "workflow_id": 97310001,
+          "check_suite_id": 97320001,
+          "created_at": "2026-08-09T10:00:00Z",
+          "updated_at": "2026-08-09T10:07:00Z",
+          "run_attempt": 1,
+          "actor": { "login": "sentinel-actor", "id": 501 },
+          "head_commit": {
+            "id": "73a0000000000000000000000000000000000001",
+            "message": "SENTINEL_HEAD_COMMIT_MESSAGE",
+            "author": { "name": "Sentinel Author", "email": "sentinel-author@example.com" }
+          },
+          "head_repository": { "id": 1001, "full_name": "flowgauge-labs/flow-metrics-dashboard", "owner": { "login": "flowgauge-labs" } }
+        }
+      ]
+    },
+    "pr73MergedCheckRuns": { "total_count": 0, "check_runs": [] },
+    "pr73Statuses": [],
+    "pr81Runs": {
+      "total_count": 3,
+      "workflow_runs": [
+        {
+          "id": 8103,
+          "name": "CI",
+          "head_branch": "fix/restore-status",
+          "head_sha": "81a0000000000000000000000000000000000002",
+          "display_title": "SENTINEL_RUN_TITLE Restore the cleared Status",
+          "event": "pull_request",
+          "status": "completed",
+          "conclusion": "success",
+          "workflow_id": 98110001,
+          "check_suite_id": 98130003,
+          "created_at": "2026-08-11T11:05:00Z",
+          "run_attempt": 1,
+          "actor": { "login": "sentinel-actor" },
+          "head_commit": { "message": "SENTINEL_HEAD_COMMIT_MESSAGE" },
+          "head_repository": { "full_name": "flowgauge-labs/flow-metrics-dashboard" }
+        },
+        {
+          "id": 8102,
+          "name": "CI",
+          "head_branch": "fix/restore-status",
+          "head_sha": "81a0000000000000000000000000000000000002",
+          "display_title": "SENTINEL_RUN_TITLE Restore the cleared Status",
+          "event": "pull_request",
+          "status": "completed",
+          "conclusion": "cancelled",
+          "workflow_id": 98110001,
+          "check_suite_id": 98130002,
+          "created_at": "2026-08-11T11:00:00Z",
+          "run_attempt": 1,
+          "actor": { "login": "sentinel-actor" },
+          "head_commit": { "message": "SENTINEL_HEAD_COMMIT_MESSAGE" },
+          "head_repository": { "full_name": "flowgauge-labs/flow-metrics-dashboard" }
+        },
+        {
+          "id": 8101,
+          "name": "CI",
+          "head_branch": "fix/restore-status",
+          "head_sha": "81a0000000000000000000000000000000000001",
+          "display_title": "SENTINEL_RUN_TITLE Restore the cleared Status",
+          "event": "pull_request",
+          "status": "completed",
+          "conclusion": "success",
+          "workflow_id": 98110001,
+          "check_suite_id": 98130001,
+          "created_at": "2026-08-11T09:00:05Z",
+          "run_attempt": 1,
+          "actor": { "login": "sentinel-actor" },
+          "head_commit": { "message": "SENTINEL_HEAD_COMMIT_MESSAGE" },
+          "head_repository": { "full_name": "flowgauge-labs/flow-metrics-dashboard" }
+        }
+      ]
+    },
+    "pr81CheckRuns": {
+      "total_count": 2,
+      "check_runs": [
+        {
+          "id": 81002,
+          "head_sha": "81a0000000000000000000000000000000000002",
+          "name": "SENTINEL_CHECK_NAME test",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-08-11T11:05:10Z",
+          "completed_at": "2026-08-11T11:09:00Z",
+          "output": { "title": "SENTINEL_CHECK_OUTPUT", "summary": "SENTINEL_CHECK_OUTPUT summary", "text": null, "annotations_count": 0 },
+          "check_suite": { "id": 98130003 },
+          "app": { "id": 15368, "slug": "github-actions", "name": "GitHub Actions" },
+          "pull_requests": []
+        },
+        {
+          "id": 81001,
+          "head_sha": "81a0000000000000000000000000000000000002",
+          "name": "SENTINEL_CHECK_NAME test",
+          "status": "completed",
+          "conclusion": "failure",
+          "started_at": "2026-08-11T11:00:10Z",
+          "completed_at": "2026-08-11T11:03:00Z",
+          "output": { "title": "SENTINEL_CHECK_OUTPUT", "summary": "SENTINEL_CHECK_OUTPUT summary", "text": null, "annotations_count": 1 },
+          "check_suite": { "id": 98130002 },
+          "app": { "id": 15368, "slug": "github-actions", "name": "GitHub Actions" },
+          "pull_requests": []
+        }
+      ]
+    },
+    "pr81Statuses": [],
+    "pr82Runs": {
+      "total_count": 2,
+      "workflow_runs": [
+        {
+          "id": 8202,
+          "name": "CI",
+          "head_branch": "fix/restore-order",
+          "head_sha": "82a0000000000000000000000000000000000002",
+          "display_title": "SENTINEL_RUN_TITLE Keep the restore order",
+          "event": "pull_request",
+          "status": "completed",
+          "conclusion": "success",
+          "workflow_id": 98210001,
+          "check_suite_id": 98230002,
+          "created_at": "2026-08-11T13:00:00Z",
+          "run_attempt": 1,
+          "actor": { "login": "sentinel-actor" },
+          "head_commit": { "message": "SENTINEL_HEAD_COMMIT_MESSAGE" },
+          "head_repository": { "full_name": "flowgauge-labs/flow-metrics-dashboard" }
+        },
+        {
+          "id": 8201,
+          "name": "CI",
+          "head_branch": "fix/restore-order",
+          "head_sha": "82a0000000000000000000000000000000000009",
+          "display_title": "SENTINEL_RUN_TITLE Keep the restore order",
+          "event": "push",
+          "status": "completed",
+          "conclusion": "failure",
+          "workflow_id": 98210001,
+          "check_suite_id": 98230001,
+          "created_at": "2026-08-11T11:00:00Z",
+          "run_attempt": 1,
+          "actor": { "login": "sentinel-actor" },
+          "head_commit": { "message": "SENTINEL_HEAD_COMMIT_MESSAGE" },
+          "head_repository": { "full_name": "flowgauge-labs/flow-metrics-dashboard" }
+        }
+      ]
+    },
+    "pr82Commits": [
+      {
+        "sha": "82a0000000000000000000000000000000000001",
+        "node_id": "C_8201",
+        "commit": {
+          "author": { "name": "Sentinel Author", "email": "sentinel-author@example.com", "date": "2026-08-11T11:50:00Z" },
+          "committer": { "name": "Sentinel Author", "email": "sentinel-author@example.com", "date": "2026-08-11T11:50:00Z" },
+          "message": "SENTINEL_COMMIT_MESSAGE Keep the restore order"
+        },
+        "author": { "login": "sentinel-actor" },
+        "parents": []
+      },
+      {
+        "sha": "82a0000000000000000000000000000000000002",
+        "node_id": "C_8202",
+        "commit": {
+          "author": { "name": "Sentinel Author", "email": "sentinel-author@example.com", "date": "2026-08-11T12:55:00Z" },
+          "committer": { "name": "Sentinel Author", "email": "sentinel-author@example.com", "date": "2026-08-11T12:55:00Z" },
+          "message": "SENTINEL_COMMIT_MESSAGE Fix the order test"
+        },
+        "author": { "login": "sentinel-actor" },
+        "parents": [{ "sha": "82a0000000000000000000000000000000000001" }]
+      }
+    ],
+    "pr82MergedCheckRuns": { "total_count": 0, "check_runs": [] },
+    "pr82Statuses": [],
+    "pr110Runs": { "total_count": 0, "workflow_runs": [] },
+    "pr110CheckRuns": {
+      "total_count": 1,
+      "check_runs": [
+        {
+          "id": 11002,
+          "name": "SENTINEL_CHECK_NAME deploy",
+          "status": "completed",
+          "conclusion": "success",
+          "started_at": "2026-08-17T10:31:00Z",
+          "output": { "title": "SENTINEL_CHECK_OUTPUT" },
+          "check_suite": { "id": 99110002 },
+          "app": { "slug": "github-actions" }
+        }
+      ]
+    },
+    "pr110Statuses": [
+      {
+        "url": "https://api.github.com/repos/flowgauge-labs/flow-metrics-dashboard/statuses/110a000000000000000000000000000000000001",
+        "avatar_url": "https://avatars.githubusercontent.com/u/11001",
+        "id": 11101,
+        "node_id": "SC_11101",
+        "state": "success",
+        "description": "SENTINEL_STATUS_DESCRIPTION",
+        "target_url": "https://SENTINEL_STATUS_LINK",
+        "context": "SENTINEL_STATUS_CONTEXT",
+        "created_at": "2026-08-17T10:32:00Z",
+        "updated_at": "2026-08-17T10:32:00Z",
+        "creator": { "login": "sentinel-status-poster" }
+      }
+    ]
+  },
+  "expected": {
+    "projectId": "PVT_kwDOAlpha",
+    "number": 7,
+    "title": "Delivery",
+    "owner": "flowgauge-labs",
+    "statusField": {
+      "id": "PVTSSF_status",
+      "name": "Status",
+      "options": [
+        { "id": "o1", "name": "Ready" },
+        { "id": "o2", "name": "Building" },
+        { "id": "o4", "name": "Review" },
+        { "id": "o3", "name": "Shipped" }
+      ]
+    },
+    "items": [
+      {
+        "id": "PVTI_a",
+        "itemType": "ISSUE",
+        "isArchived": false,
+        "createdAt": "2026-07-06T10:00:00Z",
+        "contentType": "Issue",
+        "status": "Building",
+        "renamedTail": false,
+        "unrecordedStatus": false,
+        "issue": {
+          "id": "I_a",
+          "number": 1220,
+          "title": "Ship the connector",
+          "createdAt": "2026-07-05T09:00:00Z",
+          "closedAt": null,
+          "updatedAt": "2026-09-01T10:00:00Z",
+          "state": "OPEN",
+          "stateReason": null,
+          "repositoryId": "R_a",
+          "repository": "flowgauge-labs/flow-metrics-dashboard",
+          "issueType": "Feature",
+          "parentKey": null,
+          "subIssueCount": 0,
+          "labels": ["bug", "area:ingest", "ready-for-review"],
+          "labelEvents": [],
+          "statusEvents": [
+            { "createdAt": "2026-07-10T09:00:00Z", "previousStatus": "Ready", "status": "Review", "wasAutomated": false },
+            { "createdAt": "2026-07-12T09:00:00Z", "previousStatus": "Review", "status": "Building", "wasAutomated": false }
+          ],
+          "membershipEvents": [],
+          "foreignProjectEvents": 0,
+          "closingPrs": {"mergedAt": null, "capped": false, "reviews": []}
+        },
+        "pullRequest": null
+      },
+      {
+        "id": "PVTI_b",
+        "itemType": "PULL_REQUEST",
+        "isArchived": true,
+        "createdAt": "2026-07-07T10:00:00Z",
+        "contentType": "PullRequest",
+        "status": "Shipped",
+        "renamedTail": false,
+        "unrecordedStatus": false,
+        "issue": null,
+        "pullRequest": { "repositoryId": "R_a", "repository": "flowgauge-labs/flow-metrics-dashboard" }
+      },
+      {
+        "id": "PVTI_c",
+        "itemType": "REDACTED",
+        "isArchived": false,
+        "createdAt": "2026-07-08T10:00:00Z",
+        "contentType": null,
+        "status": null,
+        "renamedTail": false,
+        "unrecordedStatus": false,
+        "issue": null,
+        "pullRequest": null
+      },
+      {
+        "id": "PVTI_d",
+        "itemType": "DRAFT_ISSUE",
+        "isArchived": false,
+        "createdAt": "2026-07-09T10:00:00Z",
+        "contentType": "DraftIssue",
+        "status": "Ready",
+        "renamedTail": false,
+        "unrecordedStatus": false,
+        "issue": null,
+        "pullRequest": null
+      },
+      {
+        "id": "PVTI_e",
+        "itemType": "ISSUE",
+        "isArchived": true,
+        "createdAt": "2026-08-01T08:05:00Z",
+        "contentType": "Issue",
+        "status": "Shipped",
+        "renamedTail": false,
+        "unrecordedStatus": false,
+        "issue": {
+          "id": "I_e",
+          "number": 650,
+          "title": "Abandoned spike",
+          "createdAt": "2026-08-01T08:00:00Z",
+          "closedAt": "2026-08-20T17:30:00Z",
+          "updatedAt": "2026-08-20T17:30:00Z",
+          "state": "CLOSED",
+          "stateReason": "NOT_PLANNED",
+          "repositoryId": "R_a",
+          "repository": "flowgauge-labs/flow-metrics-dashboard",
+          "issueType": null,
+          "parentKey": null,
+          "subIssueCount": 0,
+          "labels": [],
+          "labelEvents": [],
+          "statusEvents": [
+            { "createdAt": "2026-08-01T08:05:00Z", "previousStatus": "", "status": "Ready", "wasAutomated": false },
+            { "createdAt": "2026-08-20T17:30:05Z", "previousStatus": "Ready", "status": "Shipped", "wasAutomated": true }
+          ],
+          "membershipEvents": [],
+          "foreignProjectEvents": 0,
+          "closingPrs": {"mergedAt": null, "capped": false, "reviews": []}
+        },
+        "pullRequest": null
+      },
+      {
+        "id": "PVTI_open",
+        "itemType": "ISSUE",
+        "isArchived": false,
+        "createdAt": "2026-08-03T09:00:00Z",
+        "contentType": "Issue",
+        "status": "Building",
+        "renamedTail": false,
+        "unrecordedStatus": false,
+        "issue": {
+          "id": "I_open",
+          "number": 1301,
+          "title": "Wire the Status timeline",
+          "createdAt": "2026-08-03T08:00:00Z",
+          "closedAt": null,
+          "updatedAt": "2026-08-06T10:00:00Z",
+          "state": "OPEN",
+          "stateReason": null,
+          "repositoryId": "R_a",
+          "repository": "flowgauge-labs/flow-metrics-dashboard",
+          "issueType": "Task",
+          "parentKey": null,
+          "subIssueCount": 0,
+          "labels": ["in-progress"],
+          "labelEvents": [],
+          "statusEvents": [
+            { "createdAt": "2026-08-03T09:00:00Z", "previousStatus": "", "status": "Ready", "wasAutomated": false },
+            { "createdAt": "2026-08-05T10:00:00Z", "previousStatus": "Ready", "status": "Building", "wasAutomated": false }
+          ],
+          "membershipEvents": [],
+          "foreignProjectEvents": 0,
+          "closingPrs": {"mergedAt": null, "capped": false, "reviews": []}
+        },
+        "pullRequest": null
+      },
+      {
+        "id": "PVTI_addtime",
+        "itemType": "ISSUE",
+        "isArchived": false,
+        "createdAt": "2026-08-04T09:00:00Z",
+        "contentType": "Issue",
+        "status": "Ready",
+        "renamedTail": false,
+        "unrecordedStatus": false,
+        "issue": {
+          "id": "I_addtime",
+          "number": 1302,
+          "title": "Tidy the export copy",
+          "createdAt": "2026-08-02T08:00:00Z",
+          "closedAt": null,
+          "updatedAt": "2026-08-04T09:00:00Z",
+          "state": "OPEN",
+          "stateReason": null,
+          "repositoryId": "R_a",
+          "repository": "flowgauge-labs/flow-metrics-dashboard",
+          "issueType": "Task",
+          "parentKey": null,
+          "subIssueCount": 0,
+          "labels": [],
+          "labelEvents": [],
+          "statusEvents": [],
+          "membershipEvents": [],
+          "foreignProjectEvents": 0,
+          "closingPrs": {"mergedAt": null, "capped": false, "reviews": []}
+        },
+        "pullRequest": null
+      },
+      {
+        "id": "PVTI_reopen",
+        "itemType": "ISSUE",
+        "isArchived": false,
+        "createdAt": "2026-08-05T09:00:00Z",
+        "contentType": "Issue",
+        "status": "Shipped",
+        "renamedTail": false,
+        "unrecordedStatus": false,
+        "issue": {
+          "id": "I_reopen",
+          "number": 1303,
+          "title": "Fix the throughput bucket",
+          "createdAt": "2026-08-04T08:00:00Z",
+          "closedAt": "2026-08-10T16:00:00Z",
+          "updatedAt": "2026-08-14T16:00:00Z",
+          "state": "CLOSED",
+          "stateReason": "COMPLETED",
+          "repositoryId": "R_a",
+          "repository": "flowgauge-labs/flow-metrics-dashboard",
+          "issueType": "Task",
+          "parentKey": null,
+          "subIssueCount": 0,
+          "labels": [],
+          "labelEvents": [
+            { "id": "LE_1", "kind": "added", "createdAt": "2026-08-09T00:00:00Z", "labelId": "LA_blocked", "name": "blocked" },
+            { "id": "LE_2", "kind": "removed", "createdAt": "2026-08-13T00:00:00Z", "labelId": "LA_blocked", "name": "blocked" }
+          ],
+          "statusEvents": [
+            { "createdAt": "2026-08-06T09:00:00Z", "previousStatus": "Ready", "status": "Building", "wasAutomated": false },
+            { "createdAt": "2026-08-10T15:00:00Z", "previousStatus": "Building", "status": "Shipped", "wasAutomated": false },
+            { "createdAt": "2026-08-11T09:00:00Z", "previousStatus": "Shipped", "status": "Building", "wasAutomated": false },
+            { "createdAt": "2026-08-14T16:00:00Z", "previousStatus": "Building", "status": "Shipped", "wasAutomated": false }
+          ],
+          "membershipEvents": [],
+          "foreignProjectEvents": 0,
+          "closingPrs": {"mergedAt": "2026-08-10T15:40:00Z", "capped": false, "reviews": [{"id": "PR_73", "number": 73, "repository": "flowgauge-labs/flow-metrics-dashboard", "mergedAt": "2026-08-10T15:40:00Z", "review": {"kind": "recorded", "rounds": 7}, "reverts": [{"id": "PR_120", "number": 120, "repository": "flowgauge-labs/flow-metrics-dashboard", "mergedAt": "2026-08-13T11:00:00Z"}], "revertsCapped": false, "ci": {"kind": "counted", "failedHeads": 1, "green": true}}]}
+        },
+        "pullRequest": null
+      },
+      {
+        "id": "PVTI_foreign",
+        "itemType": "ISSUE",
+        "isArchived": false,
+        "createdAt": "2026-08-06T09:00:00Z",
+        "contentType": "Issue",
+        "status": "Building",
+        "renamedTail": false,
+        "unrecordedStatus": false,
+        "issue": {
+          "id": "I_foreign",
+          "number": 1304,
+          "title": "Share the board with ops",
+          "createdAt": "2026-07-15T08:00:00Z",
+          "closedAt": null,
+          "updatedAt": "2026-08-08T09:00:00Z",
+          "state": "OPEN",
+          "stateReason": null,
+          "repositoryId": "R_a",
+          "repository": "flowgauge-labs/flow-metrics-dashboard",
+          "issueType": "Task",
+          "parentKey": null,
+          "subIssueCount": 0,
+          "labels": [],
+          "labelEvents": [],
+          "statusEvents": [
+            { "createdAt": "2026-08-06T09:00:00Z", "previousStatus": "", "status": "Ready", "wasAutomated": false },
+            { "createdAt": "2026-08-08T09:00:00Z", "previousStatus": "Ready", "status": "Building", "wasAutomated": false }
+          ],
+          "membershipEvents": [],
+          "foreignProjectEvents": 2,
+          "closingPrs": {"mergedAt": null, "capped": false, "reviews": []}
+        },
+        "pullRequest": null
+      },
+      {
+        "id": "PVTI_restore",
+        "itemType": "ISSUE",
+        "isArchived": false,
+        "createdAt": "2026-08-07T09:00:00Z",
+        "contentType": "Issue",
+        "status": "Shipped",
+        "renamedTail": false,
+        "unrecordedStatus": false,
+        "issue": {
+          "id": "I_restore",
+          "number": 1305,
+          "title": "Restore the saved view",
+          "createdAt": "2026-08-06T08:00:00Z",
+          "closedAt": "2026-08-12T09:30:00Z",
+          "updatedAt": "2026-08-12T09:30:00Z",
+          "state": "CLOSED",
+          "stateReason": "COMPLETED",
+          "repositoryId": "R_a",
+          "repository": "flowgauge-labs/flow-metrics-dashboard",
+          "issueType": "Task",
+          "parentKey": null,
+          "subIssueCount": 0,
+          "labels": [],
+          "labelEvents": [],
+          "statusEvents": [
+            { "createdAt": "2026-08-08T09:00:00Z", "previousStatus": "Ready", "status": "Building", "wasAutomated": false },
+            { "createdAt": "2026-08-09T09:00:00Z", "previousStatus": "", "status": "Building", "wasAutomated": false },
+            { "createdAt": "2026-08-12T09:00:00Z", "previousStatus": "Building", "status": "Shipped", "wasAutomated": false }
+          ],
+          "membershipEvents": [],
+          "foreignProjectEvents": 0,
+          "closingPrs": {"mergedAt": "2026-08-11T20:00:00Z", "capped": false, "reviews": [{"id": "PR_80", "number": 80, "repository": "flowgauge-labs/flow-metrics-dashboard", "mergedAt": null, "review": {"kind": "missing"}, "reverts": [], "revertsCapped": false, "ci": null}, {"id": "PR_81", "number": 81, "repository": "flowgauge-labs/flow-metrics-dashboard", "mergedAt": "2026-08-12T08:00:00Z", "review": {"kind": "invalid"}, "reverts": [{"id": "PR_125", "number": 125, "repository": "flowgauge-labs/flow-metrics-dashboard", "mergedAt": "2026-08-14T09:00:00Z"}, {"id": "PR_126", "number": 126, "repository": "flowgauge-labs/flow-metrics-dashboard", "mergedAt": "2026-08-19T15:00:00Z"}], "revertsCapped": false, "ci": {"kind": "counted", "failedHeads": 1, "green": true}}, {"id": "PR_82", "number": 82, "repository": "flowgauge-labs/flow-metrics-dashboard", "mergedAt": "2026-08-11T20:00:00Z", "review": {"kind": "recorded", "rounds": 2}, "reverts": [], "revertsCapped": false, "ci": {"kind": "counted", "failedHeads": 0, "green": true}}]}
+        },
+        "pullRequest": null
+      },
+      {
+        "id": "PVTI_rejoined",
+        "itemType": "ISSUE",
+        "isArchived": false,
+        "createdAt": "2026-08-08T09:00:00Z",
+        "contentType": "Issue",
+        "status": "Ready",
+        "renamedTail": false,
+        "unrecordedStatus": false,
+        "issue": {
+          "id": "I_rejoined",
+          "number": 1306,
+          "title": "Rework the aging chart",
+          "createdAt": "2026-06-25T08:00:00Z",
+          "closedAt": null,
+          "updatedAt": "2026-08-08T09:00:00Z",
+          "state": "OPEN",
+          "stateReason": null,
+          "repositoryId": "R_a",
+          "repository": "flowgauge-labs/flow-metrics-dashboard",
+          "issueType": "Task",
+          "parentKey": null,
+          "subIssueCount": 0,
+          "labels": [],
+          "labelEvents": [],
+          "statusEvents": [{ "createdAt": "2026-07-01T09:00:00Z", "previousStatus": "Ready", "status": "Building", "wasAutomated": false }],
+          "membershipEvents": [{ "kind": "removed", "createdAt": "2026-07-03T09:00:00Z" }, { "kind": "added", "createdAt": "2026-08-08T09:00:00Z" }],
+          "foreignProjectEvents": 0,
+          "closingPrs": {"mergedAt": null, "capped": false, "reviews": []}
+        },
+        "pullRequest": null
+      },
+      {
+        "id": "PVTI_addedclosed",
+        "itemType": "ISSUE",
+        "isArchived": false,
+        "createdAt": "2026-08-09T09:00:00Z",
+        "contentType": "Issue",
+        "status": "Shipped",
+        "renamedTail": false,
+        "unrecordedStatus": false,
+        "issue": {
+          "id": "I_addedclosed",
+          "number": 1307,
+          "title": "Archive the old tracker",
+          "createdAt": "2026-07-01T09:00:00Z",
+          "closedAt": "2026-07-15T09:00:00Z",
+          "updatedAt": "2026-08-09T09:00:00Z",
+          "state": "CLOSED",
+          "stateReason": "COMPLETED",
+          "repositoryId": "R_a",
+          "repository": "flowgauge-labs/flow-metrics-dashboard",
+          "issueType": "Task",
+          "parentKey": null,
+          "subIssueCount": 0,
+          "labels": [],
+          "labelEvents": [],
+          "statusEvents": [],
+          "membershipEvents": [],
+          "foreignProjectEvents": 0,
+          "closingPrs": {"mergedAt": null, "capped": false, "reviews": []}
+        },
+        "pullRequest": null
+      },
+      {
+        "id": "PVTI_duplicate",
+        "itemType": "ISSUE",
+        "isArchived": false,
+        "createdAt": "2026-08-10T09:00:00Z",
+        "contentType": "Issue",
+        "status": "Shipped",
+        "renamedTail": false,
+        "unrecordedStatus": false,
+        "issue": {
+          "id": "I_duplicate",
+          "number": 1308,
+          "title": "Duplicate of the export bug",
+          "createdAt": "2026-08-09T08:00:00Z",
+          "closedAt": "2026-08-12T10:00:00Z",
+          "updatedAt": "2026-08-12T10:00:03Z",
+          "state": "CLOSED",
+          "stateReason": "DUPLICATE",
+          "repositoryId": "R_a",
+          "repository": "flowgauge-labs/flow-metrics-dashboard",
+          "issueType": "Task",
+          "parentKey": null,
+          "subIssueCount": 0,
+          "labels": [],
+          "labelEvents": [],
+          "statusEvents": [
+            { "createdAt": "2026-08-10T09:00:00Z", "previousStatus": "", "status": "Ready", "wasAutomated": false },
+            { "createdAt": "2026-08-12T10:00:03Z", "previousStatus": "Ready", "status": "Shipped", "wasAutomated": true }
+          ],
+          "membershipEvents": [],
+          "foreignProjectEvents": 0,
+          "closingPrs": {"mergedAt": null, "capped": true, "reviews": [{"id": "PR_90", "number": 90, "repository": "flowgauge-labs/flow-metrics-dashboard", "mergedAt": null, "review": {"kind": "missing"}, "reverts": [], "revertsCapped": false, "ci": null}, {"id": "PR_91", "number": 91, "repository": "flowgauge-labs/flow-metrics-dashboard", "mergedAt": null, "review": {"kind": "missing"}, "reverts": [], "revertsCapped": false, "ci": null}, {"id": "PR_92", "number": 92, "repository": "flowgauge-labs/flow-metrics-dashboard", "mergedAt": null, "review": {"kind": "missing"}, "reverts": [], "revertsCapped": false, "ci": null}, {"id": "PR_93", "number": 93, "repository": "flowgauge-labs/flow-metrics-dashboard", "mergedAt": null, "review": {"kind": "missing"}, "reverts": [], "revertsCapped": false, "ci": null}, {"id": "PR_94", "number": 94, "repository": "flowgauge-labs/flow-metrics-dashboard", "mergedAt": null, "review": {"kind": "missing"}, "reverts": [], "revertsCapped": false, "ci": null}, {"id": "PR_95", "number": 95, "repository": "flowgauge-labs/flow-metrics-dashboard", "mergedAt": null, "review": {"kind": "missing"}, "reverts": [], "revertsCapped": false, "ci": null}, {"id": "PR_96", "number": 96, "repository": "flowgauge-labs/flow-metrics-dashboard", "mergedAt": null, "review": {"kind": "missing"}, "reverts": [], "revertsCapped": false, "ci": null}, {"id": "PR_97", "number": 97, "repository": "flowgauge-labs/flow-metrics-dashboard", "mergedAt": null, "review": {"kind": "missing"}, "reverts": [], "revertsCapped": false, "ci": null}, {"id": "PR_98", "number": 98, "repository": "flowgauge-labs/flow-metrics-dashboard", "mergedAt": null, "review": {"kind": "missing"}, "reverts": [], "revertsCapped": false, "ci": null}, {"id": "PR_99", "number": 99, "repository": "flowgauge-labs/flow-metrics-dashboard", "mergedAt": null, "review": {"kind": "missing"}, "reverts": [], "revertsCapped": false, "ci": null}]}
+        },
+        "pullRequest": null
+      },
+      {
+        "id": "PVTI_opendone",
+        "itemType": "ISSUE",
+        "isArchived": false,
+        "createdAt": "2026-08-11T09:00:00Z",
+        "contentType": "Issue",
+        "status": "Shipped",
+        "renamedTail": false,
+        "unrecordedStatus": false,
+        "issue": {
+          "id": "I_opendone",
+          "number": 1309,
+          "title": "Publish the flow report",
+          "createdAt": "2026-08-10T08:00:00Z",
+          "closedAt": null,
+          "updatedAt": "2026-08-15T09:00:00Z",
+          "state": "OPEN",
+          "stateReason": null,
+          "repositoryId": "R_a",
+          "repository": "flowgauge-labs/flow-metrics-dashboard",
+          "issueType": "Task",
+          "parentKey": null,
+          "subIssueCount": 0,
+          "labels": [],
+          "labelEvents": [],
+          "statusEvents": [
+            { "createdAt": "2026-08-12T09:00:00Z", "previousStatus": "Ready", "status": "Review", "wasAutomated": false },
+            { "createdAt": "2026-08-13T09:00:00Z", "previousStatus": "Review", "status": "Building", "wasAutomated": false },
+            { "createdAt": "2026-08-15T09:00:00Z", "previousStatus": "Building", "status": "Shipped", "wasAutomated": false }
+          ],
+          "membershipEvents": [],
+          "foreignProjectEvents": 0,
+          "closingPrs": {"mergedAt": null, "capped": false, "reviews": []}
+        },
+        "pullRequest": null
+      },
+      {
+        "id": "PVTI_neverplaced",
+        "itemType": "ISSUE",
+        "isArchived": false,
+        "createdAt": "2026-08-12T09:00:00Z",
+        "contentType": "Issue",
+        "status": null,
+        "renamedTail": false,
+        "unrecordedStatus": false,
+        "issue": {
+          "id": "I_neverplaced",
+          "number": 1310,
+          "title": "Investigate the sync lag",
+          "createdAt": "2026-08-11T08:00:00Z",
+          "closedAt": "2026-08-14T09:00:00Z",
+          "updatedAt": "2026-08-14T09:00:00Z",
+          "state": "CLOSED",
+          "stateReason": "NOT_PLANNED",
+          "repositoryId": "R_a",
+          "repository": "flowgauge-labs/flow-metrics-dashboard",
+          "issueType": "Task",
+          "parentKey": null,
+          "subIssueCount": 0,
+          "labels": [],
+          "labelEvents": [],
+          "statusEvents": [],
+          "membershipEvents": [],
+          "foreignProjectEvents": 0,
+          "closingPrs": {"mergedAt": null, "capped": false, "reviews": []}
+        },
+        "pullRequest": null
+      },
+      {
+        "id": "PVTI_renamed",
+        "itemType": "ISSUE",
+        "isArchived": false,
+        "createdAt": "2026-08-13T09:00:00Z",
+        "contentType": "Issue",
+        "status": "Shipped",
+        "renamedTail": true,
+        "unrecordedStatus": false,
+        "issue": {
+          "id": "I_renamed",
+          "number": 1311,
+          "title": "Ship the onboarding tour",
+          "createdAt": "2026-08-12T08:00:00Z",
+          "closedAt": "2026-08-17T12:00:00Z",
+          "updatedAt": "2026-08-17T12:00:00Z",
+          "state": "CLOSED",
+          "stateReason": "COMPLETED",
+          "repositoryId": "R_a",
+          "repository": "flowgauge-labs/flow-metrics-dashboard",
+          "issueType": "Task",
+          "parentKey": null,
+          "subIssueCount": 0,
+          "labels": [],
+          "labelEvents": [],
+          "statusEvents": [
+            { "createdAt": "2026-08-14T09:00:00Z", "previousStatus": "Ready", "status": "Review", "wasAutomated": false },
+            { "createdAt": "2026-08-15T09:00:00Z", "previousStatus": "Review", "status": "Building", "wasAutomated": false },
+            { "createdAt": "2026-08-17T11:00:00Z", "previousStatus": "Building", "status": "Done (old)", "wasAutomated": false }
+          ],
+          "membershipEvents": [],
+          "foreignProjectEvents": 0,
+          "closingPrs": {"mergedAt": "2026-08-17T10:30:00Z", "capped": false, "reviews": [{"id": "PR_110", "number": 110, "repository": "flowgauge-labs/flow-metrics-dashboard", "mergedAt": "2026-08-17T10:30:00Z", "review": {"kind": "invalid"}, "reverts": [], "revertsCapped": false, "ci": {"kind": "nochecks"}}]}
+        },
+        "pullRequest": null
+      },
+      {
+        "id": "PVTI_prunreadable",
+        "itemType": "ISSUE",
+        "isArchived": false,
+        "createdAt": "2026-08-14T09:00:00Z",
+        "contentType": "Issue",
+        "status": "Shipped",
+        "renamedTail": false,
+        "unrecordedStatus": false,
+        "issue": {
+          "id": "I_prunreadable",
+          "number": 1312,
+          "title": "Harden the token refresh",
+          "createdAt": "2026-08-13T08:00:00Z",
+          "closedAt": "2026-08-19T12:00:00Z",
+          "updatedAt": "2026-08-19T12:00:00Z",
+          "state": "CLOSED",
+          "stateReason": "COMPLETED",
+          "repositoryId": "R_a",
+          "repository": "flowgauge-labs/flow-metrics-dashboard",
+          "issueType": "Task",
+          "parentKey": null,
+          "subIssueCount": 0,
+          "labels": [],
+          "labelEvents": [],
+          "statusEvents": [
+            { "createdAt": "2026-08-14T09:00:00Z", "previousStatus": "", "status": "Ready", "wasAutomated": false },
+            { "createdAt": "2026-08-15T09:00:00Z", "previousStatus": "Ready", "status": "Building", "wasAutomated": false },
+            { "createdAt": "2026-08-19T11:00:00Z", "previousStatus": "Building", "status": "Shipped", "wasAutomated": false }
+          ],
+          "membershipEvents": [],
+          "foreignProjectEvents": 0,
+          "closingPrs": null
+        },
+        "pullRequest": null
+      },
+      {
+        "id": "PVTI_noremoval",
+        "itemType": "ISSUE",
+        "isArchived": false,
+        "createdAt": "2026-08-16T09:00:00Z",
+        "contentType": "Issue",
+        "status": "Ready",
+        "renamedTail": false,
+        "unrecordedStatus": false,
+        "issue": {
+          "id": "I_noremoval",
+          "number": 1314,
+          "title": "Tidy the export menu",
+          "createdAt": "2026-06-28T08:00:00Z",
+          "closedAt": null,
+          "updatedAt": "2026-08-16T09:00:00Z",
+          "state": "OPEN",
+          "stateReason": null,
+          "repositoryId": "R_a",
+          "repository": "flowgauge-labs/flow-metrics-dashboard",
+          "issueType": "Task",
+          "parentKey": null,
+          "subIssueCount": 0,
+          "labels": [],
+          "labelEvents": [],
+          "statusEvents": [{ "createdAt": "2026-07-02T09:00:00Z", "previousStatus": "Ready", "status": "Building", "wasAutomated": false }],
+          "membershipEvents": [{ "kind": "added", "createdAt": "2026-08-16T09:00:00Z" }],
+          "foreignProjectEvents": 0,
+          "closingPrs": {"mergedAt": null, "capped": false, "reviews": []}
+        },
+        "pullRequest": null
+      },
+      {
+        "id": "PVTI_unrecorded",
+        "itemType": "ISSUE",
+        "isArchived": false,
+        "createdAt": "2026-08-18T09:00:00Z",
+        "contentType": "Issue",
+        "status": "Shipped",
+        "renamedTail": false,
+        "unrecordedStatus": true,
+        "issue": {
+          "id": "I_unrecorded",
+          "number": 1315,
+          "title": "Retire the legacy export",
+          "createdAt": "2026-08-10T08:00:00Z",
+          "closedAt": "2026-08-22T09:00:00Z",
+          "updatedAt": "2026-08-22T09:00:00Z",
+          "state": "CLOSED",
+          "stateReason": "COMPLETED",
+          "repositoryId": "R_a",
+          "repository": "flowgauge-labs/flow-metrics-dashboard",
+          "issueType": "Task",
+          "parentKey": null,
+          "subIssueCount": 0,
+          "labels": [],
+          "labelEvents": [],
+          "statusEvents": [
+            { "createdAt": "2026-08-18T09:00:00Z", "previousStatus": "", "status": "Ready", "wasAutomated": false },
+            { "createdAt": "2026-08-19T09:00:00Z", "previousStatus": "Ready", "status": "Building", "wasAutomated": false }
+          ],
+          "membershipEvents": [],
+          "foreignProjectEvents": 0,
+          "closingPrs": {"mergedAt": null, "capped": false, "reviews": []}
+        },
+        "pullRequest": null
+      },
+      {
+        "id": "PVTI_unrecorded_open",
+        "itemType": "ISSUE",
+        "isArchived": false,
+        "createdAt": "2026-08-17T09:00:00Z",
+        "contentType": "Issue",
+        "status": "Review",
+        "renamedTail": false,
+        "unrecordedStatus": true,
+        "issue": {
+          "id": "I_unrecorded_open",
+          "number": 1316,
+          "title": "Trim the coach prompts",
+          "createdAt": "2026-08-12T08:00:00Z",
+          "closedAt": null,
+          "updatedAt": "2026-08-18T09:00:00Z",
+          "state": "OPEN",
+          "stateReason": null,
+          "repositoryId": "R_a",
+          "repository": "flowgauge-labs/flow-metrics-dashboard",
+          "issueType": "Task",
+          "parentKey": null,
+          "subIssueCount": 0,
+          "labels": [],
+          "labelEvents": [],
+          "statusEvents": [
+            { "createdAt": "2026-08-17T09:00:00Z", "previousStatus": "", "status": "Ready", "wasAutomated": false },
+            { "createdAt": "2026-08-18T09:00:00Z", "previousStatus": "Ready", "status": "Building", "wasAutomated": false }
+          ],
+          "membershipEvents": [],
+          "foreignProjectEvents": 0,
+          "closingPrs": {"mergedAt": null, "capped": false, "reviews": []}
+        },
+        "pullRequest": null
+      }
+    ],
+    "foreignProjectEvents": 2,
+    "unreadableClosingPrs": 1,
+    "closingPrsCapped": 1,
+    "unreadableRevertRefs": 0,
+    "revertRefsCapped": 0,
+    "ciPermissions": {"checksMissing": [], "actionsMissing": [], "statusesMissing": []},
+    "ciBudgetReset": null
+  }
+}

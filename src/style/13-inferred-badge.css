@@ -1,0 +1,18 @@
+  /* ---- Inferred-status badge: mounts in the header (#inferredHeaderSlot); confirmed once
+         the status categories have been user-confirmed ---- */
+  .inferred-badge {
+    font-family: var(--font-mono);
+    font-size: var(--fs-2xs);
+    font-weight: var(--fw-bold);
+    margin-left: var(--space-1-5);
+  }
+  .inferred-badge::before {
+    content: '';
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--accent);
+    flex-shrink: 0;
+  }
+  .inferred-badge.confirmed::before { background: var(--good); }
+

@@ -1,0 +1,75 @@
+{
+  "_comment": "FROZEN — do not regenerate. LIVE-kind Dexie snapshot written by an older app version: normalize INPUTS (reshaped transition rawRows + board config + per-key blocked intervals) re-derived through normalizeRows on restore. The headline invariant is that blocked-time survives — the paid differentiator a CSV re-parse physically can't carry. See fixtures/frozen-saves/README.md.",
+  "meta": {
+    "id": "frozen-live-v1",
+    "name": "Frozen live save (v1)",
+    "createdAt": "2025-01-21T10:00:00.000Z",
+    "rowCount": 2,
+    "csvName": "live.snapshot",
+    "sizeKb": 1,
+    "kind": "live"
+  },
+  "blob": {
+    "id": "frozen-live-v1",
+    "ts": "2025-01-21T10:00:00.000Z",
+    "live": {
+      "liveBoardConfig": null,
+      "blockedByKey": {
+        "LIVE-1": {
+          "available": true,
+          "totalBlockedMs": 259200000,
+          "totalBlockedDays": 3,
+          "timesBlocked": 1,
+          "intervals": [{ "start": 1736467200000, "end": 1736726400000 }],
+          "currentlyFlagged": false
+        }
+      },
+      "rawRows": [
+        {
+          "Issue key": "LIVE-1", "Summary": "Build it", "Issue Type": "Story",
+          "Status": "Done", "Status Category": "Done", "Resolution": "Done",
+          "Priority": "High", "Assignee": "Ann", "Reporter": "Bob", "Project key": "LIVE",
+          "Labels": "backend",
+          "Created": "2025-01-01T00:00:00.000Z", "Resolved": "2025-01-20T00:00:00.000Z",
+          "Updated": "2025-01-20T00:00:00.000Z", "Status Category Changed": "2025-01-20T00:00:00.000Z",
+          "Custom field (Flagged)": "",
+          "Status Transition.from": "To Do", "Status Transition.to": "In Progress",
+          "Status Transition.date": "2025-01-05T00:00:00.000Z", "Status Transition.authorDisplayName": "Ann"
+        },
+        {
+          "Issue key": "LIVE-1", "Summary": "Build it", "Issue Type": "Story",
+          "Status": "Done", "Status Category": "Done", "Resolution": "Done",
+          "Priority": "High", "Assignee": "Ann", "Reporter": "Bob", "Project key": "LIVE",
+          "Labels": "backend",
+          "Created": "2025-01-01T00:00:00.000Z", "Resolved": "2025-01-20T00:00:00.000Z",
+          "Updated": "2025-01-20T00:00:00.000Z", "Status Category Changed": "2025-01-20T00:00:00.000Z",
+          "Custom field (Flagged)": "",
+          "Status Transition.from": "In Progress", "Status Transition.to": "Done",
+          "Status Transition.date": "2025-01-20T00:00:00.000Z", "Status Transition.authorDisplayName": "Bob"
+        },
+        {
+          "Issue key": "LIVE-2", "Summary": "Stuck", "Issue Type": "Story",
+          "Status": "In Progress", "Status Category": "In Progress", "Resolution": "",
+          "Priority": "Medium", "Assignee": "Cy", "Reporter": "Bob", "Project key": "LIVE",
+          "Labels": "",
+          "Created": "2025-01-02T00:00:00.000Z", "Resolved": "",
+          "Updated": "2025-01-03T00:00:00.000Z", "Status Category Changed": "2025-01-03T00:00:00.000Z",
+          "Custom field (Flagged)": "",
+          "Status Transition.from": "To Do", "Status Transition.to": "In Progress",
+          "Status Transition.date": "2025-01-03T00:00:00.000Z", "Status Transition.authorDisplayName": "Ann"
+        }
+      ]
+    },
+    "settings": {
+      "filters": {},
+      "dateRange": { "from": null, "to": null },
+      "completionRule": "resolution",
+      "abandonedRule": "name",
+      "throughputPeriod": "week",
+      "slashDateOverride": null,
+      "excludeTasksSubtasks": false,
+      "activeTab": "forecast",
+      "projectTitle": "Frozen Live v1"
+    }
+  }
+}

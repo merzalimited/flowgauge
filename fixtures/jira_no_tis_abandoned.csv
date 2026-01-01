@@ -1,0 +1,16 @@
+Summary,Issue key,Issue id,Issue Type,Status,Project key,Project name,Priority,Resolution,Assignee,Reporter,Created,Updated,Resolved,Labels,Status Category,Status Category Changed
+Abandoned bug A,BETA-1,40001,Bug,Cancelled,BETA,Beta Project,Medium,Won't Do,Person 1,Person 1,02/Jan/26 9:00 AM,10/Feb/26 4:00 PM,10/Feb/26 4:00 PM,,Done,10/Feb/26 4:00 PM
+Abandoned bug B,BETA-2,40002,Bug,Cancelled,BETA,Beta Project,Medium,Won't Do,Person 1,Person 1,05/Jan/26 9:00 AM,18/Feb/26 4:00 PM,18/Feb/26 4:00 PM,,Done,18/Feb/26 4:00 PM
+Abandoned improvement A,BETA-3,40003,Improvement,Cancelled,BETA,Beta Project,Medium,Won't Do,Person 1,Person 1,01/Feb/26 9:00 AM,12/Mar/26 4:00 PM,12/Mar/26 4:00 PM,,Done,12/Mar/26 4:00 PM
+Abandoned improvement B,BETA-4,40004,Improvement,Cancelled,BETA,Beta Project,Medium,Won't Do,Person 1,Person 1,10/Feb/26 9:00 AM,20/Mar/26 4:00 PM,20/Mar/26 4:00 PM,,Done,20/Mar/26 4:00 PM
+Abandoned story A,BETA-5,40005,Story,Cancelled,BETA,Beta Project,Medium,Won't Do,Person 1,Person 1,01/Apr/26 9:00 AM,25/Apr/26 4:00 PM,25/Apr/26 4:00 PM,,Done,25/Apr/26 4:00 PM
+Abandoned story B,BETA-6,40006,Story,Cancelled,BETA,Beta Project,Medium,Won't Do,Person 1,Person 1,05/Apr/26 9:00 AM,30/Apr/26 4:00 PM,30/Apr/26 4:00 PM,,Done,30/Apr/26 4:00 PM
+Delivered story A,BETA-7,40007,Story,Done,BETA,Beta Project,Medium,Done,Person 1,Person 1,01/Jan/26 9:00 AM,15/Jan/26 4:00 PM,15/Jan/26 4:00 PM,,Done,15/Jan/26 4:00 PM
+Delivered improvement A,BETA-8,40008,Improvement,Done,BETA,Beta Project,Medium,Done,Person 1,Person 1,03/Jan/26 9:00 AM,20/Jan/26 4:00 PM,20/Jan/26 4:00 PM,,Done,20/Jan/26 4:00 PM
+Delivered bug A,BETA-9,40009,Bug,Done,BETA,Beta Project,Medium,Done,Person 1,Person 1,10/Jan/26 9:00 AM,28/Jan/26 4:00 PM,28/Jan/26 4:00 PM,,Done,28/Jan/26 4:00 PM
+Delivered story B,BETA-10,40010,Story,Done,BETA,Beta Project,Medium,Done,Person 1,Person 1,01/Feb/26 9:00 AM,14/Feb/26 4:00 PM,14/Feb/26 4:00 PM,,Done,14/Feb/26 4:00 PM
+Delivered improvement B,BETA-11,40011,Improvement,Done,BETA,Beta Project,Medium,Done,Person 1,Person 1,05/Feb/26 9:00 AM,19/Feb/26 4:00 PM,19/Feb/26 4:00 PM,,Done,19/Feb/26 4:00 PM
+Delivered bug B,BETA-12,40012,Bug,Done,BETA,Beta Project,Medium,Done,Person 1,Person 1,12/Feb/26 9:00 AM,26/Feb/26 4:00 PM,26/Feb/26 4:00 PM,,Done,26/Feb/26 4:00 PM
+In-flight story,BETA-13,40013,Story,In Progress,BETA,Beta Project,Medium,,Person 1,Person 1,01/May/26 9:00 AM,10/May/26 4:00 PM,,,In Progress,10/May/26 4:00 PM
+In-flight improvement,BETA-14,40014,Improvement,In Progress,BETA,Beta Project,Medium,,Person 1,Person 1,03/May/26 9:00 AM,12/May/26 4:00 PM,,,In Progress,12/May/26 4:00 PM
+In-flight bug,BETA-15,40015,Bug,In Progress,BETA,Beta Project,Medium,,Person 1,Person 1,06/May/26 9:00 AM,15/May/26 4:00 PM,,,In Progress,15/May/26 4:00 PM

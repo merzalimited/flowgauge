@@ -1,0 +1,36 @@
+{
+  "compilerOptions": {
+    "allowJs": true,
+    "checkJs": true,
+    "strict": true,
+    "noEmit": true,
+    "target": "ES2022",
+    "lib": [
+      "ES2022"
+    ],
+    "types": [],
+    "module": "preserve",
+    "moduleResolution": "bundler",
+    "moduleDetection": "legacy"
+  },
+  "files": [
+    "../../src/script/02c-transition-flow.js",
+    "transition-flow.contract.ts",
+    "../../src/script/02d-percentiles.js",
+    "percentiles.contract.ts",
+    "../../src/script/02e-completion-reopen.js",
+    "completion-reopen.contract.ts",
+    "../../src/script/02f-date-calculations.js",
+    "date-calculations.contract.ts",
+    "../../src/script/02g-workflow-classification.js",
+    "workflow-classification.contract.ts",
+    "../../src/script/02h-normalized-issues.js",
+    "normalized-issues.contract.ts",
+    "../../src/script/02i-duration-calculations.js",
+    "duration-calculations.contract.ts",
+    "../../src/script/02l-duration-display.js",
+    "duration-display.contract.ts",
+    "../../src/script/10-monte-carlo.js",
+    "monte-carlo.contract.ts"
+  ]
+}

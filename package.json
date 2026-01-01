@@ -1,0 +1,45 @@
+{
+  "name": "flowgauge",
+  "version": "0.1.0",
+  "private": true,
+  "license": "Apache-2.0",
+  "description": "Flowgauge, flow metrics and AI coding cost for software teams: a single-file dashboard for Jira and GitHub flow metrics and Claude Code, Codex and Antigravity usage.",
+  "engines": {
+    "node": ">=26.13.1"
+  },
+  "scripts": {
+    "build": "node scripts/build-concat.mjs",
+    "build:verify": "node scripts/build-concat.mjs && git diff --exit-code -- index.html",
+    "lint": "eslint index.html scripts workers",
+    "test": "NODE_OPTIONS=\"$NODE_OPTIONS --disable-warning=DEP0205\" PWTEST_CACHE_DIR=\"$PWD/node_modules/.cache/playwright-transform\" playwright test --project=chromium",
+    "test:scripts": "node --test --test-global-setup=scripts/lib/test-run-isolation.mjs \"scripts/lib/*.test.mjs\"",
+    "licenses:rust": "node scripts/rust-licenses.mjs",
+    "licenses:rust:refresh": "node scripts/rust-licenses.mjs --refresh",
+    "test:headed": "NODE_OPTIONS=\"$NODE_OPTIONS --disable-warning=DEP0205\" PWTEST_CACHE_DIR=\"$PWD/node_modules/.cache/playwright-transform\" playwright test --project=chromium --headed",
+    "test:ui": "NODE_OPTIONS=\"$NODE_OPTIONS --disable-warning=DEP0205\" PWTEST_CACHE_DIR=\"$PWD/node_modules/.cache/playwright-transform\" playwright test --project=chromium --ui",
+    "tauri:dev": "npx --yes @tauri-apps/cli@^2 dev",
+    "tauri:build": "node scripts/build-demo.mjs --toplevel && npx --yes @tauri-apps/cli@^2 build",
+    "tauri:smoke": "FLOWGAUGE_SMOKE=1 npx --yes @tauri-apps/cli@^2 dev",
+    "typecheck": "tsc -p scripts/lib/tsconfig.json && tsc -p scripts/lib/tsconfig.forecast-browser.json && tsc -p scripts/lib/tsconfig.tools.json && tsc -p scripts/lib/tsconfig.workers.json && tsc -p scripts/lib/tsconfig.tests.json"
+  },
+  "dependencies": {
+    "htmlparser2": "10.1.0",
+    "mdast-util-from-markdown": "2.0.3",
+    "mdast-util-gfm": "3.1.0",
+    "micromark-extension-gfm": "3.0.0"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "^4.11.3",
+    "@cloudflare/workers-types": "5.20261116.1",
+    "@eslint/js": "^10.0.1",
+    "@playwright/test": "^1.49.0",
+    "@tauri-apps/cli": "2.12.2",
+    "@types/node": "26.6.6",
+    "eslint": "^10.5.0",
+    "eslint-plugin-html": "^8.1.4",
+    "globals": "^17.6.0",
+    "html-minifier-terser": "7.2.0",
+    "js-yaml": "4.3.2",
+    "typescript": "7.0.2"
+  }
+}

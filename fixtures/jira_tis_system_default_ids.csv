@@ -1,0 +1,4 @@
+Summary,Issue key,Issue id,Issue Type,Status,Project key,Project name,Priority,Resolution,Assignee,Reporter,Created,Updated,Resolved,Labels,Status Category,Status Category Changed,Custom field ([CHART] Time in Status)
+Item SYS-1,BETA-1,30001,Story,Done,BETA,Beta Project,Medium,Done,Person 1,Person 1,2026-05-01 09:00,2026-05-10 17:00,2026-05-10 17:00,,Done,2026-05-10 17:00,1_*:*_1_*:*_86400000_*|*_3_*:*_1_*:*_172800000_*|*_5_*:*_1_*:*_3600000
+Item SYS-2,BETA-2,30002,Story,Done,BETA,Beta Project,High,Done,Person 1,Person 1,2026-05-02 09:00,2026-05-12 17:00,2026-05-12 17:00,,Done,2026-05-12 17:00,1_*:*_1_*:*_43200000_*|*_3_*:*_1_*:*_259200000_*|*_6_*:*_1_*:*_3600000
+Item SYS-3,BETA-3,30003,Story,Done,BETA,Beta Project,Low,Done,Person 2,Person 2,2026-05-03 09:00,2026-05-14 17:00,2026-05-14 17:00,,Done,2026-05-14 17:00,10000_*:*_1_*:*_172800000_*|*_3_*:*_1_*:*_345600000_*|*_10001_*:*_1_*:*_3600000

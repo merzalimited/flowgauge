@@ -1,0 +1,112 @@
+[package]
+name = "flowgauge"
+version = "0.1.0"
+description = "Flowgauge — flow metrics dashboard, desktop shell (Tauri v2, Phase 2 packaging)"
+edition = "2021"
+publish = false
+authors = ["Zain Gulel"]
+# Licensed under the Apache License, Version 2.0: see ../LICENSE.
+# Never registry-published (publish=false).
+license = "Apache-2.0"
+
+[build-dependencies]
+sha2 = "=0.10.9"
+url = "=2.5.8"
+# 2.7.3 is where tauri-build itself links the Visual C++ runtime statically by default, so the Windows app needs no Visual C++ Redistributable.
+tauri-build = { version = "2.7.3", features = [] }
+
+[dependencies]
+# Transitive pin recorded in Cargo.lock: `time` is held at 0.3.47 — 0.3.48
+# fails E0119 (conflicting From impls) against tauri-utils/cookie. A blanket
+# `cargo update` re-pulls 0.3.48 and breaks the build; repin with
+# `cargo update time --precise 0.3.47` (details: docs/desktop-shell.md).
+tauri = { version = "2", features = [] }
+
+# Phase-3 live-connect (jira.rs). SHELL-only deps — the shipped web artifact
+# (index.html) gains ZERO new runtime deps; these compile into the desktop binary.
+# rustls-tls (no OpenSSL) keeps the build portable; redirects are disabled in code.
+# Jira sign-ins (a manual credential or an OAuth refresh token) use the platform secure store.
+# If a transitive `time` 0.3.48 sneaks in (see the pin note above), repin with
+# `cargo update time --precise 0.3.47`.
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+base64 = "0.22"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["rt", "macros", "time", "sync"] }
+# Stream combinators for the bounded-concurrency changelog fetch (jira_fetch). Already in the
+# tree transitively via reqwest (pinned 0.3.32 in Cargo.lock); declared direct so we can use
+# StreamExt::buffer_unordered (needs the default std/alloc features). Does NOT touch the
+# sensitive `time` pin above.
+futures-util = "0.3"
+# Parses the Omarchy theme's colors.toml (omarchy_theme.rs). Already in the tree through tauri-build;
+# parsing alone is enabled, so no writer code is compiled.
+toml = { version = "1", default-features = false, features = ["std", "parse", "serde"] }
+# Finds the Jira keys in a Turn's branch for the usage summary (usage/summary.rs). Already in the tree
+# through tauri-utils; its Unicode classes match the JavaScript engine's `\p{L}` and `\p{N}`.
+regex = "1"
+
+# Open the Atlassian consent URL in the system browser for the OAuth 3LO login (OpenerExt::open_url,
+# called from Rust — no webview IPC, so no capability/permission entry is needed).
+tauri-plugin-opener = "2"
+# CSRF `state` for the OAuth flow: 32 OS-random bytes. Already transitive (0.2.17 in Cargo.lock). Pin "0.2"
+# and use its `getrandom::getrandom(&mut buf)` API (NOT 0.3's `fill`).
+getrandom = "0.2"
+# The native save dialog behind usage_export (src-tauri/src/usage/commands.rs), opened from Rust with blocking_save_file; no
+# capability/permission entry grants the webview its commands. Unlike the opener above, registering it
+# injects a script that replaces the webview's window.alert and window.confirm with calls to those
+# denied commands, so alert() becomes an unhandled rejection and confirm() returns a Promise (always truthy).
+tauri-plugin-dialog = "2"
+# Reads three columns of Antigravity's conversation list (usage/antigravity.rs) from a read-only
+# in-memory copy; `serialize` loads the bytes, so SQLite never opens the user's file.
+rusqlite = { version = "=0.44.0", default-features = false, features = ["bundled", "serialize"] }
+
+# Local diagnostic log (desktop-only observability — ROADMAP §Next "Measurement & observability").
+# A rotating file in the OS app-log dir recording status/counts/timings/error-kinds for voluntary
+# tester hand-off (the `jira_diagnostics` command + the page's "Copy diagnostics" button). ZERO
+# telemetry: nothing is ever uploaded — an offline "nothing leaves the machine" app can't phone
+# home. `log` is the facade the jira.rs seams call; tauri-plugin-log routes it to the file target.
+# NOTE: tauri-plugin-log depends on `time` for timestamps — if a `cargo update` pulls 0.3.48 and
+# the build breaks (E0119, see the pin note above), repin with `cargo update time --precise 0.3.47`.
+log = "0.4"
+tauri-plugin-log = "2"
+
+# Paused-clock support for src/jira/renewal/tests.rs tests; production enables the native runtime,
+# macros, time and synchronization features above. rusqlite's `functions` lets the usage tests'
+# conversation-list writer register a function the reader lacks.
+[dev-dependencies]
+sha2 = "=0.10.9"
+url = "=2.5.8"
+rusqlite = { version = "=0.44.0", default-features = false, features = ["bundled", "functions"] }
+tokio = { version = "1", features = ["test-util"] }
+tauri = { version = "2", features = ["test"] }
+# Reads the summary parity corpus's JavaScript decimals back as the same doubles, so the figures compare exactly.
+serde_json = { version = "1", features = ["float_roundtrip"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+keyring = { version = "=3.6.3", features = ["apple-native"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSString", "NSUserDefaults"] }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+keyring = { version = "=3.6.3", features = ["sync-secret-service", "crypto-rust"] }
+
+[target.'cfg(any(target_os = "linux", target_os = "windows"))'.dependencies]
+tauri-plugin-single-instance = { version = "=2.5.4", default-features = false }
+
+[target.'cfg(target_os = "windows")'.dependencies]
+windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Security_Credentials", "Win32_Storage_FileSystem"] }
+
+[target.'cfg(target_os = "windows")'.dev-dependencies]
+windows-sys = { version = "0.61.2", features = ["Win32_System_Com", "Win32_System_LibraryLoader", "Win32_UI_Shell"] }
+
+# Standard Tauri release profile: a paid desktop artifact should ship small
+# and stripped. panic="abort" is safe here — the smoke beacon fails via
+# explicit process::exit, never by unwinding.
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = "s"
+panic = "abort"
+strip = true

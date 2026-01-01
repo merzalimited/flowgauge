@@ -1,0 +1,38 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "lib": [
+      "ES2022",
+      "DOM"
+    ]
+  },
+  "include": [
+    "../../src/script/*.js",
+    "../../src-tauri/src/smoke/*.js"
+  ],
+  "files": [
+    "forecast-browser.d.ts",
+    "live-connect.d.ts",
+    "snapshot-store.d.ts",
+    "snapshot-store.contract.ts",
+    "forecast-browser.contract.ts",
+    "chart-payloads.contract.ts",
+    "saved-settings.contract.ts",
+    "saved-source.contract.ts",
+    "metric-results.contract.ts",
+    "engineering-flow.contract.ts",
+    "metric-results.d.ts",
+    "usage.contract.ts",
+    "usage-browser.d.ts",
+    "aging-results.contract.ts",
+    "aging-results.d.ts",
+    "cfd-results.d.ts",
+    "cfd-results.contract.ts",
+    "chart-payloads.d.ts",
+    "advisory-registry.d.ts",
+    "advisory-registry.contract.ts",
+    "live-issue-mapping.contract.ts",
+    "csv-workflow.contract.ts",
+    "filter-pipeline.contract.ts"
+  ]
+}

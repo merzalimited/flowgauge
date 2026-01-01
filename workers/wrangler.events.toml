@@ -1,0 +1,47 @@
+# Cloudflare Worker config for the Flowgauge usage-analytics sink (events-relay.js).
+#
+# Deploy with its explicit configuration:
+#   npx wrangler deploy -c wrangler.events.toml
+# A bare deploy targets the retired signup endpoint.
+#
+# BINDINGS this file declares (a dashboard-added binding does NOT wire into a
+# code-editor deploy, so deploy with Wrangler):
+#   - EVENTS: an Analytics Engine dataset (the sink). Create the dataset once, then
+#     this binding routes writeDataPoint() to it.
+#   - EVENTS_RATE_LIMITER: an ephemeral per-IP cap (never stored — IP-blind contract).
+#
+# There is NO secret for this Worker (it holds no token; it counts event names, each with an
+# optional label naming one of our own marketing links — nothing about the visitor).
+
+name = "flowgauge-events"
+main = "events-relay.js"
+compatibility_date = "2026-06-15"
+workers_dev = true
+preview_urls = false
+
+# Preserve the Worker's existing observability (logging) — the dashboard has it ON, and a
+# deploy from a config that omits this block would silently turn it OFF.
+[observability]
+enabled = true
+
+[observability.logs]
+enabled = true
+
+# Analytics Engine sink. `dataset` is the queryable table name (Cloudflare → Analytics
+# Engine SQL API). The Worker writes the event name and, when the incoming link carried one, our
+# own channel label — and nothing else.
+[[analytics_engine_datasets]]
+binding = "EVENTS"
+dataset = "flowgauge_events"
+
+# Ephemeral per-IP rate limiter (20 POSTs / 60s). Keyed on the caller IP as a transient
+# limiter key ONLY — the IP is never written to the dataset. `period` MUST be 10 or 60.
+# `namespace_id` is an ARBITRARY account-unique integer you pick (not a created-resource
+# id). Keep it distinct from the OAuth Worker counter namespace.
+[[ratelimits]]
+name = "EVENTS_RATE_LIMITER"
+namespace_id = "2"
+
+[ratelimits.simple]
+limit = 20
+period = 60

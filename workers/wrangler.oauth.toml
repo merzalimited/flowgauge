@@ -1,0 +1,53 @@
+# Cloudflare Worker config for the Flowgauge OAuth relay (oauth-relay.js).
+#
+# Deploy with its explicit configuration:
+#   npx wrangler deploy -c wrangler.oauth.toml
+# A bare deploy targets the retired signup endpoint.
+#
+# SECRETS this Worker needs (NOT committed here — set once via wrangler, never in
+# this file or in git):
+#   npx wrangler secret put ATLASSIAN_CLIENT_ID
+#   npx wrangler secret put ATLASSIAN_CLIENT_SECRET
+#
+# BINDINGS this file declares:
+#   - OAUTH_RATE_LIMITER: an ephemeral per-IP cap (one of the relay's three abuse controls,
+#     with the shared upstream cap below and the grant-shape allowlist — this relay has no
+#     Origin allowlist since the caller is a native app; see oauth-relay.js).
+#   - OAUTH_UPSTREAM_LIMITER: a shared cap on token requests reaching Atlassian. REQUIRED:
+#     the relay answers 500 without it.
+
+name = "flowgauge-oauth"
+main = "oauth-relay.js"
+compatibility_date = "2026-06-15"
+workers_dev = true
+preview_urls = false
+
+# Preserve the Worker's existing observability (logging) — the dashboard has it ON, and a
+# deploy from a config that omits this block would silently turn it OFF.
+[observability]
+enabled = true
+
+[observability.logs]
+enabled = true
+
+# Ephemeral per-IP rate limiter (20 POSTs / 60s). `period` MUST be 10 or 60.
+# `namespace_id` is an ARBITRARY account-unique integer you pick (not a created-
+# resource id). Keep it distinct from the events Worker counter namespace.
+[[ratelimits]]
+name = "OAUTH_RATE_LIMITER"
+namespace_id = "3"
+
+[ratelimits.simple]
+limit = 20
+period = 60
+
+# Shared upstream cap (60 requests / 60s): limits how many token requests reach Atlassian at all,
+# whoever sends them, so a flood from many addresses cannot exhaust Flowgauge's allowance there.
+# Approximate and per Cloudflare location. `namespace_id` "4" is distinct from "1", "2" and "3".
+[[ratelimits]]
+name = "OAUTH_UPSTREAM_LIMITER"
+namespace_id = "4"
+
+[ratelimits.simple]
+limit = 60
+period = 60

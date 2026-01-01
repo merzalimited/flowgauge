@@ -1,0 +1,369 @@
+  /* ── Flow Coach pane (deterministic insight briefing list) ─────────────────
+     A scannable list: each fired signal is one row (title + live finding + a REAL
+     sparkline + severity) that expands in place (single-open accordion) for the
+     full reasoning. Severity grades the left bar + chip + sparkline's primary series, routed
+     through --sev so light mode and the colour-blind palette swap for free (never a literal
+     hex): solid --bad = act, dashed --warn = watch. The comparison or target series is --text-dim. */
+  .coach-list { display: flex; flex-direction: column; gap: var(--space-4); }
+
+  /* fired rows: one bordered container, rows divided by a hairline */
+  .coach-cards { border: 1px solid var(--border); border-radius: var(--r-lg); overflow: hidden; background: var(--surface); }
+  .coach-card { --coach-viz-w: 56px; position: relative; border-bottom: 1px solid var(--border); }
+  .coach-card:last-child { border-bottom: none; }
+  .coach-card.coach-alert { --sev: var(--bad); }
+  .coach-card.coach-warn  { --sev: var(--warn); }
+  .coach-card::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 3px; background: var(--sev); opacity: 0.85; }
+  .coach-card.coach-warn::before { background: repeating-linear-gradient(to bottom, var(--sev) 0 6px, transparent 6px 10px); }
+
+  /* the always-visible clickable header row */
+  .coach-row-header {
+    width: 100%; text-align: left; appearance: none; background: none; border: 0; color: inherit; font: inherit;
+    cursor: pointer; display: grid; grid-template-columns: var(--coach-viz-w) 1fr auto; align-items: center; gap: var(--space-4);
+    padding: var(--space-4); min-height: 44px; transition: background var(--dur-fast) var(--ease);
+  }
+  .coach-row-header:hover { background: var(--surface-2); }
+  .coach-row-header:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+  .coach-viz { width: var(--coach-viz-w); display: flex; align-items: center; justify-content: center; }
+  .coach-viz svg { display: block; }
+  .coach-main { min-width: 0; }
+  .coach-title {
+    display: block; font-family: var(--font-display); font-size: var(--fs-lg); font-weight: var(--fw-semibold);
+    letter-spacing: -0.01em; line-height: var(--lh-tight); margin: 0 0 var(--space-1); color: var(--text);
+  }
+  .coach-detail { display: block; font-size: var(--fs-md); color: var(--text-dim); margin: 0; line-height: var(--lh-normal); }
+  .coach-detail b { color: var(--text); font-weight: var(--fw-semibold); }
+  .coach-side { display: flex; align-items: center; gap: var(--space-3); }
+  .coach-sev-tag {
+    flex: 0 0 auto; font-family: var(--font-mono); font-size: var(--fs-2xs);
+    font-weight: var(--fw-bold);
+  }
+  .coach-chevron {
+    width: 9px; height: 9px; flex: none; border-right: 2px solid var(--text-faint); border-bottom: 2px solid var(--text-faint);
+    transform: rotate(45deg); transition: transform var(--dur-base) var(--ease);
+  }
+  .coach-card.is-open .coach-chevron { transform: rotate(-135deg); }
+
+  /* The lead row sits under the header and stays visible while the body is closed. Its text
+     column matches the body's, so the next move reads as part of the finding. */
+  .coach-lead {
+    display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3);
+    padding: 0 var(--space-4) var(--space-4) calc(var(--coach-viz-w) + var(--space-4));
+  }
+  .coach-lead .limit-row { margin-top: 0; }
+  /* The always-visible next move is a 24px target (WCAG 2.2 SC 2.5.8) even though it sits close under the header. */
+  .coach-lead .coach-act { min-height: 24px; }
+
+  /* collapsible body — single-open accordion via the 0fr->1fr grid-rows trick
+     (reduced-motion is handled by the global * transition reset, so this snaps
+     instant under the Playwright suite). */
+  .coach-body { display: grid; grid-template-rows: 0fr; transition: grid-template-rows var(--dur-base) var(--ease); }
+  .coach-card.is-open .coach-body { grid-template-rows: 1fr; }
+  .coach-body-inner { overflow: hidden; min-height: 0; }
+  .coach-body-pad { padding: 0 var(--space-4) var(--space-4); margin-left: var(--coach-viz-w); display: grid; gap: var(--space-3); }
+  .coach-block-label {
+    display: block; font-family: var(--font-mono); font-size: var(--fs-sm);
+    font-weight: var(--fw-bold); color: var(--accent-text); margin-bottom: var(--space-1);
+  }
+  .coach-means { font-size: var(--fs-md); color: var(--text-dim); margin: 0; line-height: var(--lh-relaxed); }
+  .coach-move { font-size: var(--fs-md); color: var(--text); margin: 0; line-height: var(--lh-relaxed); }
+  .coach-cite { margin: 0; font-size: var(--fs-2xs); color: var(--text-faint); font-style: italic; }
+
+  /* mobile reflow: at narrow widths the 56|1fr|auto header squeezes the title, so
+     stack the sparkline + severity into a meta row and give title/finding full width. */
+  @media (max-width: 560px) {
+    .coach-row-header { grid-template-columns: 1fr auto; grid-template-areas: "viz side" "main main"; row-gap: var(--space-2); }
+    .coach-viz { grid-area: viz; justify-self: start; }
+    .coach-side { grid-area: side; justify-self: end; align-self: center; }
+    .coach-main { grid-area: main; }
+    .coach-body-pad { margin-left: 0; }
+    .coach-lead { padding-left: var(--space-4); }
+  }
+
+  /* Planned preview rows — quiet, non-interactive, no figure, no severity. */
+  .coach-planned-group { border: 1px dashed var(--border); border-radius: var(--r-lg); overflow: hidden; }
+  .coach-planned-head {
+    font-family: var(--font-mono); font-size: var(--fs-2xs);
+    font-weight: var(--fw-bold); color: var(--text-faint); padding: var(--space-2) var(--space-4); border-bottom: 1px solid var(--border);
+  }
+  .coach-planned { display: flex; align-items: center; gap: var(--space-4); padding: var(--space-3) var(--space-4); border-bottom: 1px solid var(--border); }
+  .coach-planned:last-child { border-bottom: none; }
+  .coach-planned-main { min-width: 0; flex: 1; }
+  .coach-planned-title { display: block; font-family: var(--font-display); font-size: var(--fs-md); font-weight: var(--fw-semibold); color: var(--text-dim); margin-bottom: var(--space-0-5); }
+  .coach-planned-watch { display: block; font-size: var(--fs-xs); color: var(--text-faint); line-height: var(--lh-normal); }
+  .coach-planned-tag {
+    flex: 0 0 auto; font-family: var(--font-mono); font-size: var(--fs-2xs);
+    font-weight: var(--fw-bold); color: var(--text-faint); border-style: dashed;
+  }
+  /* Coach view switch: deliberately a quieter relative of .tab-strip, one level down the
+     hierarchy, so it never competes with the tab strip above it. */
+  /* align-self, not just inline-flex: #coachPane is a column flex container, which blockifies
+     an inline-flex child and then stretches it to full width. Without this the switch is a
+     1360px slab holding 155px of buttons, louder and wider than the .tab-strip it must sit
+     under. The column's own row-gap supplies the space below it, so no margin here. */
+  .coach-view-switch {
+    display: inline-flex; align-self: flex-start; gap: var(--space-1); padding: var(--space-1);
+  }
+  .coach-view-btn { padding: var(--space-1-5) var(--space-3); font-family: var(--font-ui); font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
+  .coach-view-count { font-family: var(--font-mono); font-size: var(--fs-xs); }
+  /* The wrapper must not swallow the column layout: .coach-list's own row-gap
+     does not reach .coach-cards and .coach-planned-group, which are nested one
+     level deeper. Latent today only because COACH_PLANNED is empty. */
+  .coach-view { display: flex; flex-direction: column; gap: var(--space-4); }
+  /* Load-bearing BECAUSE of the display above: a first-party display beats the user-agent
+     [hidden] rule, so the inactive view would render. Removing the display removes the need
+     for this line too; the two travel together. */
+  .coach-view[hidden] { display: none; }
+
+  /* The coach chat (07c-coach-ai.js), desktop only: a bubble and a window fixed over every tab, so an answer
+     scrolls inside the window and never lengthens the page. Both sit on --z-popover and first among the popovers
+     in the document, so a popover opened after them paints over them. */
+  .coach-ai-bubble, .coach-ai {
+    --coach-bubble-size: 56px;
+    position: fixed; right: var(--space-5); z-index: var(--z-popover); box-shadow: var(--shadow-overlay);
+  }
+  .coach-ai-bubble {
+    bottom: var(--space-5); width: var(--coach-bubble-size); height: var(--coach-bubble-size);
+    padding: 0; border-radius: 50%; font-size: var(--fs-xl);
+  }
+  .coach-ai {
+    bottom: calc(var(--space-5) + var(--coach-bubble-size) + var(--space-3));
+    width: min(380px, calc(100vw - 2 * var(--space-5)));
+    height: min(560px, calc(100vh - var(--chrome-h, 0px) - var(--space-5) - var(--coach-bubble-size) - 2 * var(--space-3)));
+    display: flex; flex-direction: column; overflow: hidden;
+    border: 1px solid var(--border); border-radius: var(--r-lg); background: var(--surface);
+  }
+  .coach-ai:not(.open) { display: none; }
+  body:not(.has-data) .coach-ai-bubble, body:not(.has-data) .coach-ai { display: none; }
+  body:has(> .tweaks-panel.open) .coach-ai-bubble, body:has(> .tweaks-panel.open) .coach-ai { visibility: hidden; }
+  .coach-ai-head { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-3) var(--space-4); border-bottom: 1px solid var(--border); }
+  .coach-ai-head .coach-ai-title { flex: 1 1 auto; min-width: 0; }
+  .coach-ai-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; gap: var(--space-3); padding: var(--space-4); }
+  .coach-ai-foot { display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-3) var(--space-4); border-top: 1px solid var(--border); }
+  .coach-ai-foot-empty { padding: 0; border-top: 0; gap: 0; }
+  .coach-ai-region { display: contents; }
+  /* These nodes outlive every render, and the reduced-motion reset turns each change of their margin, padding or gap
+     into a transition that lands a frame after the render has scrolled the transcript to its end. */
+  .coach-ai-foot, .coach-ai-status, #coachAiAlert, .coach-ai-transcript { transition-property: none; }
+  .coach-ai.full { inset: 0; width: auto; height: auto; z-index: var(--z-modal); border: 0; border-radius: 0px; background: var(--bg); box-shadow: none; }
+  .coach-ai.full > * { width: 100%; max-width: 760px; margin-inline: auto; }
+  .coach-ai-title { margin: 0; font-family: var(--font-display); font-size: var(--fs-md); font-weight: var(--fw-semibold); }
+  .coach-ai-sub { margin: 0; font-size: var(--fs-sm); color: var(--text-dim); line-height: var(--lh-normal); }
+  .coach-ai-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+  .coach-ai-row input, .coach-ai-row select {
+    flex: 1 1 180px; min-width: 0; padding: var(--space-2); font: inherit; font-size: var(--fs-sm);
+    color: var(--text); background-color: var(--surface-2); border: 1px solid var(--control-border); border-radius: var(--r-md);
+  }
+  /* The provider picker holds two short words: it takes its own width, not an input's. */
+  .coach-ai-row select { flex: 0 1 auto; padding-right: var(--space-5); background-position: right 10px center; }
+  .coach-ai-row input:focus-visible, .coach-ai-row select:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+  .coach-ai-status { font-size: var(--fs-sm); color: var(--text-dim); line-height: var(--lh-normal); }
+  /* An empty live region stays rendered, so a screen reader already holds it when its first text arrives;
+     its block-end margin takes back the gap after it, so it adds no space. */
+  .coach-ai-status:empty, #coachAiAlert:empty { margin-block-end: calc(-1 * var(--space-2)); }
+  /* The show-before-send gate: quiet, but visibly a decision rather than a caption. */
+  .coach-ai-disclosure {
+    border: 1px solid var(--border); border-left: 3px solid var(--accent); border-radius: var(--r-md);
+    background: var(--surface-2); padding: var(--space-3); display: flex; flex-direction: column; gap: var(--space-3);
+  }
+  .coach-ai-disclosure p { margin: 0; font-size: var(--fs-sm); color: var(--text); line-height: var(--lh-normal); }
+  .coach-ai-error { font-size: var(--fs-sm); color: var(--bad); line-height: var(--lh-normal); }
+  /* The conversation: reader turns right-aligned and quiet, coach turns full width. The
+     "Computed:" lines name each figure's source so the reader can check it on the
+     dashboard; an unverified figure is labelled, never hidden, and one computed before the
+     filters changed is marked. */
+  .coach-ai-transcript { display: flex; flex-direction: column; gap: var(--space-3); }
+  .coach-ai-transcript[hidden] { display: none; }
+  /* The last item in the scroll area, so its block-end margin takes back the gap before it. */
+  .coach-ai-transcript:empty { margin-block-end: calc(-1 * var(--space-3)); }
+  .coach-ai-turn { display: flex; flex-direction: column; gap: var(--space-2); }
+  .coach-ai-turn p, .coach-ai-turn li { margin: 0; font-size: var(--fs-sm); color: var(--text); line-height: var(--lh-relaxed); }
+  .coach-ai-turn h4 { margin: 0; font-size: var(--fs-base); font-weight: var(--fw-semibold); color: var(--text); line-height: var(--lh-tight); }
+  .coach-ai-turn * + h4 { margin-top: var(--space-2); }
+  .coach-ai-turn ul { margin: 0; padding-left: var(--space-4); display: grid; gap: var(--space-1); }
+  .coach-ai-turn strong { font-weight: var(--fw-semibold); }
+  .coach-ai-turn[data-role="user"] { align-self: flex-end; max-width: 85%; }
+  .coach-ai-turn[data-role="user"] p {
+    background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--r-md);
+    padding: var(--space-2) var(--space-3); color: var(--text-dim);
+  }
+  .coach-ai-turn[data-role="assistant"] { border-top: 1px solid var(--border); padding-top: var(--space-3); }
+  .coach-ai-computed { font-size: var(--fs-xs) !important; color: var(--text-faint) !important; font-family: var(--font-mono); }
+  .coach-ai-turn .coach-ai-unverified, .coach-ai-turn .coach-ai-outdated {
+    display: flex; align-items: baseline; gap: var(--space-1); font-size: var(--fs-xs); }
+  .coach-ai-hint { margin: 0; font-size: var(--fs-xs); color: var(--text-faint); line-height: var(--lh-normal); }
+  .coach-ai-ask input { flex: 1 1 220px; }
+
+  /* Guides library: a persistent index beside a reading pane. The two-column split is the
+     point — selecting a guide changes only the right column, so the reader never loses their
+     place and can compare siblings, which a single-open accordion would make impossible. */
+  .coach-library {
+    border: 1px solid var(--border); border-radius: var(--r-lg); overflow: hidden;
+    background: var(--surface); display: grid; grid-template-columns: 292px 1fr;
+  }
+  /* Scrollbars are themed globally from the root; a scrolling surface declares only its
+     overflow and cap. See docs/DESIGN-SYSTEM.md. */
+  .coach-index {
+    border-right: 1px solid var(--border); background: var(--surface-2);
+    padding: var(--space-3) 0 var(--space-4); max-height: 640px; overflow-y: auto;
+  }
+  .coach-index-filter { padding: 0 var(--space-3) var(--space-3); }
+  .coach-index-filter input {
+    width: 100%; background: var(--surface); color: var(--text); border: 1px solid var(--control-border);
+    border-radius: var(--r-sm); padding: var(--space-2); font-size: var(--fs-base); font-family: inherit;
+    outline: none;
+  }
+  .coach-index-filter input:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+  .coach-index-empty { margin: 0 var(--space-4) var(--space-3); color: var(--text-dim); font-size: var(--fs-xs); line-height: var(--lh-normal); }
+  .coach-index-empty:empty { margin: 0; }
+  .coach-index-group { margin-bottom: var(--space-3); }
+  .coach-index-head {
+    padding: var(--space-1) var(--space-4) var(--space-1-5); font-family: var(--font-mono); font-size: var(--fs-xs); font-weight: var(--fw-bold);
+    color: var(--text-faint);
+  }
+  .coach-guide-nav {
+    width: 100%; text-align: left; padding: var(--space-2) var(--space-4); display: block; font-size: var(--fs-md);
+    line-height: var(--lh-snug); border: 0; border-left: 2px solid transparent; background: transparent;
+    color: var(--text-dim); cursor: pointer;
+  }
+  .coach-guide-nav:hover { color: var(--text); background: rgb(var(--wash-rgb) / 0.03); }
+  .coach-guide-nav.is-selected {
+    border-left-color: var(--accent); background: var(--accent-tint);
+    color: var(--text); font-weight: var(--fw-semibold);
+  }
+  /* Load-bearing for the same reason as .coach-view[hidden] above: this class sets
+     display:block, and a first-party display beats the user-agent [hidden] rule. The rule and
+     the display travel together. Surfaces here that set no display need no such rule. */
+  .coach-guide-nav[hidden] { display: none; }
+  .coach-reading { padding: var(--space-5) var(--space-6) var(--space-6); max-height: 640px; overflow-y: auto; }
+  .coach-reading:focus-visible { outline-offset: -3px; border-radius: 0 var(--r-lg) var(--r-lg) 0; }
+  .coach-guide-eyebrow {
+    font-family: var(--font-mono); font-size: var(--fs-xs); font-weight: var(--fw-bold);
+    color: var(--text-faint); margin-bottom: var(--space-1-5);
+  }
+  .coach-guide-title {
+    font-family: var(--font-display); font-size: var(--fs-2xl); font-weight: var(--fw-semibold);
+    letter-spacing: -0.01em; color: var(--text); margin: 0 0 var(--space-2);
+  }
+  /* Full text colour, not dim: the lead IS the definition, not secondary chrome. */
+  .coach-guide-summary { font-size: var(--fs-md); line-height: var(--lh-relaxed); color: var(--text); max-width: 68ch; margin: 0 0 var(--space-5); }
+  /* The 68ch measure is the point of the two-column layout: at 1480px an unconstrained
+     reading pane runs to a line length that defeats the readability this change buys. */
+  .coach-guide-section { margin-bottom: var(--space-5); max-width: 68ch; }
+  .coach-guide-section h4 { margin: 0 0 var(--space-2); color: var(--accent-text); font-family: var(--font-mono); font-size: var(--fs-sm); }
+  .coach-guide-section p { color: var(--text-dim); font-size: var(--fs-md); line-height: var(--lh-relaxed); margin: 0 0 var(--space-2); }
+  .coach-guide-section ul { margin: var(--space-2) 0 0; padding-left: var(--space-4); display: grid; gap: var(--space-1); }
+  .coach-guide-section li { color: var(--text-dim); font-size: var(--fs-md); line-height: var(--lh-relaxed); }
+  .coach-guide-foot {
+    display: flex; align-items: center; gap: var(--space-3); flex-wrap: wrap;
+    padding-top: var(--space-4); border-top: 1px solid var(--border);
+  }
+  .coach-guide-related { font-size: var(--fs-xs); color: var(--text-faint); margin: 0; }
+
+  /* narrow reflow: below 860px a 292px index column beside a readable measure no longer fits,
+     so renderCoachPane emits the grouped accordion instead of the library and these rules
+     style it. The disclosure marker is suppressed both ways because Chromium and the older
+     WebKit build read different properties. Guides library breakpoint contract: keep aligned
+     with coachNarrowGuidesMedia in src/script/07b-coach.js. */
+  @media (max-width: 860px) {
+    .coach-accordion {
+      border: 1px solid var(--border); border-radius: var(--r-lg); overflow: hidden; background: var(--surface);
+    }
+    .coach-group + .coach-group { border-top: 1px solid var(--border); }
+    .coach-group-head {
+      display: flex; align-items: center; justify-content: space-between; gap: var(--space-3);
+      padding: var(--space-3) var(--space-4); cursor: pointer; list-style: none;
+      font-family: var(--font-mono); font-size: var(--fs-sm);
+      font-weight: var(--fw-bold); color: var(--accent-text);
+    }
+    .coach-group-head::-webkit-details-marker { display: none; }
+    .coach-group[open] > .coach-group-head .coach-chevron { transform: rotate(-135deg); }
+    .coach-group-label { flex: 0 0 auto; }
+    /* The question the group answers. Sentence case against the mono uppercase label, so the
+       two read as heading and gloss rather than as one run-on. */
+    .coach-group-sub {
+      flex: 1 1 auto; font-family: var(--font-ui); font-size: var(--fs-xs); font-weight: var(--fw-regular);
+      text-transform: none; letter-spacing: 0; color: var(--text-faint);
+    }
+    /* Each guide is its own row: without the per-guide disclosure the narrow shape is one
+       continuous wall of all nineteen bodies. */
+    .coach-guide-row { border-top: 1px solid var(--border); }
+    .coach-guide-row-head {
+      display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-3);
+      padding: var(--space-3) var(--space-4); cursor: pointer; list-style: none;
+    }
+    .coach-guide-row-head::-webkit-details-marker { display: none; }
+    .coach-guide-row[open] > .coach-guide-row-head .coach-chevron { transform: rotate(-135deg); }
+    .coach-guide-row-main { min-width: 0; }
+    .coach-guide-row-title { display: block; font-family: var(--font-display); font-size: var(--fs-md); font-weight: var(--fw-semibold); color: var(--text); }
+    .coach-guide-row-sum { display: block; margin-top: var(--space-1); color: var(--text-dim); font-size: var(--fs-xs); line-height: var(--lh-normal); }
+    /* The row head carries the title and lead, and the group header above carries the eyebrow,
+       so the article's own lead would repeat all three. */
+    .coach-guide-row .coach-guide-lead { display: none; }
+    .coach-guide-row > .coach-guide { padding: 0 var(--space-4) var(--space-5); }
+    .coach-guide-row .coach-guide-section { max-width: none; }
+  }
+  /* Percentile ladder (Coach tab only — it stays off the live chart,
+     where clustered percentiles break the aligned label layout). Rank-keyed
+     percentile colours reuse the existing --p50..--p95 traffic-light tokens, so
+     the opt-in colour-blind swap flows through untouched; 98 shares the 95 rung
+     exactly as the SLE qualifier does. */
+  /* Capped rather than full-bleed: at guide width the percentile column would
+     otherwise strand itself against the right edge, reading as unrelated to the
+     meaning it labels. */
+  .coach-ladder { border-collapse: collapse; width: 100%; max-width: 620px; margin: var(--space-1) 0 0; }
+  .coach-ladder td {
+    padding: var(--space-2) var(--space-3) var(--space-2) 0;
+    border-top: 1px solid var(--border);
+    vertical-align: baseline;
+  }
+  .coach-ladder tr:first-child td { border-top: 0; }
+  .coach-ladder-value {
+    font-family: var(--font-display);
+    font-size: var(--fs-lg);
+    font-variant-numeric: tabular-nums lining-nums;
+    color: var(--text);
+    white-space: nowrap;
+    width: 1%;
+  }
+  .coach-ladder-unit { font-family: var(--font-ui); font-size: var(--fs-sm); color: var(--text-dim); margin-left: var(--space-0-5); }
+  .coach-ladder-meaning { color: var(--text-dim); font-size: var(--fs-md); line-height: var(--lh-normal); }
+  .coach-ladder-pct {
+    font-family: var(--font-mono);
+    font-size: var(--fs-xs);
+    text-align: right;
+    white-space: nowrap;
+    width: 1%;
+  }
+  .coach-ladder-pct[data-pct="p50"] { color: var(--p50); }
+  .coach-ladder-pct[data-pct="p70"] { color: var(--p70); }
+  .coach-ladder-pct[data-pct="p85"] { color: var(--p85); }
+  .coach-ladder-pct[data-pct="p95"] { color: var(--p95); }
+  /* No --p98 token exists: the 98th reads --p95, as the strip's own marker and chip do. */
+  .coach-ladder-pct[data-pct="p98"] { color: var(--p95); }
+  .coach-ladder-empty { color: var(--text-faint); }
+  .coach-empty {
+    text-align: center;
+    padding: var(--space-7) var(--space-5);
+    color: var(--text-dim);
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--r-lg);
+    line-height: var(--lh-relaxed);
+    max-width: 680px;
+    margin: 0 auto;
+  }
+  .coach-empty strong { color: var(--text); font-weight: var(--fw-semibold); }
+  /* Fired-insight count on the Coach tab button — solid --text pill with the page
+     colour as ink. */
+  .coach-count {
+    display: inline-block;
+    margin-left: var(--space-1-5);
+    background: var(--text);
+    color: var(--bg);
+    font-family: var(--font-mono);
+    font-size: var(--fs-2xs);
+    font-weight: var(--fw-bold);
+    vertical-align: middle;
+  }
+  .coach-count[hidden] { display: none; }
+

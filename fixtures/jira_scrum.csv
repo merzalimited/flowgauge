@@ -1,0 +1,9 @@
+Summary,Issue key,Issue id,Issue Type,Status,Project key,Project name,Priority,Resolution,Assignee,Reporter,Created,Updated,Resolved,Labels,Status Category,Status Category Changed,Sprint
+Build login flow,SCR-1,60001,Story,Done,SCR,Scrum Project,Medium,Done,Person 1,Person 1,01/Apr/26 9:00 AM,10/Apr/26 5:00 PM,10/Apr/26 5:00 PM,,Done,10/Apr/26 5:00 PM,Sprint 5
+Fix checkout bug,SCR-2,60002,Bug,Done,SCR,Scrum Project,High,Done,Person 2,Person 1,02/Apr/26 9:00 AM,11/Apr/26 1:00 PM,11/Apr/26 1:00 PM,,Done,11/Apr/26 1:00 PM,Sprint 5
+Refactor API client,SCR-3,60003,Story,Done,SCR,Scrum Project,Medium,Done,Person 1,Person 2,03/Apr/26 9:00 AM,12/Apr/26 2:00 PM,12/Apr/26 2:00 PM,,Done,12/Apr/26 2:00 PM,Sprint 5
+Add metrics dashboard,SCR-4,60004,Story,Done,SCR,Scrum Project,Low,Done,Person 3,Person 1,04/Apr/26 9:00 AM,15/Apr/26 4:00 PM,15/Apr/26 4:00 PM,,Done,15/Apr/26 4:00 PM,Sprint 6
+Improve onboarding,SCR-5,60005,Story,In Progress,SCR,Scrum Project,Medium,,Person 2,Person 1,05/Apr/26 9:00 AM,16/Apr/26 9:00 AM,,,In Progress,05/Apr/26 9:00 AM,Sprint 6
+Write integration tests,SCR-6,60006,Task,In Progress,SCR,Scrum Project,Medium,,Person 3,Person 2,06/Apr/26 9:00 AM,16/Apr/26 10:00 AM,,,In Progress,06/Apr/26 9:00 AM,Sprint 6
+Investigate latency,SCR-7,60007,Bug,Backlog,SCR,Scrum Project,High,,,Person 2,07/Apr/26 9:00 AM,07/Apr/26 9:00 AM,,,To Do,07/Apr/26 9:00 AM,
+Research caching,SCR-8,60008,Story,Backlog,SCR,Scrum Project,Low,,,Person 1,08/Apr/26 9:00 AM,08/Apr/26 9:00 AM,,,To Do,08/Apr/26 9:00 AM,

@@ -1,0 +1,18 @@
+Key,Status,Resolution,Status Transition,Status Transition.authorDisplayName,Status Transition.authorEmail,Status Transition.date,Status Transition.from,Status Transition.id,Status Transition.to,Status Category Changed,Status Category,Resolved,Created
+LC-1,Done,Done,9001,Alex Stone,,1/10/2025 9:00:00,In Progress,9001,Done,1/10/2025 9:00:00,Done,1/10/2025 9:00:00,1/1/2025 9:00:00
+LC-2,Done,Done,9002,Alex Stone,,1/12/2025 9:00:00,In Progress,9002,Done,1/12/2025 9:00:00,Done,1/12/2025 9:00:00,1/2/2025 9:00:00
+LC-3,Done,Done,9003,Alex Stone,,1/14/2025 9:00:00,In Review,9003,Done,1/14/2025 9:00:00,Done,1/14/2025 9:00:00,1/3/2025 9:00:00
+LC-4,Done,Done,"4002,4001",Alex Stone,,1/15/2025 9:00:00,In Progress,4002,Done,1/15/2025 9:00:00,Done,1/15/2025 9:00:00,1/4/2025 9:00:00
+LC-4,Done,Done,"4002,4001",Priya Rao,,1/5/2025 9:00:00,To Do,4001,In Progress,1/15/2025 9:00:00,Done,1/15/2025 9:00:00,1/4/2025 9:00:00
+LC-5,Done,Done,"5002,5001",Alex Stone,,1/16/2025 9:00:00,In Progress,5002,Done,1/16/2025 9:00:00,Done,1/16/2025 9:00:00,1/5/2025 9:00:00
+LC-5,Done,Done,"5002,5001",Priya Rao,,1/6/2025 9:00:00,To Do,5001,In Progress,1/16/2025 9:00:00,Done,1/16/2025 9:00:00,1/5/2025 9:00:00
+LC-6,Done,Done,"6002,6001",Alex Stone,,1/17/2025 9:00:00,In Progress,6002,Done,1/17/2025 9:00:00,Done,1/17/2025 9:00:00,1/6/2025 9:00:00
+LC-6,Done,Done,"6002,6001",Priya Rao,,1/7/2025 9:00:00,To Do,6001,In Progress,1/17/2025 9:00:00,Done,1/17/2025 9:00:00,1/6/2025 9:00:00
+LC-7,Done,Done,"7002,7001",Alex Stone,,1/18/2025 9:00:00,In Progress,7002,Done,1/18/2025 9:00:00,Done,1/18/2025 9:00:00,1/7/2025 9:00:00
+LC-7,Done,Done,"7002,7001",Priya Rao,,1/8/2025 9:00:00,To Do,7001,In Progress,1/18/2025 9:00:00,Done,1/18/2025 9:00:00,1/7/2025 9:00:00
+LC-8,Done,Done,"8002,8001",Alex Stone,,1/19/2025 9:00:00,In Progress,8002,Done,1/19/2025 9:00:00,Done,1/19/2025 9:00:00,1/8/2025 9:00:00
+LC-8,Done,Done,"8002,8001",Priya Rao,,1/9/2025 9:00:00,To Do,8001,In Progress,1/19/2025 9:00:00,Done,1/19/2025 9:00:00,1/8/2025 9:00:00
+LC-9,Done,Done,"9012,9011",Alex Stone,,1/20/2025 9:00:00,In Progress,9012,Done,1/20/2025 9:00:00,Done,1/20/2025 9:00:00,1/9/2025 9:00:00
+LC-9,Done,Done,"9012,9011",Priya Rao,,1/10/2025 9:00:00,To Do,9011,In Progress,1/20/2025 9:00:00,Done,1/20/2025 9:00:00,1/9/2025 9:00:00
+LC-10,Done,Done,"1012,1011",Alex Stone,,1/21/2025 9:00:00,In Progress,1012,Done,1/21/2025 9:00:00,Done,1/21/2025 9:00:00,1/10/2025 9:00:00
+LC-10,Done,Done,"1012,1011",Priya Rao,,1/11/2025 9:00:00,To Do,1011,In Progress,1/21/2025 9:00:00,Done,1/21/2025 9:00:00,1/10/2025 9:00:00

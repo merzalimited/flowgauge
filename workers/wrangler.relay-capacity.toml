@@ -1,0 +1,42 @@
+# Cloudflare Worker config for the Flowgauge relay capacity reading (relay-capacity-reading.js).
+#
+# SECRETS this Worker needs (NOT committed here — set once via wrangler, never in
+# this file or in git):
+#   npx wrangler secret put REPORT_RECIPIENT -c wrangler.relay-capacity.toml
+# The report's recipient lives only in that secret, so no address appears in any tracked file.
+#
+# Deploy with its explicit configuration, after the secret is set:
+#   npx wrangler deploy -c wrangler.relay-capacity.toml
+# A bare deploy targets the retired signup endpoint.
+#
+# BINDINGS this file declares:
+#   - ANALYTICS_SQL: the read of Cloudflare's invocation analytics (the OAuth relay's
+#     invocation counts), the Worker's only data source.
+#   - EMAIL: the Email Sending binding the report goes out through. It declares no
+#     destination_address; the recipient is the REPORT_RECIPIENT secret.
+
+name = "flowgauge-relay-capacity"
+main = "relay-capacity-reading.js"
+compatibility_date = "2026-11-16"
+workers_dev = false
+preview_urls = false
+
+# One daily run at 06:00 UTC; the Worker decides on a Monday weekly report or a crossing alert.
+[triggers]
+crons = ["0 6 * * *"]
+
+# Preserve observability (logging) in the same form the other Workers use, so a deploy
+# from this config does not silently turn it OFF.
+[observability]
+enabled = true
+
+[observability.logs]
+enabled = true
+
+[analytics]
+binding = "ANALYTICS_SQL"
+
+[[send_email]]
+name = "EMAIL"
+# The sender is locked here; the recipient rests on the REPORT_RECIPIENT secret.
+allowed_sender_addresses = ["relay-capacity@flowgauge.app"]

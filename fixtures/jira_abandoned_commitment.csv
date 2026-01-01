@@ -1,0 +1,14 @@
+Key,Status,Resolution,Status Transition,Status Transition.authorDisplayName,Status Transition.authorEmail,Status Transition.date,Status Transition.from,Status Transition.id,Status Transition.to,Status Category Changed,Status Category,Resolved,Created
+CM-AB-CROSS,Cancelled,Won't Do,"c12,c11",Alex Stone,,1/10/2025 9:00:00,In Progress,c12,Cancelled,1/10/2025 9:00:00,Done,1/10/2025 9:00:00,1/1/2025 9:00:00
+CM-AB-CROSS,Cancelled,Won't Do,"c12,c11",Priya Rao,,1/3/2025 9:00:00,To Do,c11,In Progress,1/10/2025 9:00:00,Done,1/10/2025 9:00:00,1/1/2025 9:00:00
+CM-AB-REJ1,Rejected,,"e12,e11",Alex Stone,,1/11/2025 9:00:00,In Progress,e12,Rejected,1/11/2025 9:00:00,Done,1/11/2025 9:00:00,1/1/2025 9:00:00
+CM-AB-REJ1,Rejected,,"e12,e11",Priya Rao,,1/3/2025 9:00:00,To Do,e11,In Progress,1/11/2025 9:00:00,Done,1/11/2025 9:00:00,1/1/2025 9:00:00
+CM-AB-REJ2,Rejected,,"k12,k11",Sam Lee,,1/12/2025 9:00:00,In Review,k12,Rejected,1/12/2025 9:00:00,Done,1/12/2025 9:00:00,1/1/2025 9:00:00
+CM-AB-REJ2,Rejected,,"k12,k11",Priya Rao,,1/4/2025 9:00:00,To Do,k11,In Review,1/12/2025 9:00:00,Done,1/12/2025 9:00:00,1/1/2025 9:00:00
+CM-DI-DIRECT,Cancelled,Won't Do,d11,Priya Rao,,1/4/2025 9:00:00,To Do,d11,Cancelled,1/4/2025 9:00:00,Done,1/4/2025 9:00:00,1/1/2025 9:00:00
+CM-DI-REJ,Rejected,,f11,Priya Rao,,1/5/2025 9:00:00,To Do,f11,Rejected,1/5/2025 9:00:00,Done,1/5/2025 9:00:00,1/1/2025 9:00:00
+CM-DONE-1,Done,Done,"g12,g11",Alex Stone,,1/8/2025 9:00:00,In Progress,g12,Done,1/8/2025 9:00:00,Done,1/8/2025 9:00:00,1/1/2025 9:00:00
+CM-DONE-1,Done,Done,"g12,g11",Priya Rao,,1/2/2025 9:00:00,To Do,g11,In Progress,1/8/2025 9:00:00,Done,1/8/2025 9:00:00,1/1/2025 9:00:00
+CM-DONE-2,Done,Done,"h13,h12,h11",Alex Stone,,1/9/2025 9:00:00,In Review,h13,Done,1/9/2025 9:00:00,Done,1/9/2025 9:00:00,1/1/2025 9:00:00
+CM-DONE-2,Done,Done,"h13,h12,h11",Sam Lee,,1/4/2025 9:00:00,In Progress,h12,In Review,1/9/2025 9:00:00,Done,1/9/2025 9:00:00,1/1/2025 9:00:00
+CM-DONE-2,Done,Done,"h13,h12,h11",Priya Rao,,1/2/2025 9:00:00,To Do,h11,In Progress,1/9/2025 9:00:00,Done,1/9/2025 9:00:00,1/1/2025 9:00:00

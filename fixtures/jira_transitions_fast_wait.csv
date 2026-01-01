@@ -1,0 +1,112 @@
+Key,Status,Resolution,Status Transition,Status Transition.authorDisplayName,Status Transition.authorEmail,Status Transition.date,Status Transition.from,Status Transition.id,Status Transition.to,Status Category Changed,Status Category,Resolved,Created,Issue Type
+WAIT-1,Done,Done,"103,102,101",Alex Stone,,1/7/2025 9:35:00,Ready for Review,103,Done,1/7/2025 9:35:00,Done,1/7/2025 9:35:00,1/7/2025 8:00:00,Story
+WAIT-1,Done,Done,"103,102,101",Alex Stone,,1/7/2025 8:38:00,In Progress,102,Ready for Review,1/7/2025 9:35:00,Done,1/7/2025 9:35:00,1/7/2025 8:00:00,Story
+WAIT-1,Done,Done,"103,102,101",Alex Stone,,1/7/2025 8:10:00,To Do,101,In Progress,1/7/2025 9:35:00,Done,1/7/2025 9:35:00,1/7/2025 8:00:00,Story
+WAIT-2,Done,Done,"203,202,201",Alex Stone,,1/13/2025 10:25:00,Ready for Review,203,Done,1/13/2025 10:25:00,Done,1/13/2025 10:25:00,1/13/2025 8:00:00,Story
+WAIT-2,Done,Done,"203,202,201",Alex Stone,,1/13/2025 8:51:00,In Progress,202,Ready for Review,1/13/2025 10:25:00,Done,1/13/2025 10:25:00,1/13/2025 8:00:00,Story
+WAIT-2,Done,Done,"203,202,201",Alex Stone,,1/13/2025 8:10:00,To Do,201,In Progress,1/13/2025 10:25:00,Done,1/13/2025 10:25:00,1/13/2025 8:00:00,Story
+WAIT-3,Done,Done,"303,302,301",Alex Stone,,1/14/2025 11:15:00,Ready for Review,303,Done,1/14/2025 11:15:00,Done,1/14/2025 11:15:00,1/14/2025 8:00:00,Story
+WAIT-3,Done,Done,"303,302,301",Alex Stone,,1/14/2025 9:04:00,In Progress,302,Ready for Review,1/14/2025 11:15:00,Done,1/14/2025 11:15:00,1/14/2025 8:00:00,Story
+WAIT-3,Done,Done,"303,302,301",Alex Stone,,1/14/2025 8:10:00,To Do,301,In Progress,1/14/2025 11:15:00,Done,1/14/2025 11:15:00,1/14/2025 8:00:00,Story
+WAIT-4,Done,Done,"403,402,401",Alex Stone,,1/15/2025 12:05:00,Ready for Review,403,Done,1/15/2025 12:05:00,Done,1/15/2025 12:05:00,1/15/2025 8:00:00,Story
+WAIT-4,Done,Done,"403,402,401",Alex Stone,,1/15/2025 9:17:00,In Progress,402,Ready for Review,1/15/2025 12:05:00,Done,1/15/2025 12:05:00,1/15/2025 8:00:00,Story
+WAIT-4,Done,Done,"403,402,401",Alex Stone,,1/15/2025 8:10:00,To Do,401,In Progress,1/15/2025 12:05:00,Done,1/15/2025 12:05:00,1/15/2025 8:00:00,Story
+WAIT-5,Done,Done,"503,502,501",Alex Stone,,1/16/2025 12:55:00,Ready for Review,503,Done,1/16/2025 12:55:00,Done,1/16/2025 12:55:00,1/16/2025 8:00:00,Story
+WAIT-5,Done,Done,"503,502,501",Alex Stone,,1/16/2025 9:30:00,In Progress,502,Ready for Review,1/16/2025 12:55:00,Done,1/16/2025 12:55:00,1/16/2025 8:00:00,Story
+WAIT-5,Done,Done,"503,502,501",Alex Stone,,1/16/2025 8:10:00,To Do,501,In Progress,1/16/2025 12:55:00,Done,1/16/2025 12:55:00,1/16/2025 8:00:00,Story
+WAIT-6,Done,Done,"603,602,601",Alex Stone,,1/17/2025 10:25:00,Ready for Review,603,Done,1/17/2025 10:25:00,Done,1/17/2025 10:25:00,1/17/2025 8:00:00,Story
+WAIT-6,Done,Done,"603,602,601",Alex Stone,,1/17/2025 9:43:00,In Progress,602,Ready for Review,1/17/2025 10:25:00,Done,1/17/2025 10:25:00,1/17/2025 8:00:00,Story
+WAIT-6,Done,Done,"603,602,601",Alex Stone,,1/17/2025 8:10:00,To Do,601,In Progress,1/17/2025 10:25:00,Done,1/17/2025 10:25:00,1/17/2025 8:00:00,Story
+WAIT-7,Done,Done,"703,702,701",Alex Stone,,1/20/2025 9:45:00,Ready for Review,703,Done,1/20/2025 9:45:00,Done,1/20/2025 9:45:00,1/20/2025 8:00:00,Story
+WAIT-7,Done,Done,"703,702,701",Alex Stone,,1/20/2025 8:26:00,In Progress,702,Ready for Review,1/20/2025 9:45:00,Done,1/20/2025 9:45:00,1/20/2025 8:00:00,Story
+WAIT-7,Done,Done,"703,702,701",Alex Stone,,1/20/2025 8:10:00,To Do,701,In Progress,1/20/2025 9:45:00,Done,1/20/2025 9:45:00,1/20/2025 8:00:00,Story
+WAIT-8,Done,Done,"803,802,801",Alex Stone,,1/21/2025 10:35:00,Ready for Review,803,Done,1/21/2025 10:35:00,Done,1/21/2025 10:35:00,1/21/2025 8:00:00,Story
+WAIT-8,Done,Done,"803,802,801",Alex Stone,,1/21/2025 8:39:00,In Progress,802,Ready for Review,1/21/2025 10:35:00,Done,1/21/2025 10:35:00,1/21/2025 8:00:00,Story
+WAIT-8,Done,Done,"803,802,801",Alex Stone,,1/21/2025 8:10:00,To Do,801,In Progress,1/21/2025 10:35:00,Done,1/21/2025 10:35:00,1/21/2025 8:00:00,Story
+WAIT-9,Done,Done,"903,902,901",Alex Stone,,1/22/2025 11:25:00,Ready for Review,903,Done,1/22/2025 11:25:00,Done,1/22/2025 11:25:00,1/22/2025 8:00:00,Story
+WAIT-9,Done,Done,"903,902,901",Alex Stone,,1/22/2025 8:52:00,In Progress,902,Ready for Review,1/22/2025 11:25:00,Done,1/22/2025 11:25:00,1/22/2025 8:00:00,Story
+WAIT-9,Done,Done,"903,902,901",Alex Stone,,1/22/2025 8:10:00,To Do,901,In Progress,1/22/2025 11:25:00,Done,1/22/2025 11:25:00,1/22/2025 8:00:00,Story
+WAIT-10,Done,Done,"1003,1002,1001",Alex Stone,,1/23/2025 12:15:00,Ready for Review,1003,Done,1/23/2025 12:15:00,Done,1/23/2025 12:15:00,1/23/2025 8:00:00,Story
+WAIT-10,Done,Done,"1003,1002,1001",Alex Stone,,1/23/2025 9:05:00,In Progress,1002,Ready for Review,1/23/2025 12:15:00,Done,1/23/2025 12:15:00,1/23/2025 8:00:00,Story
+WAIT-10,Done,Done,"1003,1002,1001",Alex Stone,,1/23/2025 8:10:00,To Do,1001,In Progress,1/23/2025 12:15:00,Done,1/23/2025 12:15:00,1/23/2025 8:00:00,Story
+WAIT-11,Done,Done,"1103,1102,1101",Alex Stone,,1/24/2025 9:45:00,Ready for Review,1103,Done,1/24/2025 9:45:00,Done,1/24/2025 9:45:00,1/24/2025 8:00:00,Story
+WAIT-11,Done,Done,"1103,1102,1101",Alex Stone,,1/24/2025 9:18:00,In Progress,1102,Ready for Review,1/24/2025 9:45:00,Done,1/24/2025 9:45:00,1/24/2025 8:00:00,Story
+WAIT-11,Done,Done,"1103,1102,1101",Alex Stone,,1/24/2025 8:10:00,To Do,1101,In Progress,1/24/2025 9:45:00,Done,1/24/2025 9:45:00,1/24/2025 8:00:00,Story
+WAIT-12,Done,Done,"1203,1202,1201",Alex Stone,,1/27/2025 10:35:00,Ready for Review,1203,Done,1/27/2025 10:35:00,Done,1/27/2025 10:35:00,1/27/2025 8:00:00,Story
+WAIT-12,Done,Done,"1203,1202,1201",Alex Stone,,1/27/2025 9:31:00,In Progress,1202,Ready for Review,1/27/2025 10:35:00,Done,1/27/2025 10:35:00,1/27/2025 8:00:00,Story
+WAIT-12,Done,Done,"1203,1202,1201",Alex Stone,,1/27/2025 8:10:00,To Do,1201,In Progress,1/27/2025 10:35:00,Done,1/27/2025 10:35:00,1/27/2025 8:00:00,Story
+WAIT-13,Done,Done,"1303,1302,1301",Alex Stone,,1/28/2025 11:25:00,Ready for Review,1303,Done,1/28/2025 11:25:00,Done,1/28/2025 11:25:00,1/28/2025 8:00:00,Story
+WAIT-13,Done,Done,"1303,1302,1301",Alex Stone,,1/28/2025 9:44:00,In Progress,1302,Ready for Review,1/28/2025 11:25:00,Done,1/28/2025 11:25:00,1/28/2025 8:00:00,Story
+WAIT-13,Done,Done,"1303,1302,1301",Alex Stone,,1/28/2025 8:10:00,To Do,1301,In Progress,1/28/2025 11:25:00,Done,1/28/2025 11:25:00,1/28/2025 8:00:00,Story
+WAIT-14,Done,Done,"1403,1402,1401",Alex Stone,,1/29/2025 10:45:00,Ready for Review,1403,Done,1/29/2025 10:45:00,Done,1/29/2025 10:45:00,1/29/2025 8:00:00,Story
+WAIT-14,Done,Done,"1403,1402,1401",Alex Stone,,1/29/2025 8:27:00,In Progress,1402,Ready for Review,1/29/2025 10:45:00,Done,1/29/2025 10:45:00,1/29/2025 8:00:00,Story
+WAIT-14,Done,Done,"1403,1402,1401",Alex Stone,,1/29/2025 8:10:00,To Do,1401,In Progress,1/29/2025 10:45:00,Done,1/29/2025 10:45:00,1/29/2025 8:00:00,Story
+WAIT-15,Done,Done,"1503,1502,1501",Alex Stone,,1/30/2025 11:35:00,Ready for Review,1503,Done,1/30/2025 11:35:00,Done,1/30/2025 11:35:00,1/30/2025 8:00:00,Story
+WAIT-15,Done,Done,"1503,1502,1501",Alex Stone,,1/30/2025 8:40:00,In Progress,1502,Ready for Review,1/30/2025 11:35:00,Done,1/30/2025 11:35:00,1/30/2025 8:00:00,Story
+WAIT-15,Done,Done,"1503,1502,1501",Alex Stone,,1/30/2025 8:10:00,To Do,1501,In Progress,1/30/2025 11:35:00,Done,1/30/2025 11:35:00,1/30/2025 8:00:00,Story
+WAIT-16,Done,Done,"1603,1602,1601",Alex Stone,,1/31/2025 12:25:00,Ready for Review,1603,Done,1/31/2025 12:25:00,Done,1/31/2025 12:25:00,1/31/2025 8:00:00,Story
+WAIT-16,Done,Done,"1603,1602,1601",Alex Stone,,1/31/2025 8:53:00,In Progress,1602,Ready for Review,1/31/2025 12:25:00,Done,1/31/2025 12:25:00,1/31/2025 8:00:00,Story
+WAIT-16,Done,Done,"1603,1602,1601",Alex Stone,,1/31/2025 8:10:00,To Do,1601,In Progress,1/31/2025 12:25:00,Done,1/31/2025 12:25:00,1/31/2025 8:00:00,Story
+WAIT-17,Done,Done,"1703,1702,1701",Alex Stone,,2/3/2025 9:55:00,Ready for Review,1703,Done,2/3/2025 9:55:00,Done,2/3/2025 9:55:00,2/3/2025 8:00:00,Story
+WAIT-17,Done,Done,"1703,1702,1701",Alex Stone,,2/3/2025 9:06:00,In Progress,1702,Ready for Review,2/3/2025 9:55:00,Done,2/3/2025 9:55:00,2/3/2025 8:00:00,Story
+WAIT-17,Done,Done,"1703,1702,1701",Alex Stone,,2/3/2025 8:10:00,To Do,1701,In Progress,2/3/2025 9:55:00,Done,2/3/2025 9:55:00,2/3/2025 8:00:00,Story
+WAIT-18,Done,Done,"1803,1802,1801",Alex Stone,,2/4/2025 10:45:00,Ready for Review,1803,Done,2/4/2025 10:45:00,Done,2/4/2025 10:45:00,2/4/2025 8:00:00,Story
+WAIT-18,Done,Done,"1803,1802,1801",Alex Stone,,2/4/2025 9:19:00,In Progress,1802,Ready for Review,2/4/2025 10:45:00,Done,2/4/2025 10:45:00,2/4/2025 8:00:00,Story
+WAIT-18,Done,Done,"1803,1802,1801",Alex Stone,,2/4/2025 8:10:00,To Do,1801,In Progress,2/4/2025 10:45:00,Done,2/4/2025 10:45:00,2/4/2025 8:00:00,Story
+WAIT-19,Done,Done,"1903,1902,1901",Alex Stone,,2/5/2025 11:35:00,Ready for Review,1903,Done,2/5/2025 11:35:00,Done,2/5/2025 11:35:00,2/5/2025 8:00:00,Story
+WAIT-19,Done,Done,"1903,1902,1901",Alex Stone,,2/5/2025 9:32:00,In Progress,1902,Ready for Review,2/5/2025 11:35:00,Done,2/5/2025 11:35:00,2/5/2025 8:00:00,Story
+WAIT-19,Done,Done,"1903,1902,1901",Alex Stone,,2/5/2025 8:10:00,To Do,1901,In Progress,2/5/2025 11:35:00,Done,2/5/2025 11:35:00,2/5/2025 8:00:00,Story
+WAIT-20,Done,Done,"2003,2002,2001",Alex Stone,,2/6/2025 12:25:00,Ready for Review,2003,Done,2/6/2025 12:25:00,Done,2/6/2025 12:25:00,2/6/2025 8:00:00,Story
+WAIT-20,Done,Done,"2003,2002,2001",Alex Stone,,2/6/2025 9:45:00,In Progress,2002,Ready for Review,2/6/2025 12:25:00,Done,2/6/2025 12:25:00,2/6/2025 8:00:00,Story
+WAIT-20,Done,Done,"2003,2002,2001",Alex Stone,,2/6/2025 8:10:00,To Do,2001,In Progress,2/6/2025 12:25:00,Done,2/6/2025 12:25:00,2/6/2025 8:00:00,Story
+WAIT-21,Done,Done,"2103,2102,2101",Alex Stone,,2/7/2025 11:45:00,Ready for Review,2103,Done,2/7/2025 11:45:00,Done,2/7/2025 11:45:00,2/7/2025 8:00:00,Story
+WAIT-21,Done,Done,"2103,2102,2101",Alex Stone,,2/7/2025 8:28:00,In Progress,2102,Ready for Review,2/7/2025 11:45:00,Done,2/7/2025 11:45:00,2/7/2025 8:00:00,Story
+WAIT-21,Done,Done,"2103,2102,2101",Alex Stone,,2/7/2025 8:10:00,To Do,2101,In Progress,2/7/2025 11:45:00,Done,2/7/2025 11:45:00,2/7/2025 8:00:00,Story
+WAIT-22,Done,Done,"2203,2202,2201",Alex Stone,,2/10/2025 9:15:00,Ready for Review,2203,Done,2/10/2025 9:15:00,Done,2/10/2025 9:15:00,2/10/2025 8:00:00,Story
+WAIT-22,Done,Done,"2203,2202,2201",Alex Stone,,2/10/2025 8:41:00,In Progress,2202,Ready for Review,2/10/2025 9:15:00,Done,2/10/2025 9:15:00,2/10/2025 8:00:00,Story
+WAIT-22,Done,Done,"2203,2202,2201",Alex Stone,,2/10/2025 8:10:00,To Do,2201,In Progress,2/10/2025 9:15:00,Done,2/10/2025 9:15:00,2/10/2025 8:00:00,Story
+WAIT-23,Done,Done,"2303,2302,2301",Alex Stone,,2/11/2025 10:05:00,Ready for Review,2303,Done,2/11/2025 10:05:00,Done,2/11/2025 10:05:00,2/11/2025 8:00:00,Story
+WAIT-23,Done,Done,"2303,2302,2301",Alex Stone,,2/11/2025 8:54:00,In Progress,2302,Ready for Review,2/11/2025 10:05:00,Done,2/11/2025 10:05:00,2/11/2025 8:00:00,Story
+WAIT-23,Done,Done,"2303,2302,2301",Alex Stone,,2/11/2025 8:10:00,To Do,2301,In Progress,2/11/2025 10:05:00,Done,2/11/2025 10:05:00,2/11/2025 8:00:00,Story
+WAIT-24,Done,Done,"2403,2402,2401",Alex Stone,,2/12/2025 10:55:00,Ready for Review,2403,Done,2/12/2025 10:55:00,Done,2/12/2025 10:55:00,2/12/2025 8:00:00,Story
+WAIT-24,Done,Done,"2403,2402,2401",Alex Stone,,2/12/2025 9:07:00,In Progress,2402,Ready for Review,2/12/2025 10:55:00,Done,2/12/2025 10:55:00,2/12/2025 8:00:00,Story
+WAIT-24,Done,Done,"2403,2402,2401",Alex Stone,,2/12/2025 8:10:00,To Do,2401,In Progress,2/12/2025 10:55:00,Done,2/12/2025 10:55:00,2/12/2025 8:00:00,Story
+WAIT-25,Done,Done,"2503,2502,2501",Alex Stone,,2/13/2025 11:45:00,Ready for Review,2503,Done,2/13/2025 11:45:00,Done,2/13/2025 11:45:00,2/13/2025 8:00:00,Story
+WAIT-25,Done,Done,"2503,2502,2501",Alex Stone,,2/13/2025 9:20:00,In Progress,2502,Ready for Review,2/13/2025 11:45:00,Done,2/13/2025 11:45:00,2/13/2025 8:00:00,Story
+WAIT-25,Done,Done,"2503,2502,2501",Alex Stone,,2/13/2025 8:10:00,To Do,2501,In Progress,2/13/2025 11:45:00,Done,2/13/2025 11:45:00,2/13/2025 8:00:00,Story
+WAIT-26,Done,Done,"2603,2602,2601",Alex Stone,,2/14/2025 12:35:00,Ready for Review,2603,Done,2/14/2025 12:35:00,Done,2/14/2025 12:35:00,2/14/2025 8:00:00,Story
+WAIT-26,Done,Done,"2603,2602,2601",Alex Stone,,2/14/2025 9:33:00,In Progress,2602,Ready for Review,2/14/2025 12:35:00,Done,2/14/2025 12:35:00,2/14/2025 8:00:00,Story
+WAIT-26,Done,Done,"2603,2602,2601",Alex Stone,,2/14/2025 8:10:00,To Do,2601,In Progress,2/14/2025 12:35:00,Done,2/14/2025 12:35:00,2/14/2025 8:00:00,Story
+WAIT-27,Done,Done,"2703,2702,2701",Alex Stone,,2/17/2025 13:25:00,Ready for Review,2703,Done,2/17/2025 13:25:00,Done,2/17/2025 13:25:00,2/17/2025 8:00:00,Story
+WAIT-27,Done,Done,"2703,2702,2701",Alex Stone,,2/17/2025 9:46:00,In Progress,2702,Ready for Review,2/17/2025 13:25:00,Done,2/17/2025 13:25:00,2/17/2025 8:00:00,Story
+WAIT-27,Done,Done,"2703,2702,2701",Alex Stone,,2/17/2025 8:10:00,To Do,2701,In Progress,2/17/2025 13:25:00,Done,2/17/2025 13:25:00,2/17/2025 8:00:00,Story
+WAIT-28,Done,Done,"2803,2802,2801",Alex Stone,,2/18/2025 9:25:00,Ready for Review,2803,Done,2/18/2025 9:25:00,Done,2/18/2025 9:25:00,2/18/2025 8:00:00,Story
+WAIT-28,Done,Done,"2803,2802,2801",Alex Stone,,2/18/2025 8:29:00,In Progress,2802,Ready for Review,2/18/2025 9:25:00,Done,2/18/2025 9:25:00,2/18/2025 8:00:00,Story
+WAIT-28,Done,Done,"2803,2802,2801",Alex Stone,,2/18/2025 8:10:00,To Do,2801,In Progress,2/18/2025 9:25:00,Done,2/18/2025 9:25:00,2/18/2025 8:00:00,Story
+WAIT-29,Done,Done,"2903,2902,2901",Alex Stone,,2/19/2025 10:15:00,Ready for Review,2903,Done,2/19/2025 10:15:00,Done,2/19/2025 10:15:00,2/19/2025 8:00:00,Story
+WAIT-29,Done,Done,"2903,2902,2901",Alex Stone,,2/19/2025 8:42:00,In Progress,2902,Ready for Review,2/19/2025 10:15:00,Done,2/19/2025 10:15:00,2/19/2025 8:00:00,Story
+WAIT-29,Done,Done,"2903,2902,2901",Alex Stone,,2/19/2025 8:10:00,To Do,2901,In Progress,2/19/2025 10:15:00,Done,2/19/2025 10:15:00,2/19/2025 8:00:00,Story
+WAIT-30,Done,Done,"3003,3002,3001",Alex Stone,,2/20/2025 11:05:00,Ready for Review,3003,Done,2/20/2025 11:05:00,Done,2/20/2025 11:05:00,2/20/2025 8:00:00,Story
+WAIT-30,Done,Done,"3003,3002,3001",Alex Stone,,2/20/2025 8:55:00,In Progress,3002,Ready for Review,2/20/2025 11:05:00,Done,2/20/2025 11:05:00,2/20/2025 8:00:00,Story
+WAIT-30,Done,Done,"3003,3002,3001",Alex Stone,,2/20/2025 8:10:00,To Do,3001,In Progress,2/20/2025 11:05:00,Done,2/20/2025 11:05:00,2/20/2025 8:00:00,Story
+WAIT-31,Done,Done,"3103,3102,3101",Alex Stone,,2/21/2025 11:55:00,Ready for Review,3103,Done,2/21/2025 11:55:00,Done,2/21/2025 11:55:00,2/21/2025 8:00:00,Story
+WAIT-31,Done,Done,"3103,3102,3101",Alex Stone,,2/21/2025 9:08:00,In Progress,3102,Ready for Review,2/21/2025 11:55:00,Done,2/21/2025 11:55:00,2/21/2025 8:00:00,Story
+WAIT-31,Done,Done,"3103,3102,3101",Alex Stone,,2/21/2025 8:10:00,To Do,3101,In Progress,2/21/2025 11:55:00,Done,2/21/2025 11:55:00,2/21/2025 8:00:00,Story
+WAIT-32,Done,Done,"3203,3202,3201",Alex Stone,,2/24/2025 12:45:00,Ready for Review,3203,Done,2/24/2025 12:45:00,Done,2/24/2025 12:45:00,2/24/2025 8:00:00,Story
+WAIT-32,Done,Done,"3203,3202,3201",Alex Stone,,2/24/2025 9:21:00,In Progress,3202,Ready for Review,2/24/2025 12:45:00,Done,2/24/2025 12:45:00,2/24/2025 8:00:00,Story
+WAIT-32,Done,Done,"3203,3202,3201",Alex Stone,,2/24/2025 8:10:00,To Do,3201,In Progress,2/24/2025 12:45:00,Done,2/24/2025 12:45:00,2/24/2025 8:00:00,Story
+WAIT-33,Done,Done,"3303,3302,3301",Alex Stone,,2/25/2025 10:15:00,Ready for Review,3303,Done,2/25/2025 10:15:00,Done,2/25/2025 10:15:00,2/25/2025 8:00:00,Story
+WAIT-33,Done,Done,"3303,3302,3301",Alex Stone,,2/25/2025 9:34:00,In Progress,3302,Ready for Review,2/25/2025 10:15:00,Done,2/25/2025 10:15:00,2/25/2025 8:00:00,Story
+WAIT-33,Done,Done,"3303,3302,3301",Alex Stone,,2/25/2025 8:10:00,To Do,3301,In Progress,2/25/2025 10:15:00,Done,2/25/2025 10:15:00,2/25/2025 8:00:00,Story
+WAIT-34,Done,Done,"3403,3402,3401",Alex Stone,,2/26/2025 11:05:00,Ready for Review,3403,Done,2/26/2025 11:05:00,Done,2/26/2025 11:05:00,2/26/2025 8:00:00,Story
+WAIT-34,Done,Done,"3403,3402,3401",Alex Stone,,2/26/2025 9:47:00,In Progress,3402,Ready for Review,2/26/2025 11:05:00,Done,2/26/2025 11:05:00,2/26/2025 8:00:00,Story
+WAIT-34,Done,Done,"3403,3402,3401",Alex Stone,,2/26/2025 8:10:00,To Do,3401,In Progress,2/26/2025 11:05:00,Done,2/26/2025 11:05:00,2/26/2025 8:00:00,Story
+WAIT-35,Done,Done,"3503,3502,3501",Alex Stone,,2/27/2025 10:25:00,Ready for Review,3503,Done,2/27/2025 10:25:00,Done,2/27/2025 10:25:00,2/27/2025 8:00:00,Story
+WAIT-35,Done,Done,"3503,3502,3501",Alex Stone,,2/27/2025 8:30:00,In Progress,3502,Ready for Review,2/27/2025 10:25:00,Done,2/27/2025 10:25:00,2/27/2025 8:00:00,Story
+WAIT-35,Done,Done,"3503,3502,3501",Alex Stone,,2/27/2025 8:10:00,To Do,3501,In Progress,2/27/2025 10:25:00,Done,2/27/2025 10:25:00,2/27/2025 8:00:00,Story
+WAIT-36,Done,Done,"3603,3602,3601",Alex Stone,,2/28/2025 11:15:00,Ready for Review,3603,Done,2/28/2025 11:15:00,Done,2/28/2025 11:15:00,2/28/2025 8:00:00,Story
+WAIT-36,Done,Done,"3603,3602,3601",Alex Stone,,2/28/2025 8:43:00,In Progress,3602,Ready for Review,2/28/2025 11:15:00,Done,2/28/2025 11:15:00,2/28/2025 8:00:00,Story
+WAIT-36,Done,Done,"3603,3602,3601",Alex Stone,,2/28/2025 8:10:00,To Do,3601,In Progress,2/28/2025 11:15:00,Done,2/28/2025 11:15:00,2/28/2025 8:00:00,Story
+WAIT-37,Done,Done,"3703,3702,3701",Alex Stone,,3/4/2025 12:05:00,Ready for Review,3703,Done,3/4/2025 12:05:00,Done,3/4/2025 12:05:00,3/4/2025 8:00:00,Story
+WAIT-37,Done,Done,"3703,3702,3701",Alex Stone,,3/4/2025 8:56:00,In Progress,3702,Ready for Review,3/4/2025 12:05:00,Done,3/4/2025 12:05:00,3/4/2025 8:00:00,Story
+WAIT-37,Done,Done,"3703,3702,3701",Alex Stone,,3/4/2025 8:10:00,To Do,3701,In Progress,3/4/2025 12:05:00,Done,3/4/2025 12:05:00,3/4/2025 8:00:00,Story

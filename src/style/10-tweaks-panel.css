@@ -1,0 +1,109 @@
+  /* ---- Tweaks panel. Floating bottom-right when opened from the
+     Tweaks button. Exposes the threshold knobs in a
+     compact, label-on-top form. ---- */
+  .tweaks-panel {
+    position: fixed;
+    bottom: var(--space-5);
+    right: var(--space-5);
+    width: 360px;
+    max-height: calc(100vh - 48px);
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--r-lg);
+    box-shadow: var(--shadow-overlay);
+    z-index: var(--z-float);
+    display: flex;
+    flex-direction: column;
+    opacity: 0;
+    pointer-events: none;
+    transform: translateY(8px);
+    transition: opacity var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease);
+  }
+  .tweaks-panel.open {
+    opacity: 1;
+    pointer-events: auto;
+    transform: translateY(0);
+  }
+  .tweaks-header {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: var(--space-3);
+    padding: var(--space-4) var(--space-4) var(--space-3);
+    border-bottom: 1px solid var(--border);
+  }
+  .tweaks-title {
+    font-family: var(--font-display);
+    font-weight: var(--fw-semibold);
+    font-size: var(--fs-lg);
+    letter-spacing: -0.01em;
+    color: var(--text);
+    margin: 0 0 var(--space-0-5);
+  }
+  .tweaks-subtitle {
+    font-size: var(--fs-sm);
+    color: var(--text-dim);
+    line-height: var(--lh-normal);
+  }
+  .tweaks-body {
+    overflow-y: auto;
+    padding: var(--space-3) var(--space-4) var(--space-2);
+    flex: 1;
+  }
+  .tweaks-section {
+    margin-bottom: var(--space-4);
+  }
+  .tweaks-section:last-child { margin-bottom: var(--space-1); }
+  .tweaks-section-title {
+    font-family: var(--font-mono);
+    font-size: var(--fs-xs);
+    color: var(--text-faint);
+    margin-bottom: var(--space-2);
+  }
+  .tweak-row {
+    margin-bottom: var(--space-3);
+  }
+  .tweak-row-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: var(--space-2);
+    margin-bottom: var(--space-1);
+  }
+  .tweak-row-label {
+    font-size: var(--fs-base);
+    color: var(--text);
+    font-weight: var(--fw-medium);
+  }
+  .tweak-row-value {
+    font-family: var(--font-mono);
+    font-size: var(--fs-base);
+    color: var(--accent-text);
+    font-weight: var(--fw-semibold);
+  }
+  .tweak-row-help {
+    font-size: var(--fs-sm);
+    color: var(--text-dim);
+    line-height: var(--lh-normal);
+    margin-top: var(--space-1);
+  }
+  .tweak-row input[type="range"] {
+    width: 100%;
+    accent-color: var(--accent);
+    margin: var(--space-1) 0 0;
+  }
+  .tweak-row .tweak-row-changed {
+    color: var(--accent-text);
+    margin-left: var(--space-1);
+    font-family: var(--font-mono);
+    font-size: var(--fs-2xs);
+  }
+  /* A choice label stays on one line and fits the track: narrower side padding keeps four labels inside the panel width. */
+  .tweak-row .period-toggle button { white-space: nowrap; padding: var(--space-1) var(--space-2); min-height: var(--space-5); }
+  .tweaks-footer {
+    padding: var(--space-3) var(--space-4) var(--space-4);
+    border-top: 1px solid var(--border);
+    display: flex;
+    justify-content: flex-end;
+  }
+

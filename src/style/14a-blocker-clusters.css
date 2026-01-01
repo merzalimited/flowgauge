@@ -1,0 +1,212 @@
+  /* Blocker clusters. */
+  /* Blocker clustering card on the Risk tab. Three stacked sections:
+     by age bucket, by current status (when [CHART] Time in Status data is
+     present), by label (when blocker-cause-shaped labels are detected). Each
+     row is a clickable horizontal-bar control that drills into the per-bucket
+     subset of flagged items via openBlockedItemsPanel. */
+  .blocker-clusters {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-5);
+  }
+  .blocker-cluster-section {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+  }
+  .blocker-cluster-section-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: var(--space-3);
+    flex-wrap: wrap;
+  }
+  .blocker-cluster-section-title {
+    font-family: var(--font-mono);
+    font-size: var(--fs-xs);
+    color: var(--text-faint);
+  }
+  .blocker-cluster-section-note {
+    font-size: var(--fs-base);
+    color: var(--text-dim);
+    line-height: var(--lh-normal);
+    max-width: 520px;
+  }
+  /* Reconciliation caveat when some flagged items can't be placed by age —
+     a quiet tone so the by-age section never silently undercounts the headline. */
+  .blocker-cluster-section-caveat {
+    color: var(--text);
+    font-style: italic;
+  }
+  .blocker-cluster-coaching {
+    background: rgb(var(--accent-rgb) / 0.08);
+    border: 1px solid rgb(var(--accent-rgb) / 0.3);
+    border-left: 3px solid var(--accent-4);
+    padding: var(--space-3) var(--space-4);
+    border-radius: var(--r-sm);
+    font-size: var(--fs-base);
+    color: var(--text-dim);
+    line-height: var(--lh-relaxed);
+  }
+  .blocker-cluster-coaching strong { color: var(--text); font-weight: var(--fw-semibold); }
+  .blocker-cluster-coaching code {
+    font-family: var(--font-mono);
+    font-size: var(--fs-sm);
+    background: var(--surface-2);
+    padding: 1px var(--space-1);
+    border-radius: var(--r-xs);
+    color: var(--accent-text);
+  }
+  /* Each cluster row: label / bar / count. Buttons so they're keyboard-
+     focusable and announce as interactive to screen readers. Hover/focus
+     get a real lift + accent ring (not just a subtle border change) plus a
+     floating count chip, so the affordance speaks for itself instead of being
+     told to the user. */
+  .blocker-cluster-row {
+    position: relative; /* positioning context for the ::after count chip */
+    display: grid;
+    grid-template-columns: 140px 1fr 64px;
+    align-items: center;
+    gap: var(--space-3);
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: var(--r-sm);
+    padding: var(--space-2) var(--space-3);
+    cursor: pointer;
+    text-align: left;
+    font-family: inherit;
+    color: var(--text);
+    font-size: var(--fs-base);
+    transition: border-color var(--dur-fast) var(--ease), background var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease);
+  }
+  /* :not(:disabled) — a zero-count bucket renders disabled; without this guard
+     it would still light up as interactive on hover (lift + ring), contradicting
+     its dimmed, chip-less, default-cursor state. */
+  .blocker-cluster-row:not(:disabled):hover,
+  .blocker-cluster-row:not(:disabled):focus-visible {
+    border-color: var(--text-dim);
+    background: var(--surface);
+    transform: translateY(-2px);
+    box-shadow: var(--ring-accent);
+    outline: none; /* replaced by the box-shadow ring above */
+  }
+  .blocker-cluster-row:not(:disabled):focus-visible { box-shadow: var(--ring-focus); }
+  @media (prefers-reduced-motion: reduce) {
+    /* Ring + chip still appear on hover/focus; only the vertical lift is
+       removed (mirrors the global block at ~L222, scoped here so the ring
+       and chip aren't accidentally caught by a future blanket transform rule).
+       Selector matches the lift rule's specificity so this override actually wins. */
+    .blocker-cluster-row:not(:disabled):hover,
+    .blocker-cluster-row:not(:disabled):focus-visible {
+      transform: none;
+    }
+  }
+  .blocker-cluster-row:disabled {
+    opacity: 0.4;
+    cursor: default;
+  }
+  /* Floating count chip — built from data-chip (13-blocker-clusters.js), a
+     pre-pluralised "N item"/"N items" label so it always echoes the row's real
+     count AND agrees with the aria-label's grammar (never "1 items"). Hidden
+     until hover/focus; positioned above the row so it never covers the bar/count
+     it describes. */
+  .blocker-cluster-row::after {
+    content: attr(data-chip) " " "\00b7" " view " "\2192";
+    position: absolute;
+    left: var(--space-3);
+    bottom: 100%;
+    margin-bottom: var(--space-1-5);
+    border-color: var(--accent);
+    font-family: var(--font-mono);
+    font-size: var(--fs-xs);
+    color: var(--accent-text);
+    box-shadow: var(--shadow-raised);
+    white-space: nowrap;
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+    z-index: var(--z-local);
+  }
+  /* :not(:disabled) makes the disabled-row suppression explicit rather than
+     relying on the source-order tie-break with the :disabled rule below. */
+  .blocker-cluster-row:not(:disabled):hover::after,
+  .blocker-cluster-row:not(:disabled):focus-visible::after {
+    opacity: 1;
+    visibility: visible;
+  }
+  .blocker-cluster-row:disabled::after {
+    content: none;
+  }
+  .blocker-cluster-row-label {
+    font-weight: var(--fw-medium);
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .blocker-cluster-row-meta {
+    font-family: var(--font-mono);
+    font-size: var(--fs-xs);
+    color: var(--text-faint);
+    margin-top: 1px;
+  }
+  .blocker-cluster-row-bar {
+    height: 8px;
+    background: var(--standard-bg);
+    border-radius: var(--r-sm);
+    overflow: hidden;
+    position: relative;
+  }
+  .blocker-cluster-row-bar-fill {
+    height: 100%;
+    background: var(--accent-2);
+    border-radius: var(--r-sm);
+  }
+  .blocker-cluster-row-count {
+    text-align: right;
+    font-family: var(--font-mono);
+    font-size: var(--fs-base);
+    color: var(--text);
+    font-weight: var(--fw-semibold);
+  }
+  /* Blocked-episodes rows: the range figures (days blocked, shortest, median,
+     longest) sit on a second line spanning the label / bar / count grid, so the row
+     keeps the sibling card's shape at every width instead of adding columns. */
+  .blocker-cluster-row-figures {
+    grid-column: 1 / -1;
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-0-5) var(--space-4);
+    font-family: var(--font-mono);
+    font-size: var(--fs-xs);
+    color: var(--text-faint);
+  }
+  .blocker-cluster-row-figures strong {
+    color: var(--text);
+    font-weight: var(--fw-semibold);
+    margin-right: var(--space-1);
+  }
+  .blocker-cluster-footer {
+    font-family: var(--font-mono);
+    font-size: var(--fs-xs);
+    color: var(--text-faint);
+    margin-top: var(--space-2);
+    line-height: var(--lh-normal);
+  }
+  /* Escalation emphasis on the 14+ days bucket. The ink is also applied to
+     the row's left border so the user's eye lands on this bucket first. */
+  .blocker-cluster-row.escalation {
+    border-left: 3px solid var(--standard-text);
+    padding-left: var(--space-2);
+  }
+  .blocker-cluster-row.escalation .blocker-cluster-row-bar-fill {
+    background: var(--standard-text);
+  }
+  .blocker-cluster-row.escalation .blocker-cluster-row-count {
+    color: var(--text);
+  }
+  /* Bar colour per section: age uses the accent-2 ramp; status uses accent-4;
+     label uses the standard brand accent. Lets the three sections feel like three
+     distinct lenses on the same data. */
+  .blocker-cluster-section[data-cluster="status"] .blocker-cluster-row-bar-fill { background: var(--accent-4); }
+  .blocker-cluster-section[data-cluster="label"]  .blocker-cluster-row-bar-fill { background: rgb(var(--standard-accent-rgb)); }

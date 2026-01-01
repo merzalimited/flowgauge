@@ -1,0 +1,9 @@
+Summary,Issue key,Issue id,Issue Type,Status,Project key,Project name,Priority,Resolution,Assignee,Reporter,Created,Updated,Resolved,Labels,Status Category,Status Category Changed,Custom field (Story Points)
+Item SYN-1,SYN-1,90001,Story,Done,SYN,Syn Project,Medium,Done,Person 1,Person 1,01/May/26 9:00 AM,10/May/26 5:00 PM,10/May/26 5:00 PM,,Done,10/May/26 5:00 PM,
+Item SYN-2,SYN-2,90002,Story,Done,SYN,Syn Project,High,Done,Person 1,Person 1,02/May/26 9:00 AM,11/May/26 5:00 PM,11/May/26 5:00 PM,,Done,11/May/26 5:00 PM,
+Item SYN-3,SYN-3,90003,Story,Done,SYN,Syn Project,Low,Done,Person 2,Person 2,03/May/26 9:00 AM,12/May/26 5:00 PM,12/May/26 5:00 PM,,Done,12/May/26 5:00 PM,
+Item SYN-4,SYN-4,90004,Story,Backlog,SYN,Syn Project,Medium,,Person 1,Person 1,05/Jun/26 9:00 AM,05/Jun/26 9:00 AM,,,To Do,05/Jun/26 9:00 AM,
+Item SYN-5,SYN-5,90005,Story,Backlog,SYN,Syn Project,Medium,,Person 2,Person 2,06/Jun/26 9:00 AM,06/Jun/26 9:00 AM,,,To Do,06/Jun/26 9:00 AM,
+Item SYN-6,SYN-6,90006,Story,In Dev,SYN,Syn Project,High,,Person 1,Person 1,01/Jun/26 9:00 AM,02/Jun/26 9:00 AM,,,In Progress,01/Jun/26 9:00 AM,
+Item SYN-7,SYN-7,90007,Story,Investigating,SYN,Syn Project,Medium,,Person 2,Person 2,02/Jun/26 9:00 AM,03/Jun/26 9:00 AM,,,,02/Jun/26 9:00 AM,
+Item SYN-8,SYN-8,90008,Story,Investigating,SYN,Syn Project,High,,Person 1,Person 1,03/Jun/26 9:00 AM,04/Jun/26 9:00 AM,,,,03/Jun/26 9:00 AM,

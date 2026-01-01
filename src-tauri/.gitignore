@@ -1,0 +1,6 @@
+# Cargo build output
+/target/
+# Tauri-generated schemas
+/gen/
+# Staged frontend (built by build.rs from ../index.html — never edit)
+/frontend/

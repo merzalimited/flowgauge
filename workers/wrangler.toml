@@ -1,0 +1,14 @@
+# The former signup endpoint stays reachable so old pages receive HTTP 410.
+name = "flowgauge-waitlist"
+main = "waitlist-relay.js"
+compatibility_date = "2026-06-15"
+workers_dev = true
+preview_urls = false
+
+# Preserve the Worker's existing observability (logging) — the dashboard has it ON, and a
+# deploy from a config that omits this block would silently turn it OFF.
+[observability]
+enabled = true
+
+[observability.logs]
+enabled = true

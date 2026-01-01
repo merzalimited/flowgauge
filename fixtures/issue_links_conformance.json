@@ -1,0 +1,21 @@
+{
+  "note": "Single-source contract for Jira issue links. Rust flatten_issue_links maps `raw` (the REST issuelinks array on issue X) to `flattened`; JS jiraLinksToDependencies maps `flattened` to `{ count, dependsOn }`. On issue X an inwardIssue Y reads 'X <type.inward> Y', so only an inward link whose inward text is in the house allowlist is a dependency. Case 3 pins the inversion a type-name match would cause; case 6 lacks both issue objects and is dropped by the flatten; case 7 duplicates DEP-1 with odd casing and spacing and is deduplicated.",
+  "raw": [
+    { "id": "1", "type": { "id": "10000", "name": "Blocks", "inward": "is blocked by", "outward": "blocks" }, "inwardIssue": { "id": "101", "key": "DEP-1", "fields": { "summary": "Platform upgrade", "status": { "name": "In Progress" } } } },
+    { "id": "2", "type": { "id": "10000", "name": "Blocks", "inward": "is blocked by", "outward": "blocks" }, "outwardIssue": { "id": "102", "key": "DOWN-1", "fields": { "summary": "Downstream work", "status": { "name": "To Do" } } } },
+    { "id": "3", "type": { "id": "10050", "name": "Dependency", "inward": "is depended on by", "outward": "depends on" }, "inwardIssue": { "id": "103", "key": "REV-1", "fields": { "summary": "Reverse dependency", "status": { "name": "To Do" } } } },
+    { "id": "4", "type": { "id": "10051", "name": "Dependency", "inward": "depends on", "outward": "is depended on by" }, "inwardIssue": { "id": "104", "key": "DEP-2", "fields": { "summary": "Legal review", "status": { "name": "Done" } } } },
+    { "id": "5", "type": { "id": "10003", "name": "Relates", "inward": "relates to", "outward": "relates to" }, "inwardIssue": { "id": "105", "key": "REL-1", "fields": { "summary": "Related", "status": { "name": "To Do" } } } },
+    { "id": "6", "type": { "id": "10000", "name": "Blocks", "inward": "is blocked by", "outward": "blocks" } },
+    { "id": "7", "type": { "id": "10000", "name": "Blocks", "inward": "  IS Blocked By ", "outward": "blocks" }, "inwardIssue": { "id": "101", "key": "DEP-1", "fields": { "summary": "Platform upgrade" } } }
+  ],
+  "flattened": [
+    { "typeName": "Blocks", "inward": "is blocked by", "outward": "blocks", "direction": "inward", "key": "DEP-1", "summary": "Platform upgrade", "status": "In Progress" },
+    { "typeName": "Blocks", "inward": "is blocked by", "outward": "blocks", "direction": "outward", "key": "DOWN-1", "summary": "Downstream work", "status": "To Do" },
+    { "typeName": "Dependency", "inward": "is depended on by", "outward": "depends on", "direction": "inward", "key": "REV-1", "summary": "Reverse dependency", "status": "To Do" },
+    { "typeName": "Dependency", "inward": "depends on", "outward": "is depended on by", "direction": "inward", "key": "DEP-2", "summary": "Legal review", "status": "Done" },
+    { "typeName": "Relates", "inward": "relates to", "outward": "relates to", "direction": "inward", "key": "REL-1", "summary": "Related", "status": "To Do" },
+    { "typeName": "Blocks", "inward": "  IS Blocked By ", "outward": "blocks", "direction": "inward", "key": "DEP-1", "summary": "Platform upgrade", "status": null }
+  ],
+  "dependencies": { "count": 6, "dependsOn": [ { "key": "DEP-1", "summary": "Platform upgrade" }, { "key": "DEP-2", "summary": "Legal review" } ] }
+}

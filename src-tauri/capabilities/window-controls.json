@@ -1,0 +1,15 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "window-controls",
+  "description": "The in-app window bar's buttons, on Linux and Windows only: there the system title bar is off and the page draws minimise, maximise and close, reads whether the window is maximised to word the maximise button, listens for tauri://resize to keep that wording current, and lets the drag region's double-click toggle maximise. macOS keeps its system traffic lights and draws none of this bar, so it is granted none of these.",
+  "platforms": ["linux", "windows"],
+  "windows": ["main"],
+  "permissions": [
+    "core:window:allow-minimize",
+    "core:window:allow-toggle-maximize",
+    "core:window:allow-close",
+    "core:window:allow-is-maximized",
+    "core:window:allow-internal-toggle-maximize",
+    "core:event:allow-listen"
+  ]
+}

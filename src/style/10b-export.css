@@ -1,0 +1,34 @@
+  /* Export panel — two tiles. Per-chart export lives on in-context buttons on each chart; the popover holds Data (CSV) / Report (PDF) plus a scope readout of the filtered count. */
+  .export-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-3); }
+  .export-scope { font-family: var(--font-mono); font-size: var(--fs-2xs); color: var(--text-faint); white-space: nowrap; }
+  .export-tiles { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-2); padding: var(--space-1) var(--space-4) var(--space-3); }
+  .export-tile { display: flex; flex-direction: column; gap: var(--space-2); text-align: left; background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--r-md); padding: var(--space-3); cursor: pointer; font-family: inherit; }
+  .export-tile:hover { border-color: rgb(var(--accent-rgb) / 0.55); background: rgb(var(--accent-rgb) / 0.08); }
+  .export-tile-top { display: flex; align-items: center; justify-content: space-between; font-size: var(--fs-md); }
+  .export-tile-top .icon { color: var(--accent-text); }
+  .export-tag { font-family: var(--font-mono); font-size: var(--fs-2xs); font-weight: var(--fw-semibold); letter-spacing: 0.1em; }
+  .export-tile-text { display: flex; flex-direction: column; gap: var(--space-0-5); }
+  .export-tile-label { font-size: var(--fs-base); font-weight: var(--fw-semibold); color: var(--text); }
+  .export-tile-sub { font-size: var(--fs-sm); color: var(--text-dim); line-height: var(--lh-snug); }
+  /* Chart-chip grid: the popover's second doorway to downloadChartPng, mirroring the in-context hover buttons. */
+  .export-eyebrow { font-family: var(--font-mono); font-size: var(--fs-2xs); font-weight: var(--fw-semibold); color: var(--text-faint); margin: 0; padding: var(--space-0-5) var(--space-4) var(--space-1-5); }
+  .export-chip-grid { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-2); padding: var(--space-0-5) var(--space-4) var(--space-4); }
+  .export-chip { display: block; width: 100%; text-align: left; background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--r-md); padding: var(--space-2) var(--space-3); cursor: pointer; font-family: inherit; }
+  .export-chip:hover { border-color: rgb(var(--accent-rgb) / 0.55); }
+  .export-chip-glyph { height: 26px; margin-bottom: var(--space-2); display: flex; align-items: flex-end; color: rgb(var(--accent-rgb)); }
+  .export-chip-glyph svg { width: 100%; height: 100%; }
+  .export-chip-name { font-size: var(--fs-sm); font-weight: var(--fw-medium); color: var(--text); line-height: var(--lh-snug); }
+  .export-chip-kind { font-family: var(--font-mono); font-size: var(--fs-2xs); color: var(--text-faint); margin-top: var(--space-0-5); }
+  .export-foot { font-size: var(--fs-sm); color: var(--text-faint); line-height: var(--lh-snug); margin: 0; padding: 0 var(--space-4) var(--space-3); }
+  /* Export popover chrome = the Option B layout (docs/design/export-options.html):
+     a 340px popover with a FLUSH header — the shared .snapshot-panel-header's
+     surface-2 band + divider is NOT in the design, so it's cleared here (that
+     band was the stray "bar"). Sections self-pad (tiles/grid/foot above); the
+     body drops the shared 6px inset and grows to fit the 12-chart grid, capped
+     by the viewport so it never forces a scroll. Type sizes / radii stay on the
+     token scale (design-tokens.spec) — the sub-px deltas from the mock are
+     imperceptible; the perceptible fidelity is the width, flush header, and insets. */
+  .export-panel { width: 340px; }
+  .export-panel .snapshot-panel-header { background: none; border-bottom: none; padding: var(--space-3) var(--space-4); }
+  .export-panel .snapshot-panel-header h3 { margin: 0; }
+  .export-panel .snapshot-panel-body { max-height: calc(100vh - 96px); padding: 0; }

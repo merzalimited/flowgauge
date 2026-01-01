@@ -1,0 +1,36 @@
+Key,Status,Resolution,Status Transition,Status Transition.authorDisplayName,Status Transition.authorEmail,Status Transition.date,Status Transition.from,Status Transition.id,Status Transition.to,Status Category Changed,Status Category,Resolved,Created,Issue Type
+FAST-1,Done,Done,"102,101",Alex Stone,,2/3/2025 9:20:00,In Progress,102,Done,2/3/2025 9:20:00,Done,2/3/2025 9:20:00,2/3/2025 8:00:00,Story
+FAST-1,Done,Done,"102,101",Alex Stone,,2/3/2025 9:00:00,To Do,101,In Progress,2/3/2025 9:20:00,Done,2/3/2025 9:20:00,2/3/2025 8:00:00,Story
+FAST-2,Done,Done,"202,201",Alex Stone,,2/4/2025 9:45:00,In Progress,202,Done,2/4/2025 9:45:00,Done,2/4/2025 9:45:00,2/4/2025 8:00:00,Bug
+FAST-2,Done,Done,"202,201",Alex Stone,,2/4/2025 9:00:00,To Do,201,In Progress,2/4/2025 9:45:00,Done,2/4/2025 9:45:00,2/4/2025 8:00:00,Bug
+FAST-3,Done,Done,"302,301",Alex Stone,,2/5/2025 10:00:00,In Progress,302,Done,2/5/2025 10:00:00,Done,2/5/2025 10:00:00,2/5/2025 8:00:00,Story
+FAST-3,Done,Done,"302,301",Alex Stone,,2/5/2025 9:00:00,To Do,301,In Progress,2/5/2025 10:00:00,Done,2/5/2025 10:00:00,2/5/2025 8:00:00,Story
+FAST-4,Done,Done,"402,401",Alex Stone,,2/6/2025 10:30:00,In Progress,402,Done,2/6/2025 10:30:00,Done,2/6/2025 10:30:00,2/6/2025 8:00:00,Bug
+FAST-4,Done,Done,"402,401",Alex Stone,,2/6/2025 9:00:00,To Do,401,In Progress,2/6/2025 10:30:00,Done,2/6/2025 10:30:00,2/6/2025 8:00:00,Bug
+FAST-5,Done,Done,"502,501",Alex Stone,,2/7/2025 11:00:00,In Progress,502,Done,2/7/2025 11:00:00,Done,2/7/2025 11:00:00,2/7/2025 8:00:00,Story
+FAST-5,Done,Done,"502,501",Alex Stone,,2/7/2025 9:00:00,To Do,501,In Progress,2/7/2025 11:00:00,Done,2/7/2025 11:00:00,2/7/2025 8:00:00,Story
+FAST-6,Done,Done,"602,601",Alex Stone,,2/8/2025 12:00:00,In Progress,602,Done,2/8/2025 12:00:00,Done,2/8/2025 12:00:00,2/8/2025 8:00:00,Bug
+FAST-6,Done,Done,"602,601",Alex Stone,,2/8/2025 9:00:00,To Do,601,In Progress,2/8/2025 12:00:00,Done,2/8/2025 12:00:00,2/8/2025 8:00:00,Bug
+FAST-7,Done,Done,"702,701",Alex Stone,,2/9/2025 13:00:00,In Progress,702,Done,2/9/2025 13:00:00,Done,2/9/2025 13:00:00,2/9/2025 8:00:00,Story
+FAST-7,Done,Done,"702,701",Alex Stone,,2/9/2025 9:00:00,To Do,701,In Progress,2/9/2025 13:00:00,Done,2/9/2025 13:00:00,2/9/2025 8:00:00,Story
+FAST-8,Done,Done,"802,801",Alex Stone,,2/10/2025 15:00:00,In Progress,802,Done,2/10/2025 15:00:00,Done,2/10/2025 15:00:00,2/10/2025 8:00:00,Bug
+FAST-8,Done,Done,"802,801",Alex Stone,,2/10/2025 9:00:00,To Do,801,In Progress,2/10/2025 15:00:00,Done,2/10/2025 15:00:00,2/10/2025 8:00:00,Bug
+FAST-9,Done,Done,"902,901",Alex Stone,,2/11/2025 17:00:00,In Progress,902,Done,2/11/2025 17:00:00,Done,2/11/2025 17:00:00,2/11/2025 8:00:00,Story
+FAST-9,Done,Done,"902,901",Alex Stone,,2/11/2025 9:00:00,To Do,901,In Progress,2/11/2025 17:00:00,Done,2/11/2025 17:00:00,2/11/2025 8:00:00,Story
+FAST-10,Done,Done,"1002,1001",Alex Stone,,2/12/2025 21:00:00,In Progress,1002,Done,2/12/2025 21:00:00,Done,2/12/2025 21:00:00,2/12/2025 8:00:00,Bug
+FAST-10,Done,Done,"1002,1001",Alex Stone,,2/12/2025 9:00:00,To Do,1001,In Progress,2/12/2025 21:00:00,Done,2/12/2025 21:00:00,2/12/2025 8:00:00,Bug
+FAST-11,Done,Done,"1102,1101",Alex Stone,,2/14/2025 5:00:00,In Progress,1102,Done,2/14/2025 5:00:00,Done,2/14/2025 5:00:00,2/13/2025 8:00:00,Story
+FAST-11,Done,Done,"1102,1101",Alex Stone,,2/13/2025 9:00:00,To Do,1101,In Progress,2/14/2025 5:00:00,Done,2/14/2025 5:00:00,2/13/2025 8:00:00,Story
+FAST-12,Done,Done,1201,Alex Stone,,2/14/2025 10:00:00,To Do,1201,Done,2/14/2025 10:00:00,Done,2/14/2025 10:00:00,2/10/2025 9:00:00,Bug
+FAST-13,Done,Done,1301,Alex Stone,,2/15/2025 10:00:00,To Do,1301,Done,2/15/2025 10:00:00,Done,2/15/2025 10:00:00,2/10/2025 9:00:00,Story
+FAST-14,Done,Done,1401,Alex Stone,,2/16/2025 10:00:00,To Do,1401,Done,2/16/2025 10:00:00,Done,2/16/2025 10:00:00,2/10/2025 9:00:00,Bug
+FAST-15,Done,Done,"1502,1501",Alex Stone,,2/11/2025 15:00:00,In Progress,1502,Done,2/11/2025 15:00:00,Done,2/11/2025 15:00:00,1/1/2025 9:00:00,Story
+FAST-15,Done,Done,"1502,1501",Alex Stone,,1/2/2025 9:00:00,To Do,1501,In Progress,2/11/2025 15:00:00,Done,2/11/2025 15:00:00,1/1/2025 9:00:00,Story
+FAST-16,Done,Done,"1602,1601",Alex Stone,,2/25/2025 12:00:00,In Progress,1602,Done,2/25/2025 12:00:00,Done,2/25/2025 12:00:00,1/1/2025 9:00:00,Bug
+FAST-16,Done,Done,"1602,1601",Alex Stone,,1/3/2025 9:00:00,To Do,1601,In Progress,2/25/2025 12:00:00,Done,2/25/2025 12:00:00,1/1/2025 9:00:00,Bug
+FAST-17,Done,Done,"1702,1701",Alex Stone,,2/17/2025 11:00:00,In Progress,1702,Done,2/17/2025 11:00:00,Done,2/17/2025 11:00:00,2/17/2025 8:00:00,Story
+FAST-17,Done,Done,"1702,1701",Alex Stone,,2/17/2025 9:00:00,To Do,1701,In Progress,2/17/2025 11:00:00,Done,2/17/2025 11:00:00,2/17/2025 8:00:00,Story
+FAST-18,Done,Done,"1802,1801",Alex Stone,,2/17/2025 11:10:00,In Progress,1802,Done,2/17/2025 11:10:00,Done,2/17/2025 11:10:00,2/17/2025 8:00:00,Story
+FAST-18,Done,Done,"1802,1801",Alex Stone,,2/17/2025 9:00:00,To Do,1801,In Progress,2/17/2025 11:10:00,Done,2/17/2025 11:10:00,2/17/2025 8:00:00,Story
+FAST-19,Done,Done,"1902,1901",Alex Stone,,2/17/2025 11:20:00,In Progress,1902,Done,2/17/2025 11:20:00,Done,2/17/2025 11:20:00,2/17/2025 8:00:00,Story
+FAST-19,Done,Done,"1902,1901",Alex Stone,,2/17/2025 9:00:00,To Do,1901,In Progress,2/17/2025 11:20:00,Done,2/17/2025 11:20:00,2/17/2025 8:00:00,Story

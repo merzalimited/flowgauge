@@ -1,0 +1,412 @@
+  /* Headline strip: the KPI tiles, clusters and groups, the SLE headline, the KPI rise, KPI context, clickable tiles, KPI labels, segments and chips, the distribution tile, the view opening, the strip row #kpiRow and the headline details. */
+  /* KPI-cluster staggered rise on first data load. Same keyframe as the
+     storefront (translateY 10px → 0, opacity 0 → 1). Applied via JS only
+     on first renderKPIs() after a new dataset; gated on !kpiHasRisen so
+     SLE-confidence clicks / dist-toggles never re-fire it. The global
+     prefers-reduced-motion block above neutralises the duration AND the
+     staggered delay, so reduced-motion users get the end state with no flash. */
+  @keyframes kpiClusterRise {
+    from { opacity: 0; transform: translateY(10px); }
+    to   { opacity: 1; transform: translateY(0); }
+  }
+  .kpi-cluster--rising {
+    animation: kpiClusterRise var(--dur-slow) var(--ease) both;
+    animation-delay: var(--kpi-rise-delay, 0ms);
+  }
+  .kpi {
+    /* Tiles stretch to fill their grid cell (default align-self: stretch) so
+       peers within a cluster share the same height — DC aligns with the
+       Delivered+WIP stack, Throughput aligns with Flow Efficiency, SLE
+       aligns with Distribution. The content stacks from the top as a flex
+       column, so the label, figure and caption keep their slot gaps and a
+       stretched tile's spare height falls below them. */
+    display: flex;
+    flex-direction: column;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--r-lg);
+    padding: var(--space-4);
+    position: relative;
+    overflow: hidden;
+  }
+  /* Operations row (Volume / Speed / Waste) tightens vertical padding by 4px
+     each side to recover ~8px of vertical real estate. Predictability row
+     intentionally keeps the original padding because the headline tile sets the
+     row baseline via grid stretch — shrinking peers there saves nothing. */
+  .kpi-cluster:not([data-group="predictability"]) .kpi {
+    padding: var(--space-3) var(--space-4);
+  }
+  .kpi::before {
+    content: '';
+    position: absolute;
+    top: 0; left: 0; right: 0;
+    height: 2px;
+    background: var(--accent);
+  }
+  .kpi-unit {
+    font-size: var(--fs-md);
+    color: var(--text-dim);
+    margin-left: var(--space-1);
+    font-variant-numeric: tabular-nums lining-nums;
+    font-family: var(--font-ui);
+    font-weight: var(--fw-regular);
+  }
+
+  .kpi-cluster { display: flex; flex-direction: column; min-width: 0; }
+  /* Cluster labels become a small horizontal header above each group of tiles.
+     A rotated vertical rail would be hard to read at any
+     viewport and disappear entirely at a narrow breakpoint. */
+  .kpi-group-label {
+    font-family: var(--font-mono);
+    font-size: var(--fs-xs);
+    color: var(--text-faint);
+    padding: 0 0 var(--space-2);
+  }
+  .kpi-group {
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(0, 1fr);
+    gap: var(--space-2);
+  }
+
+  /* SLE headline: visually distinct */
+  .kpi.headline {
+    background: linear-gradient(180deg, rgb(var(--accent-rgb) / 0.08), var(--surface));
+    border-color: rgb(var(--accent-rgb) / 0.4);
+  }
+  .kpi.headline::before { background: var(--accent); height: 3px; }
+  .kpi.headline .sle-qualifier {
+    font-family: var(--font-mono);
+    font-weight: var(--fw-semibold);
+    color: var(--text-dim);
+  }
+  /* Confidence-keyed qualifier: the "NN% within"
+     token wears the risk grade of the chosen quote, mirroring the picker's
+     active button. The day figure itself stays house-style — it's a duration,
+     not a confidence. 98 shares the ≥95 green rung. */
+  .kpi.headline.sle-c70 .sle-qualifier { color: var(--conf70); }
+  .kpi.headline.sle-c85 .sle-qualifier { color: var(--conf85); }
+  .kpi.headline.sle-c95 .sle-qualifier,
+  .kpi.headline.sle-c98 .sle-qualifier { color: var(--conf95); }
+  /* KPI context line: the caption under the headline number. Its type comes from the card type roles;
+     its compact trend delta sits at --fs-base. */
+  .kpi-context {
+    min-height: 18px;
+  }
+  .kpi-context .delta {
+    display: inline-block;
+    font-family: var(--font-mono);
+    font-size: var(--fs-base);
+    font-weight: var(--fw-bold);
+    color: var(--text-dim);
+    margin-right: var(--space-1);
+    letter-spacing: 0;
+  }
+  /* Clickable KPI tile — currently used by "Currently blocked" to open a
+     side-panel list of the flagged items. Matches the hover affordance
+     used elsewhere (lead scatter / aging dots): subtle border highlight,
+     surface lift. */
+  .kpi.clickable {
+    cursor: pointer;
+    transition: border-color var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease);
+  }
+  .kpi.clickable:hover {
+    border-color: var(--text-dim);
+    background: var(--surface-2);
+    transform: translateY(-1px);
+  }
+  .kpi.clickable:has(.kpi-tile-action:focus-visible) {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: 2px;
+  }
+
+  :is(.kpi[data-tile-id="blocked"], .quality-stat-tile.tile-open, .quality-stat-tile.tile-closed) { isolation: isolate; }
+  .kpi-tile-action {
+    position: absolute; inset: 0;
+    padding: 0; border: 0; background: transparent;
+    cursor: pointer; z-index: var(--z-local);
+  }
+  :is(.kpi.clickable, .quality-stat-tile.clickable):has(.kpi-tile-action:focus-visible) .kpi-tile-action {
+    outline: none;
+  }
+  /* KPI labels are sentence-case UI text. Group labels (Volume, Speed, Predictability, Waste, Quality)
+     take the label grammar because they are structural section dividers. */
+  .kpi-label {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: var(--space-2);
+  }
+  .kpi-label > span:first-child { flex: 1; min-width: 0; text-wrap: balance; }
+  .kpi-label .info-btn {
+    flex-shrink: 0;
+    margin-top: var(--space-0-5);
+    margin-left: 0;
+  }
+  /* Native audit targets retain the 14px drawing and flex footprint. */
+  :is(.kpi[data-tile-id="blocked"], .quality-stat-tile.tile-open, .quality-stat-tile.tile-closed) .info-btn {
+    width: var(--space-5); height: var(--space-5);
+    padding: var(--space-3); border-width: 0; border-radius: 0; outline-width: 0;
+    background-clip: content-box; isolation: isolate; z-index: var(--z-local);
+    margin: calc((var(--space-3) + var(--space-0-5) - var(--space-5)) / 2);
+  }
+  .kpi[data-tile-id="blocked"] .info-btn {
+    margin-top: calc((var(--space-3) + var(--space-0-5) - var(--space-5)) / 2 + var(--space-0-5));
+  }
+  :is(.kpi[data-tile-id="blocked"], .quality-stat-tile.tile-open, .quality-stat-tile.tile-closed) .info-btn::before {
+    position: absolute; left: 50%; top: 50%; transform: translate(calc(-50% - 0.5px), calc(-50% + 0.5px));
+    width: 14px; height: 14px;
+    display: flex; align-items: center; justify-content: center;
+    z-index: var(--z-local);
+  }
+  /* Circle paint stays centred while the italic glyph moves independently. */
+  :is(.kpi[data-tile-id="blocked"], .quality-stat-tile.tile-open, .quality-stat-tile.tile-closed) .info-btn::after {
+    content: ''; position: absolute; inset: auto; left: 50%; top: 50%; transform: translate(-50%, -50%);
+    width: 14px; height: 14px; box-sizing: border-box;
+    border: 1px solid; border-color: inherit; border-radius: 50%; background-color: inherit;
+    outline-style: inherit; outline-color: inherit; outline-width: 2px; outline-offset: inherit;
+  }
+  .kpi.headline .kpi-label {
+    color: var(--accent-text);
+    font-weight: var(--fw-semibold);
+  }
+  /* In-tile segment toolbar. Used by the SLE tile for the configurable
+     confidence picker (70/85/95/98) and by other tiles that need a small
+     row-of-options control. Lives in the tile footer. Match chrome to
+     .viewmode-toggle so the two feel
+     like the same control family. */
+  .kpi-seg {
+    display: inline-flex;
+    overflow: hidden;
+    font-family: var(--font-mono);
+    margin: 0 var(--space-1);
+  }
+  .kpi-seg button {
+    padding: var(--space-0-5) var(--space-2);
+    font-size: var(--fs-xs);
+    letter-spacing: 0.04em;
+    font-family: inherit;
+  }
+  .kpi-seg button.active {
+    background: var(--accent);
+    color: var(--bg);
+    font-weight: var(--fw-bold);
+  }
+  /* SLE confidence picker: the active level wears its confidence colour — the
+     SLE is a COMMITMENT surface (it's where you quote), so colour grades the
+     risk of the promise: 95/98 = the conservative
+     safe quote (green — both share the ≥95 rung), 70 = the tight quote more
+     items will exceed (amber). The distribution tile's chips are DIAGNOSTIC
+     and keep the rank-keyed --pNN colours — do not unify them with this. */
+  [data-kpi-seg="sle-confidence"] button[data-val="70"].active { background: var(--conf70); }
+  [data-kpi-seg="sle-confidence"] button[data-val="85"].active { background: var(--conf85); }
+  [data-kpi-seg="sle-confidence"] button[data-val="95"].active,
+  [data-kpi-seg="sle-confidence"] button[data-val="98"].active { background: var(--conf95); }
+  [data-kpi-seg="sle-confidence"] button.active { color: var(--standard-bg); }
+  /* Multi-toggle chips — used by the Distribution strips to show / hide
+     individual percentile markers. Slightly different visual from
+     .kpi-seg because each chip is independently togglable (not a radio).
+     Inactive chips outline-only, active chips filled. */
+  .kpi-chip-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-1);
+    margin-top: var(--space-3);
+    justify-content: center;
+  }
+  .kpi-chip {
+    font-family: var(--font-mono);
+    font-size: var(--fs-xs);
+    letter-spacing: 0.06em;
+  }
+  /* Per-percentile colour cue on the active chip so the user can recognise
+     a chip's swatch on the spine above. The classes mirror the .dist-mark.pNN
+     colour mapping. */
+  .kpi-chip.active.chip-p50  { color: var(--p50);  border-color: var(--p50); }
+  .kpi-chip.active.chip-p70  { color: var(--p70);  border-color: var(--p70); }
+  .kpi-chip.active.chip-p85  { color: var(--p85);  border-color: var(--p85); }
+  .kpi-chip.active.chip-p95  { color: var(--p95);  border-color: var(--p95); }
+  .kpi-chip.active.chip-p98  { color: var(--p95);  border-color: var(--p95); }
+  /* Lead Time distribution tile — percentile dots on a coloured spine, value +
+     percentile label under each. Spacing of the dots IS the story: tight cluster =
+     predictable; big gap between 85 and 95 = heavy tail. Pure CSS, no extra Chart.js.
+     When labels would collide they stack into rows; height grows via --dist-viz-h. */
+  .kpi.distribution .kpi-distribution-viz {
+    position: relative;
+    height: var(--dist-viz-h, 108px);
+    margin-top: var(--space-4);
+    padding: 0 var(--space-2);
+    transition: height var(--dur-fast) var(--ease);
+  }
+  .kpi.distribution .dist-line {
+    position: absolute;
+    top: var(--space-4);
+    left: var(--space-2);
+    right: var(--space-2);
+    height: 3px;
+    border-radius: var(--r-xs);
+    background: linear-gradient(
+      90deg,
+      rgb(var(--p50-rgb) / 0.55) 0%,
+      rgb(var(--p50-rgb) / 0.55) 35%,
+      rgb(var(--p85-rgb) / 0.55) 60%,
+      rgb(var(--p95-rgb) / 0.55) 100%
+    );
+  }
+  .kpi.distribution .dist-mark {
+    position: absolute;
+    top: 0;
+    transform: translateX(-50%);
+    text-align: center;
+    min-width: 0;
+  }
+  .kpi.distribution .dist-mark::before {
+    content: '';
+    display: block;
+    width: 14px;
+    height: 14px;
+    border-radius: 50%;
+    /* The spine's top offset less 6px, which centres the 14px dot on the 3px spine to the half pixel. */
+    margin: calc(var(--space-4) - var(--space-1-5)) auto 0;
+    background: currentColor;
+    box-shadow: var(--ring-surface);
+  }
+  /* Vertical tie from a dot down to its value label. Height scales with the marker's
+     stack row (0 = label directly under the dot, unchanged); a non-zero row pushes the
+     label down past the row(s) above so the wide value numbers don't overlap. */
+  .kpi.distribution .dist-connector {
+    display: block;
+    width: 1px;
+    height: calc(var(--dist-row, 0) * 56px);
+    margin: var(--space-0-5) auto 0;
+    background: currentColor;
+    opacity: 0.3;
+  }
+  .kpi.distribution .dist-label { display: block; }
+  .kpi.distribution .dist-mark.p50 { color: var(--p50); }
+  .kpi.distribution .dist-mark.p70 { color: var(--p70); }
+  .kpi.distribution .dist-mark.p85 { color: var(--p85); }
+  .kpi.distribution .dist-mark.p95 { color: var(--p95); }
+  .kpi.distribution .dist-mark.p98 { color: var(--p95); }
+  .kpi.distribution .dist-val {
+    display: block;
+    font-family: var(--font-display);
+    font-size: var(--fs-xl);
+    font-weight: var(--fw-semibold);
+    color: var(--text);
+    margin-top: var(--space-2);
+    line-height: var(--lh-none);
+    letter-spacing: -0.01em;
+  }
+  .kpi.distribution .dist-val .dist-unit {
+    font-family: var(--font-mono);
+    font-size: var(--fs-base);
+    color: var(--text-dim);
+    margin-left: var(--space-1);
+    font-weight: var(--fw-medium);
+  }
+  .kpi.distribution .dist-pct {
+    display: block;
+    font-family: var(--font-mono);
+    font-size: var(--fs-base);
+    color: var(--text-dim);
+    margin-top: var(--space-1-5);
+    font-weight: var(--fw-semibold);
+  }
+  .kpi.distribution .kpi-distribution-empty {
+    margin-top: var(--space-5);
+    color: var(--text-faint);
+    font-family: var(--font-mono);
+    font-size: var(--fs-base);
+    text-align: center;
+  }
+  /* View opening: the active view's question and the Previous/Next figures share one row above the strip. */
+  .view-head {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: end;
+    gap: var(--space-3) var(--space-4);
+    margin-bottom: var(--space-3);
+  }
+  .headline-navigation { display: flex; justify-content: flex-end; gap: var(--space-2); }
+  /* The opening is the largest whole number of card pitches (card + gap) that fits, so the strip ends on a card edge.
+     An engine without round() keeps the full width; the pager still breaks pages on whole cards. */
+  .view-opening {
+    --kpi-tile: 200px;
+    width: calc(round(down, 100% + var(--space-3), var(--kpi-tile) + var(--space-3)) - var(--space-3));
+  }
+  @media (max-width: 700px) {
+    .view-head { grid-template-columns: minmax(0, 1fr); }
+    .view-head .headline-navigation { justify-self: end; }
+  }
+  #kpiRow {
+    display: flex;
+    overflow-x: auto;
+    align-items: flex-start;
+    gap: var(--space-3);
+    margin-bottom: var(--space-3);
+    scroll-margin-top: calc(var(--chrome-h, 0px) + var(--space-4));
+    scroll-snap-type: x mandatory;
+  }
+  /* Only page starts snap; paginateHeadlineStrip marks them. */
+  #kpiRow .kpi-page-start { scroll-snap-align: start; }
+  #kpiRow > .kpi-cluster { flex: 0 0 auto; }
+  #kpiRow .kpi-group { display: flex; align-items: flex-start; gap: var(--space-3); }
+  #kpiRow .kpi-group-label { display: none; }
+  #kpiRow .kpi {
+    flex: 0 0 var(--kpi-tile);
+    width: var(--kpi-tile);
+    padding: var(--space-3);
+    border-radius: var(--r-md);
+    /* Margin is not listed: the pager resets it and must read the new layout in the same task. */
+    transition-property: border-color, background-color, transform;
+  }
+  #kpiRow .kpi:not(.distribution) {
+    display: grid;
+    grid-template-rows: 32px 32px 18px 24px;
+    grid-auto-rows: 24px;
+    gap: var(--space-0-5);
+    min-height: 144px;
+    height: auto;
+    align-content: start;
+    /* The single column stays at its content width, so the info button sits beside its label. */
+    justify-content: start;
+  }
+  #kpiRow .kpi-label { margin: 0; min-width: 0; flex-wrap: nowrap; }
+  #kpiRow .kpi-label > span:not(.tile-grip) { min-width: 0; flex: 1; }
+  #kpiRow .kpi-value { display: flex; align-items: baseline; white-space: nowrap; }
+  #kpiRow .kpi-value.kpi-unavailable { font-size: var(--fs-md); font-family: var(--font-ui); line-height: var(--lh-snug); }
+  #kpiRow .sle-qualifier { display: inline; font-size: var(--fs-xs); margin: 0 var(--space-1) 0 0; }
+  #kpiRow .kpi-context { margin: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  #kpiRow .kpi-footer { display: flex; align-items: center; min-width: 0; }
+  #kpiRow .limit-row { margin-top: 0; }
+  /* A chip adds a fifth row; every tile takes that height so the strip keeps one tile height (tests/kpi-clusters.spec.ts). */
+  #kpiRow:has(.limit-row) .kpi:not(.distribution) { min-height: 164px; }
+  #kpiRow .info-btn { width: 24px; height: 24px; flex: 0 0 24px; min-inline-size: 24px; min-block-size: 24px; }
+  #kpiRow .kpi.distribution {
+    flex-basis: calc(2 * var(--kpi-tile) + var(--space-3));
+    width: calc(2 * var(--kpi-tile) + var(--space-3));
+  }
+  /* A phone shows one full card per page. Container units size a card to the strip without a viewport guess. */
+  @media (max-width: 560px) {
+    .view-opening { width: auto; }
+    #kpiRow { container-type: inline-size; }
+    #kpiRow .kpi, #kpiRow .kpi.distribution { flex-basis: 100cqi; width: 100cqi; }
+  }
+  .headline-details {
+    display: grid;
+    gap: var(--space-4);
+    padding: var(--space-5);
+    margin-bottom: var(--space-4);
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--r-lg);
+    scroll-margin-top: calc(var(--chrome-h, 0px) + var(--space-4));
+  }
+  .headline-details[hidden] { display: none; }
+  .headline-details-header .coach-title { margin: 0; }
+  .headline-details-body { display: grid; gap: var(--space-4); max-width: var(--prose-max-w); min-width: 0; }
+  .headline-details-block { min-width: 0; }
+  .headline-details-block .coach-block-label { margin: 0 0 var(--space-1); }
+  .headline-details-copy { white-space: pre-wrap; overflow-wrap: anywhere; }
+  .headline-details-definition { color: var(--text); }

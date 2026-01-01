@@ -1,0 +1,404 @@
+{
+  "description": "Hand-authored synthetic native-shaped continuation evidence. No private capture identities or facts. Dates are the independently fixed plan oracle.",
+  "attachment": {
+    "format": "flowgauge-github-continuation",
+    "version": 1,
+    "boundaryAt": "2026-10-28T02:00:00Z",
+    "capturedAt": "2026-10-28T03:00:00Z",
+    "source": {
+      "projectId": "SYN_source_project",
+      "ownerKind": "user",
+      "owner": "synthetic-person",
+      "number": 11,
+      "title": "Synthetic source workflow",
+      "statusField": {
+        "id": "SYN_source_status_field",
+        "name": "Status",
+        "options": [
+          {
+            "id": "SYN_source_option_0",
+            "name": "Ready"
+          },
+          {
+            "id": "SYN_source_option_1",
+            "name": "Active"
+          },
+          {
+            "id": "SYN_source_option_2",
+            "name": "Waiting"
+          },
+          {
+            "id": "SYN_source_option_3",
+            "name": "Done"
+          }
+        ]
+      },
+      "inventory": {
+        "totalCount": 2,
+        "readCount": 2,
+        "excludedCount": 0,
+        "complete": true
+      },
+      "items": [
+        {
+          "id": "SYN_source_item_1",
+          "createdAt": "2026-09-01T00:00:00Z",
+          "isArchived": true,
+          "status": "Done",
+          "issue": {
+            "id": "SYN_issue_1",
+            "number": 1,
+            "repositoryId": "SYN_repository",
+            "createdAt": "2026-09-01T00:00:00Z",
+            "state": "CLOSED",
+            "stateReason": "COMPLETED",
+            "closedAt": "2026-09-12T00:00:00Z",
+            "statusEvents": [
+              {
+                "id": "SYN_source_status_1_1",
+                "projectId": "SYN_source_project",
+                "createdAt": "2026-09-01T00:00:00Z",
+                "previousStatus": "",
+                "status": "Ready",
+                "wasAutomated": false
+              },
+              {
+                "id": "SYN_source_status_1_2",
+                "projectId": "SYN_source_project",
+                "createdAt": "2026-09-03T00:00:00Z",
+                "previousStatus": "Ready",
+                "status": "Active",
+                "wasAutomated": false
+              },
+              {
+                "id": "SYN_source_status_1_3",
+                "projectId": "SYN_source_project",
+                "createdAt": "2026-09-05T00:00:00Z",
+                "previousStatus": "Active",
+                "status": "Waiting",
+                "wasAutomated": false
+              },
+              {
+                "id": "SYN_source_status_1_4",
+                "projectId": "SYN_source_project",
+                "createdAt": "2026-09-11T00:00:00Z",
+                "previousStatus": "Waiting",
+                "status": "Done",
+                "wasAutomated": false
+              }
+            ],
+            "membershipEvents": [
+              {
+                "id": "SYN_source_member_1",
+                "projectId": "SYN_source_project",
+                "kind": "added",
+                "createdAt": "2026-09-01T00:00:00Z"
+              }
+            ]
+          },
+          "coverage": {
+            "totalCount": 5,
+            "readCount": 5,
+            "retainedCount": 5,
+            "complete": true
+          }
+        },
+        {
+          "id": "SYN_source_item_2",
+          "createdAt": "2026-09-01T00:00:00Z",
+          "isArchived": false,
+          "status": "Active",
+          "issue": {
+            "id": "SYN_issue_2",
+            "number": 2,
+            "repositoryId": "SYN_repository",
+            "createdAt": "2026-09-01T00:00:00Z",
+            "state": "OPEN",
+            "stateReason": null,
+            "closedAt": null,
+            "statusEvents": [
+              {
+                "id": "SYN_source_status_2_1",
+                "projectId": "SYN_source_project",
+                "createdAt": "2026-09-01T00:00:00Z",
+                "previousStatus": "",
+                "status": "Ready",
+                "wasAutomated": false
+              },
+              {
+                "id": "SYN_source_status_2_2",
+                "projectId": "SYN_source_project",
+                "createdAt": "2026-09-03T00:00:00Z",
+                "previousStatus": "Ready",
+                "status": "Active",
+                "wasAutomated": false
+              }
+            ],
+            "membershipEvents": [
+              {
+                "id": "SYN_source_member_2",
+                "projectId": "SYN_source_project",
+                "kind": "added",
+                "createdAt": "2026-09-01T00:00:00Z"
+              }
+            ]
+          },
+          "coverage": {
+            "totalCount": 3,
+            "readCount": 3,
+            "retainedCount": 3,
+            "complete": true
+          }
+        }
+      ]
+    },
+    "target": {
+      "projectId": "SYN_target_project",
+      "ownerKind": "organization",
+      "owner": "synthetic-team",
+      "number": 22,
+      "title": "Synthetic target workflow",
+      "statusField": {
+        "id": "SYN_target_status_field",
+        "name": "Status",
+        "options": [
+          {
+            "id": "SYN_target_option_0",
+            "name": "Ready"
+          },
+          {
+            "id": "SYN_target_option_1",
+            "name": "Active"
+          },
+          {
+            "id": "SYN_target_option_2",
+            "name": "Waiting"
+          },
+          {
+            "id": "SYN_target_option_3",
+            "name": "Done"
+          }
+        ]
+      },
+      "inventory": {
+        "totalCount": 2,
+        "readCount": 2,
+        "excludedCount": 0,
+        "complete": true
+      },
+      "items": [
+        {
+          "id": "SYN_target_item_1",
+          "createdAt": "2026-10-28T00:00:00Z",
+          "isArchived": true,
+          "status": "Done",
+          "issue": {
+            "id": "SYN_issue_1",
+            "number": 1,
+            "repositoryId": "SYN_repository",
+            "createdAt": "2026-09-01T00:00:00Z",
+            "state": "CLOSED",
+            "stateReason": "COMPLETED",
+            "closedAt": "2026-09-12T00:00:00Z",
+            "statusEvents": [
+              {
+                "id": "SYN_target_status_1_copy",
+                "projectId": "SYN_target_project",
+                "createdAt": "2026-10-28T01:00:00Z",
+                "previousStatus": "",
+                "status": "Done",
+                "wasAutomated": false
+              }
+            ],
+            "membershipEvents": [
+              {
+                "id": "SYN_target_member_1",
+                "projectId": "SYN_target_project",
+                "kind": "added",
+                "createdAt": "2026-10-28T00:00:00Z"
+              }
+            ]
+          },
+          "coverage": {
+            "totalCount": 2,
+            "readCount": 2,
+            "retainedCount": 2,
+            "complete": true
+          }
+        },
+        {
+          "id": "SYN_target_item_2",
+          "createdAt": "2026-10-28T00:00:00Z",
+          "isArchived": false,
+          "status": "Active",
+          "issue": {
+            "id": "SYN_issue_2",
+            "number": 2,
+            "repositoryId": "SYN_repository",
+            "createdAt": "2026-09-01T00:00:00Z",
+            "state": "OPEN",
+            "stateReason": null,
+            "closedAt": null,
+            "statusEvents": [
+              {
+                "id": "SYN_target_status_2_copy",
+                "projectId": "SYN_target_project",
+                "createdAt": "2026-10-28T01:00:00Z",
+                "previousStatus": "",
+                "status": "Active",
+                "wasAutomated": false
+              }
+            ],
+            "membershipEvents": [
+              {
+                "id": "SYN_target_member_2",
+                "projectId": "SYN_target_project",
+                "kind": "added",
+                "createdAt": "2026-10-28T00:00:00Z"
+              }
+            ]
+          },
+          "coverage": {
+            "totalCount": 2,
+            "readCount": 2,
+            "retainedCount": 2,
+            "complete": true
+          }
+        }
+      ]
+    }
+  },
+  "nativeReplacement": {
+    "projectId": "SYN_target_project",
+    "owner": "synthetic-team",
+    "number": 22,
+    "title": "Synthetic target workflow",
+    "statusField": {
+      "id": "SYN_target_status_field",
+      "name": "Status",
+      "options": [
+        {
+          "id": "SYN_target_option_0",
+          "name": "Ready"
+        },
+        {
+          "id": "SYN_target_option_1",
+          "name": "Active"
+        },
+        {
+          "id": "SYN_target_option_2",
+          "name": "Waiting"
+        },
+        {
+          "id": "SYN_target_option_3",
+          "name": "Done"
+        }
+      ]
+    },
+    "items": [
+      {
+        "id": "SYN_target_item_1",
+        "itemType": "ISSUE",
+        "contentType": "Issue",
+        "createdAt": "2026-10-28T00:00:00Z",
+        "isArchived": true,
+        "status": "Done",
+        "renamedTail": false,
+        "unrecordedStatus": false,
+        "issue": {
+          "id": "SYN_issue_1",
+          "number": 1,
+          "repositoryId": "SYN_repository",
+          "createdAt": "2026-09-01T00:00:00Z",
+          "state": "CLOSED",
+          "stateReason": "COMPLETED",
+          "closedAt": "2026-09-12T00:00:00Z",
+          "title": "Synthetic delivered item",
+          "repository": "synthetic-team/cottage-tools",
+          "updatedAt": "2026-10-28T03:00:00Z",
+          "issueType": "Task",
+          "subIssueCount": 0,
+          "labels": [],
+          "labelEvents": [],
+          "statusEvents": [
+            {
+              "createdAt": "2026-10-28T01:00:00Z",
+              "previousStatus": "",
+              "status": "Done",
+              "wasAutomated": false
+            }
+          ],
+          "membershipEvents": [
+            {
+              "kind": "added",
+              "createdAt": "2026-10-28T00:00:00Z"
+            }
+          ],
+          "foreignProjectEvents": 0,
+          "closingPrs": {
+            "mergedAt": null,
+            "capped": false,
+            "reviews": []
+          }
+        }
+      },
+      {
+        "id": "SYN_target_item_2",
+        "itemType": "ISSUE",
+        "contentType": "Issue",
+        "createdAt": "2026-10-28T00:00:00Z",
+        "isArchived": false,
+        "status": "Active",
+        "renamedTail": false,
+        "unrecordedStatus": false,
+        "issue": {
+          "id": "SYN_issue_2",
+          "number": 2,
+          "repositoryId": "SYN_repository",
+          "createdAt": "2026-09-01T00:00:00Z",
+          "state": "OPEN",
+          "stateReason": null,
+          "closedAt": null,
+          "title": "Synthetic open item",
+          "repository": "synthetic-team/cottage-tools",
+          "updatedAt": "2026-10-28T03:00:00Z",
+          "issueType": "Task",
+          "subIssueCount": 0,
+          "labels": [],
+          "labelEvents": [],
+          "statusEvents": [
+            {
+              "createdAt": "2026-10-28T01:00:00Z",
+              "previousStatus": "",
+              "status": "Active",
+              "wasAutomated": false
+            }
+          ],
+          "membershipEvents": [
+            {
+              "kind": "added",
+              "createdAt": "2026-10-28T00:00:00Z"
+            }
+          ],
+          "foreignProjectEvents": 0,
+          "closingPrs": {
+            "mergedAt": null,
+            "capped": false,
+            "reviews": []
+          }
+        }
+      }
+    ],
+    "foreignProjectEvents": 0,
+    "unreadableClosingPrs": 0,
+    "closingPrsCapped": 0,
+    "unreadableRevertRefs": 0,
+    "revertRefsCapped": 0,
+    "ciPermissions": {
+      "checksMissing": [],
+      "actionsMissing": [],
+      "statusesMissing": []
+    },
+    "ciBudgetReset": null
+  }
+}

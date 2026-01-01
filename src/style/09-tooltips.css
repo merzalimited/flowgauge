@@ -1,0 +1,108 @@
+  /* ---- Tooltips: replace native title= with styled popovers ---- */
+
+  /* Info-icon button (.btn .btn-ghost .btn-icon) that sits next to a label. Hover or
+     click to open a styled popover with the full explanation. The button is intentionally
+     small and quiet — it should NEVER compete with the metric value. */
+  .info-btn {
+    width: 14px;
+    height: 14px;
+    /* The reset lets the fixed size beat the icon square. */
+    min-inline-size: 0;
+    min-block-size: 0;
+    padding: 0;
+    border-radius: 50%;
+    font-family: var(--font-mono);
+    font-size: var(--fs-2xs);
+    font-weight: var(--fw-bold);
+    line-height: var(--lh-none);
+    position: relative;
+    -webkit-user-select: none;
+    user-select: none;
+  }
+  .info-btn::before { content: 'i'; font-style: italic; transform: translate(-0.5px, 0.5px); }
+  /* Transparent hit-slop so the 14px button reaches ~32px without changing
+     layout (::before already holds the 'i' glyph, so the slop lives on ::after). */
+  .info-btn::after { content: ''; position: absolute; inset: calc(-1 * var(--space-2)); }
+
+  /* The single floating popover element — there's only ever one in the DOM,
+     repositioned on hover/click to whatever trigger fired it. */
+  .tooltip-popover {
+    position: fixed;
+    z-index: var(--z-tip);
+    max-width: 320px;
+    border-radius: var(--r-md);
+    padding: var(--space-3);
+    font-size: var(--fs-base);
+    line-height: var(--lh-normal);
+    color: var(--text);
+    pointer-events: none;
+    opacity: 0;
+    transform: translateY(2px);
+    transition: opacity var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease);
+  }
+  .tooltip-popover.visible {
+    opacity: 1;
+    transform: translateY(0);
+  }
+  /* When pinned via click, the popover catches pointer events so the user
+     can select/copy the text. The hover popover stays pointer-events: none
+     so it doesn't interfere with normal mouse movement. */
+  .tooltip-popover.pinned {
+    pointer-events: auto;
+    border-color: var(--accent);
+  }
+  .tooltip-popover .tt-arrow {
+    position: absolute;
+    width: 8px;
+    height: 8px;
+    background: var(--surface);
+    border-left: 1px solid var(--border);
+    border-top: 1px solid var(--border);
+    transform: rotate(45deg);
+  }
+  .tooltip-popover.pinned .tt-arrow {
+    border-color: var(--accent);
+  }
+  .tooltip-popover .tt-pin-hint {
+    font-family: var(--font-mono);
+    font-size: var(--fs-2xs);
+    color: var(--text-faint);
+    margin-top: var(--space-2);
+    padding-top: var(--space-2);
+    border-top: 1px dashed var(--border);
+  }
+  .tooltip-popover.pinned .tt-pin-hint { display: none; }
+  .tooltip-popover .tt-close { position: absolute; top: var(--space-1-5); right: var(--space-1-5); }
+  .tooltip-popover:not(.pinned) .tt-close { display: none; }
+  /* Transparent hit-slop: 8px around the close button on every side. */
+  .tooltip-popover .tt-close::before { content: ''; position: absolute; inset: calc(-1 * var(--space-2)); }
+  .tooltip-popover .tt-coach-link { margin-top: var(--space-2); }
+  /* A real element lets the pointer rest on the tip (WCAG 1.4.13) without pressing its
+     trigger. The transparent top border bridges the gap; the inset shadow draws its edge.
+     Asymmetric vertical radii compensate for the transparent border. The tip leaves the
+     shared popup border because its top border is the bridge, and the ring draws the same edge. */
+  .icon-tip {
+    position: fixed;
+    z-index: var(--z-tip);
+    box-sizing: border-box;
+    width: max-content;
+    max-width: min(360px, calc(100vw - 16px));
+    max-height: calc(100vh - 16px);
+    overflow: auto;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    background-clip: padding-box;
+    border: 0;
+    border-top: var(--space-2) solid transparent;
+    border-radius: var(--r-sm) / calc(var(--r-sm) + var(--space-2)) calc(var(--r-sm) + var(--space-2)) var(--r-sm) var(--r-sm);
+    padding: var(--space-1) var(--space-2);
+    font-family: var(--font-ui);
+    font-size: var(--fs-sm);
+    font-weight: var(--fw-medium);
+    color: var(--text);
+    box-shadow: var(--ring-border), var(--shadow-overlay);
+    opacity: 0;
+    visibility: hidden;
+    transition: opacity var(--dur-fast) var(--ease), visibility var(--dur-fast) var(--ease);
+  }
+  .icon-tip.is-open { opacity: 1; visibility: visible; }

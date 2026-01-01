@@ -1,0 +1,127 @@
+  /* ── Empty state = the demo storefront ─────────────────
+     This screen is the hosted demo's first impression, so it carries the house
+     identity (Fraunces headline, mono eyebrow/hint, amber primary CTA) and a
+     ghosted dashboard preview that shows the payoff before the work. The whole
+     box stays a drop target: the dashed border is visible by default
+     and warms to amber on drag-over. */
+  /* #emptyState gets flex:1 from the body:not(.has-data) block above, so it fills
+     the viewport between header and footer. Inside, it's a flex column: the copy
+     sits up top and the preview takes margin-top:auto to anchor the floor (the
+     headline also takes an auto-margin, so on tall viewports the slack splits in
+     two instead of pooling as one void). */
+  .empty-state {
+    display: flex; flex-direction: column; align-items: center;
+    padding: clamp(var(--space-5), 5vh, 2 * var(--space-6)) var(--space-7) 0; text-align: center;
+    border: 2px dashed var(--border); border-radius: var(--r-lg);
+    transition: border-color var(--dur-fast) var(--ease), background var(--dur-fast) var(--ease);
+    overflow: hidden;
+  }
+  .empty-state.drag-over {
+    border-color: var(--accent);
+    background: rgb(var(--accent-rgb) / 0.05);
+  }
+  .empty-state h2 {
+    font-family: var(--font-display);
+    font-weight: var(--fw-extrabold);
+    font-size: var(--fs-6xl);
+    line-height: var(--lh-tight);
+    letter-spacing: -0.01em;
+    text-wrap: balance;
+    /* margin-top:auto pairs with the ghost's auto-margin so on a tall viewport the
+       flex slack splits in two (half above the headline, half above the preview)
+       and the copy drifts toward centre instead of gluing to the top. */
+    margin: auto 0 var(--space-5);
+    color: var(--text);
+  }
+  .empty-state-ctas {
+    display: flex; align-items: center; justify-content: center;
+    gap: var(--space-3); flex-wrap: wrap;
+    margin-bottom: var(--space-3);
+  }
+  /* The storefront CTAs alone keep the larger target; every other .btn is compact. */
+  .empty-state-ctas .btn { padding: var(--space-2) var(--space-4); font-size: var(--fs-md); }
+  /* Keep the storefront introduction close to its actions. */
+  .empty-state-intro {
+    font-size: var(--fs-sm);
+    color: var(--text-faint);
+    max-width: var(--prose-max-w);
+    line-height: var(--lh-normal);
+    margin-top: var(--space-2);
+  }
+  .empty-state-intro p { margin: 0; }
+  .empty-state-intro a {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--space-5);
+    margin-top: var(--space-2);
+    color: var(--text-dim);
+    text-underline-offset: var(--space-0-5);
+  }
+  /* Faded throughput chart — a quiet preview of the dashboard below the copy.
+     (It is not a real KPI tile preview: reusing the live .kpi
+     component collides with the dashboard's global .kpi selectors, and a plain
+     chart reads cleaner anyway.) g-* fills mirror the real palette at low alpha;
+     margin-top:auto anchors it to the box floor, the headline takes the other
+     auto-margin, so the slack splits in two on tall viewports. */
+  .empty-state-chart {
+    width: min(900px, 100%); height: auto; display: block;
+    margin-top: auto;
+    pointer-events: none; user-select: none;
+    -webkit-mask-image: linear-gradient(to bottom, #000 78%, transparent 100%);
+    mask-image: linear-gradient(to bottom, #000 78%, transparent 100%);
+  }
+  .empty-state-chart .g-panel { fill: var(--surface); stroke: var(--border); }
+  .empty-state-chart .g-bar { fill: rgb(var(--accent-4-rgb) / 0.30); }
+  .empty-state-chart .g-line { fill: none; stroke: var(--accent-2); stroke-opacity: 0.55; stroke-width: 2; }
+  .empty-state-chart .g-pct { stroke: var(--p85); stroke-opacity: 0.5; stroke-dasharray: 4 4; }
+  [data-theme="light"] .empty-state-chart .g-panel { fill: var(--surface-2); }
+  [data-theme="light"] .empty-state-chart .g-bar { fill: rgb(var(--accent-4-rgb) / 0.42); }
+  [data-theme="light"] .empty-state-chart .g-line { stroke-opacity: 0.7; }
+  /* One orchestrated load: the storefront's children rise in once, staggered.
+     The global prefers-reduced-motion block neutralises these (duration → --dur-instant,
+     delay → --delay-instant) so the whole stagger snaps to its end state at once. */
+  @keyframes emptyStateRise {
+    from { opacity: 0; transform: translateY(12px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+  .empty-state > * { animation: emptyStateRise var(--dur-slow) var(--ease) both; }
+  /* Children: 1 headline, 2 CTAs, 3 reload-prompt (usually empty), 4 introduction,
+     5 preview. */
+  .empty-state > :nth-child(2) { animation-delay: var(--dur-stagger); }
+  .empty-state > :nth-child(3) { animation-delay: calc(2 * var(--dur-stagger)); }
+  .empty-state > :nth-child(4) { animation-delay: calc(3 * var(--dur-stagger)); }
+  /* The preview (child 5) DELIBERATELY breaks the ascending ladder: it's the
+     largest element and rises alongside the copy rather than dead last. */
+  .empty-state > :nth-child(5) { animation-delay: calc(2 * var(--dur-stagger)); }
+  /* Reload prompt — appears in empty state when cached CSV exists */
+  .reload-prompt {
+    margin-top: var(--space-4);
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--r-lg);
+    padding: var(--space-4);
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-4);
+    max-width: var(--prose-max-w);
+  }
+  .reload-prompt-text {
+    flex: 1;
+    text-align: left;
+    font-size: var(--fs-md);
+    color: var(--text-dim);
+  }
+  .reload-prompt-text strong { color: var(--text); display: block; margin-bottom: var(--space-0-5); }
+  .reload-prompt-text .when {
+    font-family: var(--font-mono);
+    font-size: var(--fs-xs);
+    color: var(--text-faint);
+  }
+  /* Phone: after the base rules above, at their specificity. */
+  @media (max-width: 700px) {
+    .empty-state { padding: calc(2 * var(--space-5)) var(--space-4) 0; }
+    .empty-state h2 { font-size: var(--fs-3xl); }
+    .empty-state:not(:has(#liveConnectStack)) { justify-content: center; padding-block: var(--space-5); }
+    .empty-state:not(:has(#liveConnectStack)) h2 { margin-top: 0; }
+    .empty-state:not(:has(#liveConnectStack)) .empty-state-chart { display: none; }
+  }

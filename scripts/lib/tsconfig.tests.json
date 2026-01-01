@@ -1,0 +1,17 @@
+{
+  "extends": "./tsconfig.forecast-browser.json",
+  "compilerOptions": {
+    "types": [
+      "node"
+    ],
+    "skipLibCheck": true,
+    "checkJs": false
+  },
+  "include": [
+    "../../src/script/*.js",
+    "../../src-tauri/src/smoke/*.js",
+    "../../tests/*.ts",
+    "../../tests/*.mjs",
+    "../../tests/_usage-reference-engine.js"
+  ]
+}

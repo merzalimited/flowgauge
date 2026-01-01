@@ -1,0 +1,41 @@
+{
+  "_comment": "FROZEN — do not regenerate. CSV-kind Dexie snapshot written by an older app version with its tasks switch ON (excludeTasksSubtasks true). See fixtures/frozen-saves/README.md. FRZ2-6's Issue Type cell is 'Task' followed by one trailing space, which that version's untrimmed name match never left out.",
+  "meta": {
+    "id": "frozen-csv-v2",
+    "name": "Frozen CSV save (v2)",
+    "createdAt": "2025-03-21T10:00:00.000Z",
+    "rowCount": 6,
+    "csvName": "frozen.csv",
+    "sizeKb": 1,
+    "kind": "csv"
+  },
+  "blob": {
+    "id": "frozen-csv-v2",
+    "ts": "2025-03-21T10:00:00.000Z",
+    "csv": "Issue key,Issue Type,Summary,Status,Status Category,Resolution,Priority,Created,Resolved\nFRZ2-1,Story,Login page,Done,Done,Done,High,01/Mar/25 9:00 AM,10/Mar/25 5:00 PM\nFRZ2-2,Story,Signup flow,In Progress,In Progress,,Medium,05/Mar/25 9:00 AM,\nFRZ2-3,Task,Rotate keys,Done,Done,Done,Medium,06/Mar/25 9:00 AM,12/Mar/25 5:00 PM\nFRZ2-4,Sub-task,Write migration,Done,Done,Done,Low,07/Mar/25 9:00 AM,11/Mar/25 5:00 PM\nFRZ2-5,Bug,Crash on save,To Do,To Do,,High,12/Mar/25 9:00 AM,\nFRZ2-6,Task ,Tidy logs,Done,Done,Done,Low,08/Mar/25 9:00 AM,14/Mar/25 5:00 PM\n",
+    "settings": {
+      "filters": {},
+      "dateRange": { "from": null, "to": null },
+      "completionRule": "statusCategory",
+      "abandonedRule": "name",
+      "throughputPeriod": "week",
+      "slashDateOverride": null,
+      "excludeTasksSubtasks": true,
+      "excludeContainers": true,
+      "systemLTExcludeUnworked": false,
+      "activeTab": "now",
+      "statusCategoriesById": { "To Do": "todo", "In Progress": "wait", "Done": "done" },
+      "statusIdNames": { "To Do": "To Do", "In Progress": "In Progress", "Done": "Done" },
+      "workflowDefinition": {
+        "stages": [
+          { "id": "stg_todo", "name": "To Do", "category": "todo", "statuses": ["To Do"] },
+          { "id": "stg_prog", "name": "Doing", "category": "wait", "statuses": ["In Progress"] },
+          { "id": "stg_done", "name": "Done", "category": "done", "statuses": ["Done"] }
+        ],
+        "commitmentStageIndex": 1,
+        "doneStageIndex": 2
+      },
+      "githubLabelTypes": null
+    }
+  }
+}

@@ -1,0 +1,532 @@
+</style>
+</head>
+<body>
+<!-- Icon sprite. Each control icon is drawn here once; controls show it through a use element (docs/DESIGN-SYSTEM.md, Icons). -->
+<svg class="icon-sprite" aria-hidden="true">
+  <!-- Official marks: https://atlassian.design/foundations/logos/ and https://github.com/logos -->
+  <symbol id="icon-jira-mark" viewBox="0 0 48 48" stroke="none">
+<path d="M0 12C0 5.37258 5.37258 0 12 0H36C42.6274 0 48 5.37258 48 12V36C48 42.6274 42.6274 48 36 48H12C5.37258 48 0 42.6274 0 36V12Z" fill="#1868DB"/>
+<path d="M17.9475 31.0469H15.2429C11.1638 31.0469 8.23755 28.5484 8.23755 24.8899H22.7804C23.5341 24.8899 24.0218 25.4252 24.0218 26.1837V40.8178C20.3861 40.8178 17.9475 37.8731 17.9475 33.7684V31.0469ZM25.1303 23.7745H22.4257C18.3466 23.7745 15.4203 21.3206 15.4203 17.6621H29.9631C30.7168 17.6621 31.2489 18.1528 31.2489 18.9113V33.5454C27.6132 33.5454 25.1303 30.6007 25.1303 26.496V23.7745ZM32.3573 16.5467H29.6527C25.5736 16.5467 22.6473 14.0482 22.6473 10.3896H37.1902C37.9439 10.3896 38.4316 10.925 38.4316 11.6389V26.273C34.7959 26.273 32.3573 23.3283 32.3573 19.2236V16.5467Z" fill="white"/>
+  </symbol>
+  <symbol id="icon-github-mark" viewBox="0 0 98 96" stroke="none">
+<path d="M41.4395 69.3848C28.8066 67.8535 19.9062 58.7617 19.9062 46.9902C19.9062 42.2051 21.6289 37.0371 24.5 33.5918C23.2559 30.4336 23.4473 23.7344 24.8828 20.959C28.7109 20.4805 33.8789 22.4902 36.9414 25.2656C40.5781 24.1172 44.4062 23.543 49.0957 23.543C53.7852 23.543 57.6133 24.1172 61.0586 25.1699C64.0254 22.4902 69.2891 20.4805 73.1172 20.959C74.457 23.543 74.6484 30.2422 73.4043 33.4961C76.4668 37.1328 78.0937 42.0137 78.0937 46.9902C78.0937 58.7617 69.1934 67.6621 56.3691 69.2891C59.623 71.3945 61.8242 75.9883 61.8242 81.252L61.8242 91.2051C61.8242 94.0762 64.2168 95.7031 67.0879 94.5547C84.4102 87.9512 98 70.6289 98 49.1914C98 22.1074 75.9883 6.69539e-07 48.9043 4.309e-07C21.8203 1.92261e-07 -1.9479e-07 22.1074 -4.3343e-07 49.1914C-6.20631e-07 70.4375 13.4941 88.0469 31.6777 94.6504C34.2617 95.6074 36.75 93.8848 36.75 91.3008L36.75 83.6445C35.4102 84.2188 33.6875 84.6016 32.1562 84.6016C25.8398 84.6016 22.1074 81.1563 19.4277 74.7441C18.375 72.1602 17.2266 70.6289 15.0254 70.3418C13.877 70.2461 13.4941 69.7676 13.4941 69.1934C13.4941 68.0449 15.4082 67.1836 17.3223 67.1836C20.0977 67.1836 22.4902 68.9063 24.9785 72.4473C26.8926 75.2227 28.9023 76.4668 31.2949 76.4668C33.6875 76.4668 35.2187 75.6055 37.4199 73.4043C39.0469 71.7773 40.291 70.3418 41.4395 69.3848Z" fill="currentColor"/>
+  </symbol>
+  <symbol id="icon-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
+  <symbol id="icon-arrow-left" viewBox="0 0 24 24"><path d="M19 12H5M11 6l-6 6 6 6"/></symbol>
+  <symbol id="icon-arrow-right" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></symbol>
+  <symbol id="icon-arrow-up" viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></symbol>
+  <symbol id="icon-arrow-down" viewBox="0 0 24 24"><path d="M12 5v14M6 13l6 6 6-6"/></symbol>
+  <symbol id="icon-grip" viewBox="0 0 24 24"><circle cx="9" cy="6" r="1"/><circle cx="15" cy="6" r="1"/><circle cx="9" cy="12" r="1"/><circle cx="15" cy="12" r="1"/><circle cx="9" cy="18" r="1"/><circle cx="15" cy="18" r="1"/></symbol>
+  <symbol id="icon-chevron-down" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></symbol>
+  <symbol id="icon-chevron-right" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></symbol>
+  <symbol id="icon-gear" viewBox="0 0 24 24"><path d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"/><path d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/></symbol>
+  <symbol id="icon-check" viewBox="0 0 24 24"><path d="M5 13l4 4L19 7"/></symbol>
+  <symbol id="icon-lock" viewBox="0 0 24 24"><path d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"/></symbol>
+  <symbol id="icon-upload" viewBox="0 0 24 24"><path d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2M16 8l-4-4m0 0L8 8m4-4v12"/></symbol>
+  <symbol id="icon-contrast" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 010 18z" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="icon-grid" viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.5"/></symbol>
+  <symbol id="icon-filter" viewBox="0 0 24 24"><path d="M3 4h18M6 10h12M10 16h4"/></symbol>
+  <symbol id="icon-bell" viewBox="0 0 24 24"><path d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9"/></symbol>
+  <symbol id="icon-archive" viewBox="0 0 24 24"><path d="M5 8h14M5 8a2 2 0 110-4h14a2 2 0 110 4M5 8v10a2 2 0 002 2h10a2 2 0 002-2V8m-9 4h4"/></symbol>
+  <symbol id="icon-download" viewBox="0 0 24 24"><path d="M12 3v12m0 0l-4-4m4 4l4-4M4 17v2a2 2 0 002 2h12a2 2 0 002-2v-2"/></symbol>
+  <symbol id="icon-table" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16M9 3v18M15 3v18"/></symbol>
+  <symbol id="icon-document" viewBox="0 0 24 24"><path d="M7 3h7l5 5v13H7zM14 3v5h5"/></symbol>
+  <symbol id="icon-play" viewBox="0 0 24 24"><path d="M5 3l14 9-14 9V3z"/></symbol>
+  <symbol id="icon-bar-chart" viewBox="0 0 24 24"><path d="M4 20h16M7 16v-5m5 5V8m5 8v-3"/></symbol>
+  <symbol id="icon-minus" viewBox="0 0 24 24"><path d="M6 12h12"/></symbol>
+  <symbol id="icon-square" viewBox="0 0 24 24"><path d="M6 6h12v12H6z"/></symbol>
+  <symbol id="icon-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 00-2-2H6a2 2 0 00-2 2v8a2 2 0 002 2h2"/></symbol>
+  <symbol id="icon-eject" viewBox="0 0 24 24"><path d="M7 13l5-6 5 6z"/><path d="M7 17h10"/></symbol>
+  <symbol id="icon-chat" viewBox="0 0 24 24"><path d="M21 12a8 8 0 01-11.6 7.1L4 20l1-4.6A8 8 0 1121 12z"/></symbol>
+  <symbol id="icon-exclamation" viewBox="0 0 24 24"><path d="M12 5v9m0 4h.01"/></symbol>
+  <symbol id="icon-warning" viewBox="0 0 24 24"><path d="M12 9v4m0 4h.01M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/></symbol>
+  <symbol id="icon-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 8h.01M11 12h1v4h1"/></symbol>
+  <symbol id="icon-layers" viewBox="0 0 24 24"><path d="M12 2l9 5-9 5-9-5 9-5zM3 12l9 5 9-5M3 17l9 5 9-5"/></symbol>
+  <symbol id="icon-sync" viewBox="0 0 24 24"><path d="M4 5v4h4"/><path d="M20 19v-4h-4"/><path d="M19 9a7 7 0 0 0-13-2M5 15a7 7 0 0 0 13 2"/></symbol>
+  <symbol id="icon-off-board" viewBox="0 0 24 24"><rect x="3" y="4" width="8" height="16" rx="1"/><path d="M15 8h6m-6 0v8a2 2 0 0 0 2 2h2"/></symbol>
+  <symbol id="icon-trend-up" viewBox="0 0 24 24"><path d="M3 17l6-6 4 4 8-8M21 7v5m0-5h-5"/></symbol>
+  <symbol id="icon-layers-two" viewBox="0 0 24 24"><path d="M12 3l9 5-9 5-9-5 9-5z"/><path d="M3 13l9 5 9-5"/></symbol>
+  <symbol id="icon-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+  <symbol id="icon-history" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 4v4h4"/><path d="M12 8v4l3 2"/></symbol>
+  <symbol id="icon-clipboard-list" viewBox="0 0 24 24"><path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/><rect x="9" y="3" width="6" height="4" rx="1"/><path d="M9 12h6m-6 4h4"/></symbol>
+</svg>
+
+<!-- Sticky wrapper: header + strip pin together — see .sticky-top. Do NOT
+     open an HTML comment with "#": html-minifier-terser's default
+     ignoreCustomComments (/^!/, /^\s*#/) would PRESERVE it, and build-demo.mjs
+     fails the deploy artifact on any surviving comment. -->
+<div class="sticky-top">
+<a class="btn btn-primary skip-link" href="#main">Skip to main content</a>
+<header>
+  <div class="header-row">
+    <div class="title-group">
+      <button type="button" class="brand-home" id="brandHome" data-icon-tip="Flowgauge — back to top" aria-label="Flowgauge — back to top">
+        <img class="brand-wordmark" id="brandWordmark" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAA28AAADwCAYAAACXF1z3AABDpUlEQVR42u3dfZxcdX0v8M/3zD6Q7Mwmu2ez7E4ImpQoEhTQegsoAYpURC/KvdVQbPHSokXYkIjFhxKL1FCUUM0mS6SV1gsVSq72otyKiPZlHhCwXp4qoC25hEJ2Zsnumd3Mmc1mH+Z87x8zCUnI7s7M+f3maT/v14tKSfbsOb/z+57z+57fE0BERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERERDVOWARULV5UbZ6fGutUJ3CdAF0KXSCQLqjGINqORvxVvLV1iCVFREREREzeiIrkeV7rZCTSgax0ZgPphINOB84CFW1DAFcEbQq0CRBTQbMAraqIAmgAZB6gjbl/h1PArxuKu7FFLHUiIiIimosaWARUSII2jqZ/B3AcgPmH1R1nHACy+S8B+fRLoYDmPg0oDv633P/RI46sxZ5KO+8GERERETF5I5rGeGNjEybRxZIgIiIiIqoch0VARERERETE5I2IiIiIiIgM4LBJojrw5S+rM+Q+/hZkJ08TR05U4ESotAO6EEA3AEAQAwAo/PyPJQEZgWhKgFc00FcQaXy2wzvrP778ZQlYqkRERETVhatN0qz27t0bzTbMe1oVJwJoquCpBHE3FuEdAXo2P3ayBlPvFcFpULwHwBmGf8XTEPxcFc+K0/Bo3+qzf8NSJyIiImLyZo3nea1BcFwLb3M4jnNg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/Fc/EGdfRGREx7Ovvfam11757sc+lmWJUi0Tdf5NTS5Tl9OpqhERqVh8BEHkj401j7VhHWsKMX4Zv8TkjYiqRD4J253/h2jOUEd/icD4YZ1karQHQG/FGrXAKjVzoG2L2+e/yppCjF/GL9Uu7vNGRET1YSz6fy01Kyv2tbvf279EFcsMtPxGcSD6QVYSYvwyfonJGxERUcXF47IfgI0v0x0JL/31yryks1sNvKsDB9n35cuHiPHL+CUmb0RERJWngfbYObKs6ff8VeW8lv7B9CUKnBX+1HFrl7vgCdYOYvwyfqn2casAIiKqKwnPfwXAEguHDjTQSxcvan2wHA0/ceQBhP3IKvh+vD12KWsFMX4Zv1Qf2PNGRET19WJTuRKwsPQB4IgjP0h6/v2qGrF1/kkv81kDDb8Aii+x4UeMX8Yv1Rf2vBERUd3p9/xVAtwHex8phxToWezGtpo64MBQ5oJA9DsAukIeagKQD8fd6MOsCcT4ZfwSkzciIqKqlxzKXKGi34bdUSZDUPQ6Ddn7uhYufKnoc/T8U1T081C5BMBCE21IJ5J9TynnQsT4ZfwSkzciIqKKyc89udtQw2o2EwBeBNAvwLAqhuHAE5VhFW1DABeOzheV5QosBdBprmEqowBujLvRXt51YvwyfonJGxERUU1S1UjSy/RB8CnU3VxvGYXqV+MdsfW808T4ZfwSkzciIqK60O/tXyKSvQeKlbXfCJRRiG7sboveJCJZ3l1i/DJ+ickbERFR3VHVSDI12iOiPao4qYZOfUSAH2cd+eoJbdFneCeJ8cv4JSZvREREc8bg4Gj3ZCS4VhS/q8DbUJ65NcUYguhDovK1bjf2Au8YEeOXmLwRERERgL1790YnI/M+KKIXQ+VdAI4H0AqgAXaHak0ASEPwCgL8q6r+aCITe2TpUjnAu0LE+CVi8kZERFSEfm//EkGwAsBbgeBNUJkHR+cD0grFfAiaRNGsgmYomiEYF8U4AKhgHIoJAYYVmhA4/VAMakRfxlj0/8bjsp8lTMT4JSIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiIiorr3/wFM3db3nU+dSwAAAABJRU5ErkJggg==" width="879" height="240" alt="Flowgauge">
+      </button>
+      <button type="button" class="local-pill" id="localPill" data-icon-tip="Your CSV is parsed and stored only in this browser. Nothing is uploaded.">
+        <svg class="icon icon-sm" aria-hidden="true"><use href="#icon-lock"/></svg>
+        Local · no upload
+      </button>
+    </div>
+    <div class="upload-zone">
+      <!-- The loaded dataset's name renders here as an "eject chip": a pill with
+           an eject button that clears the board and returns to the start screen
+           (the Connect-to-Jira / Upload / Sample chooser in #emptyState). The
+           destructive action hangs off the filename it acts on. The chip is built per
+           load path in JS (setFileStatus); the eject is wired via a delegated
+           listener on #fileStatus that calls liveReturnToEmpty(). -->
+      <span class="file-status" id="fileStatus">No file loaded</span>
+      <!-- A real <button> (not a label-for): labels never enter the tab order,
+           so keyboard users couldn't trigger an upload from the header. -->
+      <button type="button" id="headerUploadBtn" class="btn btn-primary">
+        <svg class="icon" aria-hidden="true"><use href="#icon-upload"/></svg>
+        Upload CSV
+      </button>
+      <input type="file" id="fileInput" accept=".csv">
+      <!-- Appearance is app chrome, not analysis state: it lives here (always
+           visible, even on the empty-state storefront) rather than in the
+           data-gated Filters drawer. Icon-only — a contrast glyph is the
+           conventional theme affordance; the popover carries the labels. -->
+      <button class="btn btn-ghost btn-icon snapshot-btn appearance-btn" id="appearanceBtn" type="button" data-icon-tip="Appearance — theme &amp; colours" aria-label="Appearance — theme and colour preferences" aria-haspopup="dialog" aria-expanded="false" aria-controls="appearancePanel">
+        <svg class="icon" aria-hidden="true"><use href="#icon-contrast"/></svg>
+      </button>
+    </div>
+  </div>
+</header>
+
+<div class="viewmode-strip" id="viewmodeStrip" style="display:none;">
+  <!-- NOTE: never start an HTML comment with "#". html-minifier-terser's
+       default ignoreCustomComments preserves /^\s*#/ (the Server Side Include
+       convention), so the demo build ships it verbatim and fails its own output
+       check in scripts/build-demo.mjs.
+       The view tabs are PERSISTENT CHROME, not page content. Generated inside
+       renderDashboard's innerHTML below the KPI band, their position would follow band
+       height, which is driven by tile content and grows with the data. Here their position depends only on the
+       header, so first-paint visibility is an invariant rather than a per-fixture fact.
+       Static node: wireTabStrip() attaches its listeners once at startup. The meeting
+       eyebrows ("01 · Standup prep") live on each pane's .pane-eyebrow, which already
+       carried them. -->
+  <nav class="tab-strip" id="tabStrip" aria-label="Dashboard view">
+    <button data-tab="now" type="button" class="active" aria-pressed="true"><svg class="icon icon-sm" aria-hidden="true"><use href="#icon-clock"/></svg>Now</button>
+    <button data-tab="risk" type="button" aria-pressed="false"><svg class="icon icon-sm" aria-hidden="true"><use href="#icon-warning"/></svg>Risk</button>
+    <button data-tab="forecast" type="button" aria-pressed="false"><svg class="icon icon-sm" aria-hidden="true"><use href="#icon-trend-up"/></svg>Forecast</button>
+    <button data-tab="coach" type="button" aria-pressed="false"><svg class="icon icon-sm" aria-hidden="true"><use href="#icon-chat"/></svg>Coach <span class="coach-count" id="coachCountBadge" hidden></span></button>
+  </nav>
+  <span class="viewmode-divider" aria-hidden="true"></span>
+  <span class="viewmode-label" id="breakdownLabel">By</span>
+  <div class="viewmode-toggle" id="breakdownToggle" role="group" aria-label="Break down charts by">
+    <button data-bd="none" type="button" class="active" aria-pressed="true">None</button>
+    <button data-bd="type" type="button" aria-pressed="false">Type</button>
+    <button data-bd="label" type="button" aria-pressed="false">Label</button>
+  </div>
+  <div class="bd-legend" id="breakdownLegend" hidden>
+    <button class="btn btn-ghost snapshot-btn bd-menu-btn" id="breakdownMenuBtn" type="button" aria-expanded="false" aria-controls="breakdownMenuPanel">
+      <span id="breakdownMenuCaption">Types · All</span><svg class="icon icon-sm" aria-hidden="true"><use href="#icon-chevron-down"/></svg>
+    </button>
+    <div class="snapshot-panel bd-menu-panel" id="breakdownMenuPanel" role="group" aria-label="Types filters" aria-hidden="true" inert>
+      <div class="bd-menu-clip"><div class="bd-menu-inner">
+        <div class="multi-select-actions"><button class="linklike" type="button" data-bd-action="all">All</button><button class="linklike" type="button" data-bd-action="none">None</button></div>
+        <div class="bd-menu-body">
+          <p class="bd-menu-explanation"></p>
+          <div class="bd-menu-options"></div>
+          <div class="bd-menu-other" hidden><span class="bd-legend-swatch" aria-hidden="true"></span><span class="bd-menu-name"></span></div>
+          <span class="bd-legend-chip" tabindex="0" hidden></span>
+        </div>
+      </div></div>
+    </div>
+  </div>
+  <span style="flex:1"></span>
+  <!-- Personalization: light dashboard customise mode — reorder/hide KPI
+       tiles. Same button as its siblings; toggling sets aria-pressed (the base
+       selected state) here and .is-customising on <body>, which drives ALL the edit chrome (dashed
+       tile borders, grip + hide controls, the hidden-tiles tray) — see
+       25-init.js (setCustomising) and renderKPIs (13c-headline-tiles.js). The
+       mode itself is session-only, never persisted (03-state.js); only the
+       resulting state.layout is. -->
+  <button class="btn btn-ghost snapshot-btn" id="customiseBtn" type="button" data-icon-tip="Customise this view — reorder or hide tiles" aria-label="Customise this view" aria-pressed="false">
+    <svg class="icon" aria-hidden="true"><use href="#icon-grid"/></svg>
+    <span class="sb-label">Customise</span>
+  </button>
+  <button class="btn btn-ghost snapshot-btn tools-btn" id="toolsBtn" type="button" aria-expanded="false" aria-controls="toolsPanel">
+    <span class="sb-label">Tools</span>
+    <svg class="icon" aria-hidden="true"><use href="#icon-chevron-down"/></svg>
+  </button>
+  <button class="btn btn-ghost btn-icon snapshot-btn icon-only" id="filtersToggle" type="button" data-icon-tip="Filters &amp; settings" aria-labelledby="filtersToggleLabel filterCount" aria-haspopup="dialog" aria-expanded="false" aria-controls="controlsCollapsible">
+    <svg class="icon" aria-hidden="true"><use href="#icon-filter"/></svg>
+    <span class="sb-label" id="filtersToggleLabel">Filters</span><span class="count" id="filterCount" style="display:none;"></span>
+  </button>
+  <button class="btn btn-ghost btn-icon snapshot-btn notif-bell icon-only" id="notifBell" type="button" data-icon-tip="Notes on this data" aria-haspopup="dialog" aria-expanded="false" aria-controls="notifPanel" style="display:none;">
+    <svg class="icon" aria-hidden="true"><use href="#icon-bell"/></svg>
+    <span class="count" id="notifCount">0</span>
+  </button>
+</div>
+</div><!-- /.sticky-top -->
+
+<div class="snapshot-panel tools-panel" id="toolsPanel" role="group" aria-label="Tools" aria-hidden="true" inert>
+  <button class="btn btn-ghost snapshot-btn" id="snapshotBtn" type="button" data-icon-tip="Save and load named snapshots of the current view" aria-labelledby="snapshotBtnLabel snapshotCount">
+    <svg class="icon" aria-hidden="true"><use href="#icon-archive"/></svg>
+    <span class="sb-label" id="snapshotBtnLabel">Snapshots</span><span class="count" id="snapshotCount" style="display:none;">0</span>
+  </button>
+  <button class="btn btn-ghost snapshot-btn" id="exportBtn" type="button" data-icon-tip="Export data & charts" aria-label="Export data and charts" aria-haspopup="dialog" aria-expanded="false" aria-controls="exportPanel">
+    <svg class="icon" aria-hidden="true"><use href="#icon-download"/></svg>
+    <span class="sb-label">Export</span>
+  </button>
+  <!-- Opens the Analysis settings panel (#tweaksPanel). -->
+  <button class="btn btn-ghost snapshot-btn" id="tweaksBtn" type="button" aria-label="Analysis settings">
+    <svg class="icon" aria-hidden="true"><use href="#icon-gear"/></svg>
+    <span class="sb-label">Analysis settings</span>
+  </button>
+  <span id="inferredHeaderSlot"></span>
+</div>
+
+<!-- Personalization customise bar: only visible while state.customising is
+     true (CSS: body.is-customising .customise-bar) — a STATIC sibling of the
+     strip, never rebuilt by JS, so it's inert when the mode is off. -->
+<div class="customise-bar" id="customiseBar">
+  <div class="customise-bar-clip">
+   <div class="customise-bar-inner">
+    <span class="customise-bar-label">Customising</span>
+    <span class="customise-hint">Reorder or hide tiles — arrows and × work with the keyboard too.</span>
+    <span class="customise-spacer"></span>
+    <span class="saved-cue" id="savedCue"><span class="tick">✓</span> Saved</span>
+    <button class="btn btn-ghost" id="resetLayoutBtn" type="button">Reset to default layout</button>
+    <button class="btn btn-primary" id="doneBtn" type="button">Done</button>
+   </div>
+  </div>
+</div>
+
+<!-- Snapshots panel — positioned dynamically near the snapshot button -->
+<div class="snapshot-panel" id="snapshotPanel" role="dialog" aria-label="Snapshots" aria-hidden="true" inert>
+  <div class="snapshot-panel-header">
+    <h3>Snapshots</h3>
+    <p>Save the current dataset + filters under a name. Useful for iteration retros or comparing periods.</p>
+  </div>
+  <div class="snapshot-panel-body" id="snapshotList"></div>
+  <div class="snapshot-quota" id="snapshotQuota"></div>
+  <details class="snapshot-storage-details">
+    <summary>Storage details</summary>
+    <p>Snapshots use IndexedDB. When available, the storage estimate includes other Flowgauge data; otherwise only recorded snapshot sizes are counted. The storage limit is an allowance for app data, not free disk space.</p>
+  </details>
+  <div class="snapshot-save">
+    <input type="text" id="snapshotName" aria-label="Snapshot name" placeholder="Snapshot name (e.g. Iteration 23 end)" maxlength="50">
+    <button class="btn btn-primary" id="snapshotSaveBtn" type="button">Save current</button>
+  </div>
+</div>
+
+<!-- Export panel — reuses the snapshot-panel chrome. No persistence, so no
+     IS_DESKTOP gate (unlike Snapshots): available on both web and desktop. -->
+<div class="snapshot-panel export-panel" id="exportPanel" role="dialog" aria-label="Export" aria-hidden="true" inert>
+  <div class="snapshot-panel-header export-head">
+    <h3>Export</h3>
+    <span class="export-scope" id="exportScope"></span>
+  </div>
+  <div class="snapshot-panel-body">
+    <div class="export-tiles">
+      <button class="export-tile" id="exportCsvBtn" type="button">
+        <span class="export-tile-top">
+          <svg class="icon" aria-hidden="true"><use href="#icon-table"/></svg>
+          <span class="export-tag">CSV</span>
+        </span>
+        <span class="export-tile-text">
+          <span class="export-tile-label">Data</span>
+          <span class="export-tile-sub">Filtered issues + computed flow fields</span>
+        </span>
+      </button>
+      <button class="export-tile" id="exportPrintBtn" type="button">
+        <span class="export-tile-top">
+          <svg class="icon" aria-hidden="true"><use href="#icon-document"/></svg>
+          <span class="export-tag">PDF</span>
+        </span>
+        <span class="export-tile-text">
+          <span class="export-tile-label">Report</span>
+          <span class="export-tile-sub">All charts &amp; KPIs, print-ready</span>
+        </span>
+      </button>
+    </div>
+    <div class="export-eyebrow" id="exportEyebrow">Images · PNG</div>
+    <div class="export-chip-grid" id="exportChipGrid"></div>
+    <p class="export-foot" id="exportFoot">Mirrors the dashboard: a chart appears here only while it&#8217;s shown on the page.</p>
+  </div>
+</div>
+
+<!-- Notifications panel — advisories waiting in the bell, anchored to the bell. Reuses the
+     snapshot-panel chrome (position/open/header/body) via the shared class. -->
+<div class="snapshot-panel notif-panel" id="notifPanel" role="dialog" aria-label="Notes on this data" aria-hidden="true" inert>
+  <div class="snapshot-panel-header">
+    <h3>Notifications</h3>
+    <p>Notes on how far to trust these numbers. Show one on the page to read it in full; its close button puts it back here.</p>
+  </div>
+  <div class="snapshot-panel-body" id="notifList"></div>
+</div>
+
+<!-- Appearance panel — anchored to the header's appearance button. Top-level
+     (outside #dashboardContent) like the snapshot/notif panels: it survives
+     renderDashboard rebuilds and works before any data is loaded. Preferences
+     are browser-scoped (localStorage), not dataset/snapshot state — which is
+     exactly why they don't belong in the Filters drawer. -->
+<div class="snapshot-panel appearance-panel" id="appearancePanel" role="dialog" aria-label="Appearance" aria-hidden="true" inert>
+  <div class="snapshot-panel-header">
+    <h3>Appearance</h3>
+    <p id="appearancePreferencesCopy">Display preferences for this browser. They apply to every dataset and persist between visits.</p>
+  </div>
+  <div class="snapshot-panel-body">
+    <div class="completion-rule">
+      <label>Theme</label>
+      <div role="group" aria-label="Theme" class="period-toggle" id="themeToggle">
+        <button type="button" data-theme-val="omarchy" hidden aria-pressed="false">Omarchy</button>
+        <button type="button" data-theme-val="dark" class="active" aria-pressed="true">Dark</button>
+        <button type="button" data-theme-val="light" aria-pressed="false">Light</button>
+        <button type="button" data-theme-val="system" aria-pressed="false">System</button>
+      </div>
+    </div>
+    <p id="omarchyLookNote" class="appearance-note" role="status" hidden></p>
+    <div class="completion-rule">
+      <label class="appearance-check" style="flex:1; display:flex; align-items:center; gap:var(--space-1-5); cursor:pointer; text-transform:none; letter-spacing:normal; font-family:var(--font-ui); font-size:var(--fs-base); color:var(--text);">
+        <input type="checkbox" id="cvdPaletteToggle" style="accent-color:var(--accent); flex-shrink:0;">
+        Colour-blind-safe palette
+      </label>
+      <button class="btn btn-ghost btn-icon info-btn" data-tip="Swaps breakdown and workflow colours to an alternative category palette. Percentile and application-state colours use an Okabe-Ito blue-to-orange scale. Shapes and labels remain alongside colour." data-coach-guide="cvd-palette" data-coach-link="What the palette changes → Coach" type="button" aria-label="About the colour-blind-safe palette"></button>
+    </div>
+  </div>
+</div>
+
+<!-- Shared header and toolbar tooltip, positioned per trigger by 22-tooltip-popover.js -->
+<div class="icon-tip" id="iconTip" role="tooltip"></div>
+
+<!-- Floating tooltip popover — exactly one in the DOM, repositioned per trigger -->
+<div class="tooltip-popover" id="tooltipPopover" role="tooltip">
+  <button class="btn btn-icon tt-close" id="ttClose" type="button" aria-label="Close"><svg class="icon" aria-hidden="true"><use href="#icon-close"/></svg></button>
+  <div class="tt-body" id="ttBody"></div>
+  <div class="tt-pin-hint">Click to pin</div>
+  <span class="tt-arrow" id="ttArrow"></span>
+</div>
+
+<!-- Per-chart date-window popover — exactly one in the DOM, repositioned and
+     bound to a chartId on open. Writes state.chartDateRanges[chartId]; wired in
+     wireChartDatePopover(). -->
+<div class="chart-date-popover" id="chartDatePopover" role="dialog" aria-label="Chart date window" hidden>
+  <div class="cdp-title">Date window <span class="cdp-scope">this chart only</span></div>
+  <!-- Preset buttons render from CHART_DATE_PRESETS at wire time (single-source labels). -->
+  <div class="cdp-presets" id="cdpPresets"></div>
+  <div class="cdp-custom">
+    <label>From <input type="date" id="cdpFrom"></label>
+    <label>To <input type="date" id="cdpTo"></label>
+  </div>
+  <div class="cdp-actions">
+    <button type="button" id="cdpApply" class="btn btn-primary">Apply custom</button>
+    <button type="button" id="cdpClear" class="btn btn-ghost">Reset to global</button>
+  </div>
+</div>
+
+<!-- Analysis settings panel. Hidden by default; revealed when the user presses
+     the Analysis settings button above. Exposes the thresholds that are
+     the only knobs gating qualitative tile chrome. -->
+<div class="tweaks-panel" id="tweaksPanel" aria-hidden="true" inert>
+  <div class="tweaks-header">
+    <div>
+      <div class="tweaks-title">Analysis settings</div>
+      <div class="tweaks-subtitle">Choose when warnings appear and how work is grouped.</div>
+    </div>
+    <button class="btn btn-icon" id="tweaksClose" type="button" aria-label="Close Analysis settings"><svg class="icon" aria-hidden="true"><use href="#icon-close"/></svg></button>
+  </div>
+  <div class="tweaks-body" id="tweaksBody"></div>
+  <div class="tweaks-footer">
+    <button class="btn btn-ghost" id="tweaksReset" type="button">Reset to defaults</button>
+  </div>
+</div>
+
+<!-- Item detail side panel (Aging WIP click-through) -->
+<div class="detail-panel-backdrop" id="detailBackdrop"></div>
+<aside class="detail-panel" id="detailPanel" role="dialog" aria-modal="true" aria-hidden="true"></aside>
+
+<!-- Stage-editor modal — the workflow editor, pulled out of the filters controls so its
+     cards-in-columns layout gets horizontal room. Opened from the workflow-config banner,
+     the inferred badge, and the filters drawer. -->
+<div class="detail-panel-backdrop" id="stageEditorBackdrop"></div>
+<div class="stage-editor-modal" id="stageEditorModal" role="dialog" aria-modal="true" aria-label="Edit workflow stages" aria-hidden="true">
+  <div class="stage-editor-modal-header">
+    <h3>Edit workflow stages <span class="override-hint" id="overrideHint"></span></h3>
+    <button class="btn btn-icon" id="stageEditorClose" type="button" aria-label="Close"><svg class="icon" aria-hidden="true"><use href="#icon-close"/></svg></button>
+  </div>
+  <div class="stage-editor-modal-body">
+    <p class="override-intro">
+      Your workflow as an <strong>ordered list of stages</strong>, each mapped to a category. A stage's category drives Cycle Time, Active Time and the Aging WIP cohort — time in a <strong>To&nbsp;Do</strong> stage is pre-work backlog wait, excluded from Cycle Time. Drag a status to another stage (or use its <strong>Move to…</strong> menu) to re-categorise it; reorder stages with the arrow buttons to set the flow sequence. Pre-filled from <span id="overrideIntroSource">your CSV</span>; edits are saved in <span id="overrideStorageLocation">this browser</span> and apply immediately.
+    </p>
+    <div class="override-grid" id="overrideGrid"></div>
+    <button class="btn btn-ghost" id="overrideReset" type="button">Reset to auto-detected stages</button>
+  </div>
+</div>
+
+<div class="detail-panel-backdrop" id="privacyBackdrop"></div>
+<div class="privacy-modal" id="privacyModal" role="dialog" aria-modal="true" aria-label="Privacy and terms" aria-hidden="true">
+  <div class="privacy-modal-header">
+    <h3>Privacy &amp; terms</h3>
+    <button class="btn btn-icon" id="privacyClose" type="button" aria-label="Close"><svg class="icon" aria-hidden="true"><use href="#icon-close"/></svg></button>
+  </div>
+  <div class="privacy-modal-body" tabindex="0">
+    <h2>Your data stays on your machine</h2>
+    <p id="privacyIntro">Flowgauge runs entirely in your browser. No server receives your Jira data, no account is required, and nothing is stored outside your own device.</p>
+    <template id="privacyIntroDesktop">
+      <div id="privacyIntro">
+        <p>Flowgauge runs as a native app on your machine. No server of ours ever receives your board data: a CSV you open never leaves your machine, and your board data travels straight between your machine and the service you connected to, Atlassian or GitHub. No account is required, and nothing is stored outside your own device.</p>
+        <ul id="privacySummary">
+          <li><strong>Stays on this machine:</strong> a CSV you open, the Snapshots you save, your usage file, and the CI verdicts and pull request list the app saves for later loads. Saved Jira and GitHub sign-ins are kept in this machine’s secure credential store when available.</li>
+          <li><strong>Leaves this machine, and where to:</strong> board data from a service you connect travels straight between your machine and that service, Atlassian or GitHub; no server of ours receives it. The “Connect with Jira” sign-in and its renewals pass through a Flowgauge relay, which never receives board data. A saved Jira or GitHub sign-in is also checked with that service automatically when the app starts. A coach conversation you start sends material from your board, which can name individual items, to the AI provider you chose, under your own key.</li>
+          <li><strong>Removing a saved sign-in:</strong> Disconnect removes a saved Jira or GitHub sign-in from this machine only, and Disconnect from GitHub also deletes the saved CI verdicts and pull request list. The permission you gave stays until you revoke Flowgauge on your Atlassian account’s connected apps page or in GitHub Settings → Applications → Authorized GitHub Apps.</li>
+        </ul>
+        <h3>Jira connection</h3>
+        <p>The “Connect with Jira” sign-in step and renewal at startup and while the app stays open pass through a Flowgauge relay, which exchanges your sign-in code or renewal token for an access token and a new renewal token and never receives board data. Renewal happens shortly before Atlassian’s reported expiry, after a refused Jira call, or when the app checks a saved sign-in again while a saved copy is shown.</p>
+        <p>“Connect with Jira” asks Atlassian for read-only access plus offline access, which lets the app renew that access while it stays open and after you close it.</p>
+        <p>Your Jira sign-in is saved in this machine’s secure credential store when available: the Jira site, email address and API token for a manual connection, or the Jira site and a renewal token for “Connect with Jira”. A saved connection can be restored after an app restart. When restoring it, the app automatically checks your Jira account and loads field and project information when the app starts, and may re-fetch the board you loaded last when the app starts or the webview reloads. While a saved copy is shown because Jira or GitHub could not be reached, the app also keeps trying by itself, first a few seconds after the copy appears and then less often, settling at about once every two to two and a half minutes, and starting over from a few seconds whenever this computer reconnects, you press Try again or you pick that board in Boards, to check that source’s saved sign-in and load that board, Project or repository fresh from the same addresses, and stops once it loads, the service refuses, or the copy leaves the screen. After each successful load of a Jira board, GitHub Project or GitHub repository, the desktop app keeps a copy of the loaded data on this device, one for each board, Project or set of repositories you load, replacing only the earlier copy of that same one, so it can show that data, marked as offline with the time it was loaded, when Jira or GitHub cannot be reached, including after the app starts again with no connection or with no sign-in for that source. Each copy records the account it was loaded under: your GitHub login, or the Jira site with your Atlassian account name and account ID. To load it again it keeps only IDs, keys and names: for a Jira board the same details the app remembers for your last board, for a GitHub Project its address and the names of the repositories it covers, and for GitHub repositories their installation and repository IDs and names. It holds no sign-in or token and never leaves this device. Delete saved copy deletes one copy without a connection. Disconnect for a source deletes its saved copies. Signing in to a different account removes that source’s copies saved under other accounts. A GitHub Project copy also stores your GitHub account ID on this device when GitHub supplies it. Flowgauge uses that ID even if your login changes. If it cannot verify the current ID, it keeps copies with a stored ID on the device and hides them while you are signed in. Copies saved without an ID still use the login to check access when you open them from Boards.</p>
+        <p>If storage fails, the connection lasts only for this run and the app shows a warning on the Jira connect panel and in a small card over a connected Jira board, but not over a board whose sign-in Jira rejected or over a GitHub, file or Snapshot dashboard.</p>
+        <p>Disconnect clears the active connection immediately; deletion from the secure store may still be pending, in which case the Jira connect panel shows a retry control. Disconnect removes the saved sign-in from this machine only: the permission you gave at Atlassian stays until you revoke Flowgauge on your Atlassian account’s connected apps page.</p>
+        <h3>GitHub sign-in</h3>
+        <p>If you connect to GitHub, you sign in on GitHub’s own site with a code the app shows you, then the app reads the Project you name straight from GitHub; your GitHub sign-in is saved in this machine’s secure credential store when available, and the app renews its eight-hour read-only access directly with GitHub, and no Flowgauge server is involved. A GitHub Project or repository you loaded last may also be read again from GitHub when the app starts or the webview reloads. When the app starts or the webview reloads, it can show the last GitHub Project’s saved copy after confirming the same GitHub account by its account ID, while it reads that Project again. While a saved copy is shown because Jira or GitHub could not be reached, the app also keeps trying by itself, first a few seconds after the copy appears and then less often, settling at about once every two to two and a half minutes, and starting over from a few seconds whenever this computer reconnects, you press Try again or you pick that board in Boards, to check that source’s saved sign-in and load that board, Project or repository fresh from the same addresses, and stops once it loads, the service refuses, or the copy leaves the screen. The app remembers on this device the last Jira board, GitHub Project and GitHub repositories you loaded, as IDs, keys and names only, never a sign-in or token. Disconnect for that source forgets them; an expired or revoked sign-in, or a sign-in to another account, keeps them.</p>
+        <p>A saved GitHub sign-in is checked and renewed with GitHub automatically when the app starts, with no action from you: the app sends the saved renewal credential to github.com and checks your account with GitHub’s API. A GitHub read or check can also renew it in the background when 30 minutes or less of its access remain. These requests go only to the GitHub sign-in and API addresses the GitHub features already use.</p>
+        <p>If storage fails, the GitHub connection lasts only for this run and the GitHub connect panel shows a warning.</p>
+        <p>Disconnect removes the saved GitHub sign-in from this machine only: the permission stays until you revoke Flowgauge in GitHub Settings → Applications → Authorized GitHub Apps. If Disconnect cannot confirm the saved GitHub sign-in is gone, an empty file named github-restore-blocked stays in the app’s data folder so the saved sign-in is not restored, and the app tries to remove it again at each start. If the app cannot write that file either, the GitHub connect panel says so and offers Retry, and until a retry succeeds the saved sign-in can be restored at the next start. That file holds no account or token.</p>
+        <h3>GitHub repositories</h3>
+        <p>You can choose one or more granted repositories instead of naming a Project. Choose repository lists the installations and repositories granted to your sign-in, with installation identities, repository identities and names, private and archived flags, and whether issues are enabled.</p>
+        <p>A repository load reads every issue filed in each selected repository, including issues outside any Project: identity, title, current state and close reason, created, updated and closed dates, current labels, native issue type and sub-issue count. A repository read includes no Project placement, stage history or label history.</p>
+        <p>Apart from the saved CI verdicts and the saved copies of loaded Projects and repositories described here, these repository reads stay in memory unless you choose to save a local Snapshot. A repository Snapshot stores the issue inputs, each repository’s identity and installation, source coverage, typed quality evidence and named quality limits on this device. Reopening it reads only the saved Snapshot and makes no network read. GitHub credentials are never included in a Snapshot.</p>
+        <p>Repository reads also read linked pull request bodies transiently for the fixed Review line, pull request metadata and references, and continuous integration evidence. Bodies may contain personal content; Rust reduces them to typed evidence and never saves them or passes them to page JavaScript.</p>
+        <p>Repository loads save each merged pull request’s final CI verdict, with its identifier and merge time and your login, on this device and reuse it on later loads; Disconnect deletes it. They have no automatic CI retry; reload the repository after the reported budget reset.</p>
+        <details>
+          <summary>Request limits, review reads and deployment reads</summary>
+          <p>Before a combined read, the app checks GitHub’s fixed rate-status endpoint. Choose up to 100 repositories. Combined reads stop after 100 GitHub requests and keep 50 requests or points in reserve. All selected issue inventories are read before additional pull request checks. Remaining requests are used for those checks; any limits are named for each affected repository. An incomplete issue inventory never replaces your current dataset. An issue inventory that fails, is capped or is incomplete is named and the previous dataset is kept.</p>
+          <p>The merged pull request inventory reads only identities, merge dates, repository identities and current closing issue references, newest-created first, up to ten pages of 100. Only the coverage and count of pull requests without a visible closing issue are retained from this inventory and can be included in a local Snapshot. This inventory read never requests pull request bodies.</p>
+          <p>After the issues load, the app makes a separate pull request review read of up to 300 more GitHub requests, keeping the same reserve: it checks GitHub’s remaining hourly allowance, confirms each selected repository is still one the app may read, and reads, for each selected repository, the newest 200 pull requests with their identities, numbers, states, created, merged and closed dates, draft history, and each submitted review’s state and time. That read also receives who opened and who reviewed each pull request; Rust compares those account names only to leave out bot reviews and an author’s own reviews, and never saves them or passes them to page JavaScript. A repository Snapshot also stores, for each of those pull requests, its identity, number, state and dates, when it became ready for review, when it first received a review, whether it went back to draft before that review, how many times it was sent back for changes or why that could not be counted, and, when it could not be timed, why, such as an author account that could not be identified; and, for each repository, when its reviews were read, whether that read stopped at 200 pull requests and the oldest date it reached, or why its reviews could not be read and when to try again.</p>
+          <p>That read then reads, for each selected repository, the newest 300 deployments with their commit, environment and creation time, the statuses of its production deployments, the newest 300 closed pull requests with their numbers, dates and merge commits, and the commit times of up to 100 deployed pull requests, at most 250 commits each. Those answers also carry the accounts GitHub attaches to them, such as who created each deployment, each closed pull request’s author, assignees, requested reviewers and who turned on auto-merge, and who wrote and committed each commit, and free text such as deployment descriptions and payloads, pull request titles, bodies, labels and branch names, and commit messages; Rust keeps only the numbers, identifiers, environment names, production flags and times it needs and drops the rest as it arrives. A repository Snapshot also stores, for each merged pull request read, its number, merge date, whether and when a production deployment shipped it and its commits' times, never a commit identifier, message, environment name or person; for each production deployment read, when it first succeeded and whether it had more statuses than were read; and, for each repository, how many deployments and pull requests were read and whether those reads stopped, or why deployments could not be read and when to try again. A Project load makes the same review read and deployment read, once its merged pull requests are read, for each repository that holds one of its issues or pull requests, under the same limits and with the same handling of accounts and free text; GitHub names those repositories in the Project read, so the check of selected repositories does not apply. Those reads cover the pull requests and deployments of those repositories whether or not they relate to the Project, and a Project Snapshot also stores each of those repositories’ identity and name and the same review and deployment evidence a repository Snapshot stores.</p>
+        </details>
+        <h3>Coach and AI providers</h3>
+        <p>If you start a coach conversation on the Coach tab, what goes to the AI provider you chose, under your own key, is the coach’s fired findings as it words them, including any label, status, issue type or cause name a finding mentions, its explanation cards and guides, the questions you type, and the figures it computes for you, which can carry item keys, titles, issue types, statuses, assignee names, project keys, labels, dates, day figures, ages and whether an item is flagged as blocked and, when you ask about one item, its description, never a raw export row; nothing goes to any provider unless you do.</p>
+        <p>AI provider keys remain session-only.</p>
+        <h3>Usage tab</h3>
+        <p>The Usage tab reads your own Claude Code transcripts, Codex session logs and Antigravity conversation logs, the folder each Antigravity conversation recorded, and the git settings of the folders they ran in, on this machine only after you press Regenerate, then again each time the app starts. It writes one usage file of token counts with each turn’s model, time, folder path, branch and repository, session start type when recorded, and the name you type if any, never conversation text. For Codex work item attribution, the app saves a repository-scoped issue reference, a Jira key, or Unattributed. Raw remote URLs, command text and results stay out of the usage file. Nothing is uploaded. The app saves the weekly allowance percentage reported by Codex, its observation time, and the reset time when provided. The usage file is a database on this machine; a usage.jsonl from an earlier version is kept beside it as an untouched backup. Set Recording to Paused to stop reading logs; saved usage stays viewable and exportable.</p>
+        <p>The Usage tab reads the usage file on this machine and clears its in-memory usage data when you leave the tab, keeping your filter choices and the pull request list GitHub confirmed for the chosen repository until you pick another repository, another board loads, you return to the start screen, your GitHub sign-in changes or the app quits. Your usage file, conversation text, folder paths, local branch list and token counts are never uploaded. If you choose Refresh pull requests, the app asks GitHub for the installations and repositories granted to your sign-in, then reads the selected repository's metadata, retaining its identity and default branch, and pull request identities, titles, states, dates and head repository and branch names. Those reads use the existing read-only GitHub sign-in and involve no Flowgauge server. Refreshing them automatically when Usage opens stays off until you turn it on once, and makes the same reads. The app saves that pull request list on this device under your GitHub login, so a later load can show it, marked as being updated, once GitHub confirms your sign-in can still read that repository, while it asks GitHub only for what changed; Disconnect deletes it. If GitHub cannot be reached, or no GitHub sign-in is connected, a later load shows that saved list without that confirmation, marked as offline and naming the GitHub login it was saved under; with no sign-in connected, opening Usage shows it the same way, read from this device with no GitHub request. With no sign-in connected it is not shown after Disconnect, or after GitHub refuses to renew the saved sign-in or to accept it when the app checks it as it starts, until the app next starts with no Disconnect left to finish. Cost calculations remain on your machine.</p>
+        <p>Once the usage file is started and Recording is On, the app also listens on this computer only, for programs on this computer, for the token reports Claude Code sends if you turn its telemetry on; it keeps each report’s request id and output count in usage-telemetry.jsonl beside the usage file and discards everything else before anything is written. Claude Code’s telemetry reports carry more than token counts: your email, account ids and session id, prompt and reply lengths, which tools ran and, from Claude’s desktop app, the folders a session ran in, but not your prompt text unless you turn that on in Claude Code. Whenever Flowgauge is not listening (it is closed, its usage file is not started, Recording is paused, or another program took port 14318 first), whatever program holds port 14318 receives those reports instead.</p>
+        <h3>Continuing a copied board</h3>
+      </div>
+    </template>
+    <p><strong>What happens when you upload a CSV:</strong></p>
+    <ul>
+      <li>Every calculation — lead time, throughput, cycle time, WIP, aging, Monte Carlo — runs in JavaScript on your machine. Your Jira data is never transmitted.</li>
+      <li>For convenience, the app caches your most recent upload in your browser's own <code>localStorage</code> so the dashboard auto-restores when you reload the page. This stays on your device. To remove it, press Forget on the start screen's prompt or clear this site's storage in your browser (see "Clearing your data" below).</li>
+      <li>Saved views ("Snapshots") are written to your browser's own IndexedDB storage. They also stay on your device and are never synced or shared.</li>
+      <li>Cause tags you add to blocked episodes on the Risk tab are written to the same IndexedDB storage, keyed to the Jira board or project they describe. They stay on your device, are carried inside any Snapshot you save, and are never written to Jira.</li>
+      <li>The four open-source charting and parsing libraries (Chart.js, PapaParse, chartjs-adapter-date-fns, Dexie) and the webfonts are bundled inside the page itself. Once it loads, the app fetches no external subresources, so no third-party CDN is contacted. For the hosted web page or locally opened file, a fresh load makes zero network requests beyond the page itself and sends no Jira data; it works fully offline. (On the hosted web app, using a feature sends an anonymous, no-data usage count; see "Anonymous usage analytics" below. Opened locally or in the desktop app, no usage count is sent at all. On the desktop app, a coach conversation you start sends the coach's findings, its explanation cards and guides, your questions, and the figures it computes for you, which can name individual items; never a raw export row. See the desktop privacy note.)</li>
+      <li id="privacyHostingNote">The static hosting provider (GitHub/Cloudflare) sees the standard HTTP request log for the page — IP address, path, and timestamp — and, on the hosted web app, receives the anonymous usage events described below (an event name, plus our own link label when the link you followed carried one). No third-party CDN is involved, and no Jira data is ever transmitted.</li>
+      <template id="privacyHostingNoteDesktop">
+        <li id="privacyHostingNote">Flowgauge is an installed application, so there is no web host in the path. Your board data goes directly between your machine and the service you connected to, Atlassian or GitHub; the “Connect with Jira” sign-in step and renewal at startup and while the app stays open pass through a Flowgauge relay, which exchanges your sign-in code or renewal token for an access token and a new renewal token and never receives board data.
+          <details>
+            <summary>Connections and saved data in full</summary>
+            <p id="privacyHostingDetail">Renewal happens shortly before Atlassian’s reported expiry, after a refused Jira call, or when the app checks a saved sign-in again while a saved copy is shown. Your Jira sign-in is saved in this machine’s secure credential store when available: the Jira site, email address and API token for a manual connection, or the Jira site and a renewal token for “Connect with Jira”. “Connect with Jira” asks Atlassian for read-only access plus offline access, which lets the app renew that access while it stays open and after you close it. Disconnect removes the saved sign-in from this machine only: the permission you gave at Atlassian stays until you revoke Flowgauge on your Atlassian account’s connected apps page. When restoring a saved connection, the app automatically checks your Jira account and loads field and project information when the app starts, and may re-fetch the board you loaded last when the app starts or the webview reloads. While a saved copy is shown because Jira or GitHub could not be reached, the app also keeps trying by itself, first a few seconds after the copy appears and then less often, settling at about once every two to two and a half minutes, and starting over from a few seconds whenever this computer reconnects, you press Try again or you pick that board in Boards, to check that source’s saved sign-in and load that board, Project or repository fresh from the same addresses, and stops once it loads, the service refuses, or the copy leaves the screen. After each successful load of a Jira board, GitHub Project or GitHub repository, the desktop app keeps a copy of the loaded data on this device, one for each board, Project or set of repositories you load, replacing only the earlier copy of that same one, so it can show that data, marked as offline with the time it was loaded, when Jira or GitHub cannot be reached, including after the app starts again with no connection or with no sign-in for that source. Each copy records the account it was loaded under: your GitHub login, or the Jira site with your Atlassian account name and account ID. To load it again it keeps only IDs, keys and names: for a Jira board the same details the app remembers for your last board, for a GitHub Project its address and the names of the repositories it covers, and for GitHub repositories their installation and repository IDs and names. It holds no sign-in or token and never leaves this device. Delete saved copy deletes one copy without a connection. Disconnect for a source deletes its saved copies. Signing in to a different account removes that source’s copies saved under other accounts. A GitHub Project copy also stores your GitHub account ID on this device when GitHub supplies it. Flowgauge uses that ID even if your login changes. If it cannot verify the current ID, it keeps copies with a stored ID on the device and hides them while you are signed in. Copies saved without an ID still use the login to check access when you open them from Boards. If you connect to GitHub, you sign in on GitHub’s own site with a code the app shows you, then the app reads the Project you name straight from GitHub; your GitHub sign-in is saved in this machine’s secure credential store when available, and the app renews its eight-hour read-only access directly with GitHub, and no Flowgauge server is involved. A GitHub Project or repository you loaded last may also be read again from GitHub when the app starts or the webview reloads. When the app starts or the webview reloads, it can show the last GitHub Project’s saved copy after confirming the same GitHub account by its account ID, while it reads that Project again. While a saved copy is shown because Jira or GitHub could not be reached, the app also keeps trying by itself, first a few seconds after the copy appears and then less often, settling at about once every two to two and a half minutes, and starting over from a few seconds whenever this computer reconnects, you press Try again or you pick that board in Boards, to check that source’s saved sign-in and load that board, Project or repository fresh from the same addresses, and stops once it loads, the service refuses, or the copy leaves the screen. The app remembers on this device the last Jira board, GitHub Project and GitHub repositories you loaded, as IDs, keys and names only, never a sign-in or token. Disconnect for that source forgets them; an expired or revoked sign-in, or a sign-in to another account, keeps them. A saved GitHub sign-in is checked and renewed with GitHub automatically when the app starts, with no action from you: the app sends the saved renewal credential to github.com and checks your account with GitHub’s API. A GitHub read or check can also renew it in the background when 30 minutes or less of its access remain. These requests go only to the GitHub sign-in and API addresses the GitHub features already use. If storage fails, the GitHub connection lasts only for this run and the GitHub connect panel shows a warning. Disconnect removes the saved GitHub sign-in from this machine only: the permission stays until you revoke Flowgauge in GitHub Settings → Applications → Authorized GitHub Apps. If Disconnect cannot confirm the saved GitHub sign-in is gone, an empty file named github-restore-blocked stays in the app’s data folder so the saved sign-in is not restored, and the app tries to remove it again at each start. If the app cannot write that file either, the GitHub connect panel says so and offers Retry, and until a retry succeeds the saved sign-in can be restored at the next start. That file holds no account or token. You can choose one or more granted repositories instead of naming a Project. Choose repository lists the installations and repositories granted to your sign-in. A repository load reads every issue filed in each selected repository, including issues outside any Project, directly between your machine and GitHub. Repository reads also read linked pull request bodies transiently for the fixed Review line, pull request metadata and references, and continuous integration evidence. Bodies may contain personal content; Rust reduces them to typed evidence and never saves them or passes them to page JavaScript. Repository loads save each merged pull request’s final CI verdict, with its identifier and merge time and your login, on this device and reuse it on later loads; Disconnect deletes it. They have no automatic CI retry; reload the repository after the reported budget reset. Before a combined read, the app checks GitHub’s fixed rate-status endpoint. Choose up to 100 repositories. Combined reads stop after 100 GitHub requests and keep 50 requests or points in reserve. All selected issue inventories are read before additional pull request checks. Remaining requests are used for those checks; any limits are named for each affected repository. An incomplete issue inventory never replaces your current dataset. An issue inventory that fails, is capped or is incomplete is named and the previous dataset is kept. The merged pull request inventory reads only identities, merge dates, repository identities and current closing issue references, newest-created first, up to ten pages of 100. Only the coverage and count of pull requests without a visible closing issue are retained from this inventory and can be included in a local Snapshot. This inventory read never requests pull request bodies. After the issues load, the app makes a separate pull request review read of up to 300 more GitHub requests, keeping the same reserve: it checks GitHub’s remaining hourly allowance, confirms each selected repository is still one the app may read, and reads, for each selected repository, the newest 200 pull requests with their identities, numbers, states, created, merged and closed dates, draft history, and each submitted review’s state and time. That read also receives who opened and who reviewed each pull request; Rust compares those account names only to leave out bot reviews and an author’s own reviews, and never saves them or passes them to page JavaScript. A repository Snapshot also stores, for each of those pull requests, its identity, number, state and dates, when it became ready for review, when it first received a review, whether it went back to draft before that review, how many times it was sent back for changes or why that could not be counted, and, when it could not be timed, why, such as an author account that could not be identified; and, for each repository, when its reviews were read, whether that read stopped at 200 pull requests and the oldest date it reached, or why its reviews could not be read and when to try again. That read then reads, for each selected repository, the newest 300 deployments with their commit, environment and creation time, the statuses of its production deployments, the newest 300 closed pull requests with their numbers, dates and merge commits, and the commit times of up to 100 deployed pull requests, at most 250 commits each. Those answers also carry the accounts GitHub attaches to them, such as who created each deployment, each closed pull request’s author, assignees, requested reviewers and who turned on auto-merge, and who wrote and committed each commit, and free text such as deployment descriptions and payloads, pull request titles, bodies, labels and branch names, and commit messages; Rust keeps only the numbers, identifiers, environment names, production flags and times it needs and drops the rest as it arrives. A repository Snapshot also stores, for each merged pull request read, its number, merge date, whether and when a production deployment shipped it and its commits' times, never a commit identifier, message, environment name or person; for each production deployment read, when it first succeeded and whether it had more statuses than were read; and, for each repository, how many deployments and pull requests were read and whether those reads stopped, or why deployments could not be read and when to try again. A Project load makes the same review read and deployment read, once its merged pull requests are read, for each repository that holds one of its issues or pull requests, under the same limits and with the same handling of accounts and free text; GitHub names those repositories in the Project read, so the check of selected repositories does not apply. Those reads cover the pull requests and deployments of those repositories whether or not they relate to the Project, and a Project Snapshot also stores each of those repositories’ identity and name and the same review and deployment evidence a repository Snapshot stores. Apart from the saved CI verdicts and the saved copies of loaded Projects and repositories described here, these repository reads stay in memory unless you choose to save a local Snapshot. A repository Snapshot stores the issue inputs, each repository’s identity and installation, source coverage, typed quality evidence and named quality limits on this device. Reopening it reads only the saved Snapshot and makes no network read. GitHub credentials are never included in a Snapshot. Usage also offers an explicit Refresh pull requests action: it reads repository metadata, retaining identity and default branch, and pull request identities, titles, states, dates and head repository and branch names, and saves that list on this device so a later load asks GitHub only for what changed; Disconnect deletes it. Local usage is never uploaded. A coach conversation you start on the Coach tab sends the coach’s findings as it words them, including any label, status, issue type or cause name a finding mentions, its explanation cards and guides, your questions, and the figures it computes for you, which can name individual items (at most 20 per list in a result), to the provider you chose, under your own key; never a raw export row.</p>
+          </details>
+        </li>
+      </template>
+    </ul>
+    <p><strong>What the site does not do:</strong></p>
+    <ul>
+      <li>Set cookies.</li>
+      <li>Fingerprint your browser.</li>
+      <li>Send, store, or receive your Jira data, or attach any of it to an analytics event.</li>
+      <li>Require an account or sign-in.</li>
+    </ul>
+    <!-- Mirrors PRIVACY.md's "Anonymous usage analytics" section — keep in sync
+         EXCEPT the desktop bullet, which keeps the full relay disclosure here
+         because the web build has no live-connect section to point at
+         (tests/desktop-privacy-copy.spec.ts pins it); PRIVACY.md's bullet
+         points at its own live-connect section instead. -->
+    <p><strong>Anonymous usage analytics (hosted web app only):</strong></p>
+    <ul>
+      <li>The hosted web app at app.flowgauge.app records a few anonymous, no-data usage events so we can see whether visitors actually try the tool. For example: that <em>a</em> CSV was uploaded, the sample was loaded, or the forecast was used. Each event name is a fixed label (e.g. <code>csv_uploaded</code>). <strong>No Jira data, no file contents, no field values, no counts derived from your data, and no personal identifier are ever sent.</strong></li>
+      <li>If you arrived through one of our own links, the event may also carry a short name for that link — usually the marketing channel it belongs to (for example <code>li</code> for our LinkedIn posts), and in one case the value <code>owner</code>, which marks the link we use ourselves so our own testing can be told apart from real use. It is read once from the <code>?ref=</code> marker in the address, checked against a fixed list of our own names, and used only for that page load; <strong>the app never stores it</strong>. It describes which of our links was used, not who used it.</li>
+      <li>No cookies are set and your browser is not fingerprinted. The receiver does not store your IP address or associate it with the event.</li>
+      <li>This runs only on the hosted web app. Opened locally or run offline / air-gapped, the file sends nothing at all: zero network requests. The desktop app contains no usage analytics either. Its Jira, GitHub and coach features make network requests when you use them. A saved Jira connection can also check your account and load Jira field and project information automatically when the app starts. When the app starts or the webview reloads, the app may re-fetch the Jira board, GitHub Project or GitHub repository you loaded last. While a saved copy is shown because Jira or GitHub could not be reached, the app also keeps trying by itself, first a few seconds after the copy appears and then less often, settling at about once every two to two and a half minutes, and starting over from a few seconds whenever this computer reconnects, you press Try again or you pick that board in Boards, to check that source’s saved sign-in and load that board, Project or repository fresh from the same addresses, and stops once it loads, the service refuses, or the copy leaves the screen. A saved GitHub sign-in is checked and renewed with GitHub automatically when the app starts. Your board data goes straight between your machine and the service you connected to, Atlassian or GitHub; the &ldquo;Connect with Jira&rdquo; sign-in step and renewal at startup and while the app stays open pass through a Flowgauge relay, which exchanges your sign-in code or renewal token for an access token and a new renewal token and never receives board data. Renewal happens shortly before Atlassian&rsquo;s reported expiry, after a refused Jira call, or when the app checks a saved sign-in again while a saved copy is shown.</li>
+    </ul>
+
+    <section id="privacyCopiedHistory">
+      <h2>Copied Project history</h2>
+      <p>When you confirm a copied-board continuation, Flowgauge retains the owner-supplied original history on this device, even if you never press Save Snapshot.</p>
+      <p>New Snapshots include the retained history and replacement Project evidence as frozen local records.</p>
+      <p>Flowgauge does not upload the continuation file or its retained history record.</p>
+      <p>Reopening a Snapshot makes no GitHub request. Use Load Project for a fresh read.</p>
+      <p>Clearing site or app data can remove retained history. Keep the original continuation file or a saved Snapshot to recover it.</p>
+    </section>
+
+    <h2>Clearing your data</h2>
+    <p>Your uploaded CSV cache, saved Snapshots and cause tags live in your browser's storage for this site. To remove them: press Forget on the start screen's "reload the cached dataset" prompt for the cache, delete Snapshots in the Snapshots panel, remove cause tags in the Risk tab drill-in, or clear site data for flowgauge.app in your browser settings (this wipes the <code>localStorage</code> cache and the IndexedDB Snapshots and cause tags at once). If you load a GitHub Project and map any of its labels to a work-item type, that choice is kept per Project in <code>localStorage</code> too (and inside any Snapshot you save), and is removed when you clear site data. On a shared or public machine, do this before you leave.</p>
+
+    <h2>As-is disclaimer</h2>
+    <p>Flowgauge is provided <strong>as-is</strong>, for informational and analytical purposes only.</p>
+    <p>The calculations follow published Kanban-standard definitions (lead time, cycle time, throughput, Monte Carlo forecasting), but <strong>you are responsible</strong> for verifying that the outputs make sense for your team's specific workflow before acting on them. Flow metrics are inputs to team conversations, not management targets.</p>
+    <p>Flowgauge is not affiliated with Atlassian, Kanban University, or any organisation whose tools or methods it may reference. "Jira" is a registered trademark of Atlassian Pty Ltd.</p>
+    <p>The "Load sample data" option loads a fully <strong>synthetic</strong> dataset (a fictional team, generated for demonstration purposes). It is not real company data.</p>
+
+    <h2>Terms of use</h2>
+    <p>Copyright (C) 2026 Zain El-Abidin Abo Gulel. Flowgauge™ is licensed under the Apache License, Version 2.0 (<code>Apache-2.0</code>).</p>
+    <p>Flowgauge is free of charge and you may use it at work.</p>
+    <p>The licence covers the code, not the Flowgauge™ name, which remains Zain El-Abidin Abo Gulel's trademark.</p>
+    <p id="privacyThirdParty">These terms cover Flowgauge's own code and design. They do <strong>not</strong> restrict your own Jira data, which stays on your machine as described above, and they don't affect the separately licensed open-source libraries it bundles (listed in <code id="noticesName">THIRD-PARTY-LICENSES.txt</code>). The full terms are in the <a href="LICENSE" id="licenseLink">LICENSE</a> file.</p>
+    <p>To the maximum extent permitted by law, the software is provided without warranty and the owner is not liable for any loss or damage arising from its use.</p>
+    <p>These terms are governed by the law of England and Wales. If you use Flowgauge as a consumer, this does not affect any mandatory legal rights you have under the law of your country of residence.</p>
+  </div>
+  <div class="privacy-modal-body privacy-license" id="licenseView" hidden>
+    <button type="button" class="linklike" id="licenseBack">Back to terms</button>
+    <pre id="licenseText"></pre>
+  </div>
+</div>
+
+<main id="main">
+<h1 class="visually-hidden">Flowgauge</h1>
+  <div class="empty-state" id="emptyState">
+    <h2>See how your team’s work flows</h2>
+    <div class="empty-state-ctas">
+      <button type="button" id="loadSampleBtn" class="btn btn-primary">
+        <svg class="icon" aria-hidden="true"><use href="#icon-play"/></svg>
+        Load sample data
+      </button>
+      <!-- A real <button> (not a label-for) so it's keyboard-focusable — on
+           file:// the sample CTA hides and this is the storefront's ONLY action. -->
+      <button type="button" id="uploadCsvBtn" class="btn btn-ghost">
+        <svg class="icon" aria-hidden="true"><use href="#icon-upload"/></svg>
+        Upload a Jira CSV
+      </button>
+    </div>
+    <div id="reloadPrompt"></div>
+    <div class="empty-state-intro">
+      <p>Your Jira data stays in your browser.</p>
+      <a href="https://flowgauge.app/#desktop-details">Explore the free desktop app</a>
+    </div>
+    <svg class="empty-state-chart" aria-hidden="true" viewBox="0 84 880 156" xmlns="http://www.w3.org/2000/svg">
+      <rect class="g-panel" x="0" y="84" width="880" height="156" rx="10"/>
+      <g class="g-bar">
+        <rect x="40" y="190" width="26" height="34" rx="3"/>
+        <rect x="86" y="174" width="26" height="50" rx="3"/>
+        <rect x="132" y="200" width="26" height="24" rx="3"/>
+        <rect x="178" y="160" width="26" height="64" rx="3"/>
+        <rect x="224" y="182" width="26" height="42" rx="3"/>
+        <rect x="270" y="148" width="26" height="76" rx="3"/>
+        <rect x="316" y="168" width="26" height="56" rx="3"/>
+        <rect x="362" y="186" width="26" height="38" rx="3"/>
+        <rect x="408" y="156" width="26" height="68" rx="3"/>
+        <rect x="454" y="142" width="26" height="82" rx="3"/>
+        <rect x="500" y="176" width="26" height="48" rx="3"/>
+        <rect x="546" y="164" width="26" height="60" rx="3"/>
+        <rect x="592" y="188" width="26" height="36" rx="3"/>
+        <rect x="638" y="152" width="26" height="72" rx="3"/>
+        <rect x="684" y="170" width="26" height="54" rx="3"/>
+        <rect x="730" y="146" width="26" height="78" rx="3"/>
+        <rect x="776" y="180" width="26" height="44" rx="3"/>
+        <rect x="822" y="162" width="26" height="62" rx="3"/>
+      </g>
+      <path class="g-line" d="M53 196 L99 186 L145 198 L191 178 L237 188 L283 166 L329 178 L375 188 L421 172 L467 158 L513 178 L559 172 L605 188 L651 166 L697 176 L743 158 L789 178 L835 170"/>
+      <line class="g-pct" x1="24" y1="128" x2="856" y2="128"/>
+    </svg>
+  </div>
+  <div id="dashboardContent" style="display:none;"></div>
+</main>
+
+<footer class="page-footer"><a href="mailto:support@flowgauge.app?subject=Flowgauge%20feedback">Report a bug or share feedback</a> · <button type="button" class="linklike" id="privacyLink">Privacy &amp; terms</button><span class="footer-support"> · <a href="https://buymeacoffee.com/zaingulel" target="_blank" rel="noopener noreferrer">Support this project</a></span> · © 2026 Flowgauge</footer>
+
+<script>

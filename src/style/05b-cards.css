@@ -1,0 +1,101 @@
+  /* Cards: the card frame, header, title, body and empty states, the header count and controls, the Deployment Frequency header, subtitles, the unavailable state, and the phone override for header controls. */
+  .card {
+    /* Let grid items shrink after a live viewport resize instead of preserving a chart canvas's min-content width. */
+    min-width: 0;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--r-lg);
+    padding: var(--space-5) var(--space-5) var(--space-4);
+  }
+  .card-header {
+    display: flex; justify-content: space-between; align-items: baseline;
+    /* wrap is load-bearing on phone widths: the Throughput/CFD headers sit at
+       zero horizontal slack at 390px, so an unwrappable controls row would
+       propagate its min-content into the grid track and push the whole page
+       into horizontal overflow (responsive-narrow.spec.ts pins this). */
+    flex-wrap: wrap; row-gap: var(--space-1-5);
+    margin-bottom: var(--space-1);
+  }
+  .card-title {
+    font-family: var(--font-display);
+    font-size: var(--fs-lg);
+    font-weight: var(--fw-semibold);
+    margin: 0;
+    letter-spacing: -0.01em;
+  }
+  .card-body { margin-top: var(--space-4); }
+  .card-empty {
+    margin: 0;
+    max-width: var(--prose-max-w);
+    font-family: var(--font-ui);
+    font-size: var(--fs-base);
+    line-height: var(--lh-normal);
+    color: var(--text-dim);
+  }
+  .card-empty strong { color: var(--text); font-weight: var(--fw-semibold); }
+  .card:has(.card-empty, .cycle-unavailable) { align-self: start; }
+  .diagnostic-takeaway {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: var(--space-3);
+    border-top: 1px solid var(--border);
+    padding: var(--space-3);
+  }
+  .diagnostic-takeaway[hidden] { display: none; }
+  /* The count in a card header, on the right through .card-header's `justify-content: space-between`.
+     Its type comes from the card type roles. */
+  .card-stats { flex-shrink: 0; }
+  .card-header-controls { display: flex; align-items: center; gap: var(--space-2); }
+  /* A long repository name shrinks the select to the header's room and is cut with an
+     ellipsis; the controls row beside it may shrink below its content for the same reason. */
+  .engineering-repository-select {
+    max-width: 100%; min-width: 0;
+    overflow: hidden; text-overflow: ellipsis;
+  }
+  .card-header-controls:has(.engineering-repository-select) { min-width: 0; }
+  #deploymentFrequencyFootnote { overflow-wrap: anywhere; }
+  /* Card subtitle: sentence-case UI text, secondary to the heading. */
+  .card-subtitle {
+    font-family: var(--font-ui);
+    font-size: var(--fs-base);
+    color: var(--text-dim);
+    font-weight: var(--fw-regular);
+    text-wrap: pretty;
+    margin-top: var(--space-1);
+    max-width: 720px;
+  }
+  /* Cycle Time "unavailable" explanation. It takes its content height like every
+     other empty card (the card stops stretching through the .card:has rule beside
+     .card-empty). Only its form differs: a heading and two paragraphs, because the
+     copy carries emphasis and per-board figures. */
+  .cycle-unavailable {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+    padding: 0 var(--space-5);
+    color: var(--text-dim);
+  }
+  .cycle-unavailable h4 {
+    font-size: var(--fs-lg);
+    font-weight: var(--fw-semibold);
+    color: var(--text);
+    margin: 0 0 var(--space-3);
+    letter-spacing: 0;
+  }
+  .cycle-unavailable p {
+    max-width: 520px;
+    margin: 0 0 var(--space-2);
+    font-size: var(--fs-md);
+    line-height: var(--lh-relaxed);
+  }
+  .cycle-unavailable .cu-explainer {
+    color: var(--text-faint);
+    font-size: var(--fs-base);
+    max-width: 480px;
+  }
+  /* Phone: after the base rules above, at their specificity. */
+  @media (max-width: 700px) {
+    .card-header-controls { flex-wrap: wrap; max-width: 100%; }
+  }

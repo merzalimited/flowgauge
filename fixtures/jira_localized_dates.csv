@@ -1,0 +1,7 @@
+Summary,Issue key,Issue id,Issue Type,Status,Project key,Project name,Priority,Resolution,Assignee,Reporter,Created,Updated,Resolved,Labels,Status Category,Status Category Changed
+Redesign login,LD-1,60001,Story,In Progress,LD,LocalizedDates,Medium,,Anna,Anna,12/janv./26 10:00,2026-02-01 10:00,,,In Progress,2026-02-01 10:00
+Fix checkout bug,LD-2,60002,Bug,Done,LD,LocalizedDates,High,Done,Bernd,Anna,15/févr./26 10:00,2026-02-20 10:00,,,Done,2026-02-20 10:00
+Build report,LD-3,60003,Story,In Progress,LD,LocalizedDates,Medium,,Carlos,Anna,20/mars/26 10:00,2026-03-25 10:00,,,In Progress,2026-03-25 10:00
+Migrate database,LD-4,60004,Task,Done,LD,LocalizedDates,Low,Done,Dario,Anna,18/juil./26 10:00,2026-07-20 10:00,,,Done,2026-07-20 10:00
+Refactor auth,LD-5,60005,Story,In Progress,LD,LocalizedDates,Medium,,Eva,Anna,05/août/26 10:00,2026-08-10 10:00,,,In Progress,2026-08-10 10:00
+Update docs,LD-6,60006,Bug,Done,LD,LocalizedDates,Low,Done,Felipe,Anna,22/sept./26 10:00,2026-09-25 10:00,,,Done,2026-09-25 10:00

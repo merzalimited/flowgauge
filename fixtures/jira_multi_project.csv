@@ -1,0 +1,19 @@
+Issue key,Summary,Issue Type,Status,Status Category,Created,Resolved,Project key
+ALPHA-1,Login bug,Bug,Done,Done,05/Jan/26 9:00 AM,12/Jan/26 9:00 AM,ALPHA
+ALPHA-2,Signup flow,Story,Done,Done,06/Jan/26 9:00 AM,15/Jan/26 9:00 AM,ALPHA
+ALPHA-3,Cache layer,Story,Done,Done,07/Jan/26 9:00 AM,18/Jan/26 9:00 AM,ALPHA
+ALPHA-4,API limits,Task,Done,Done,08/Jan/26 9:00 AM,20/Jan/26 9:00 AM,ALPHA
+ALPHA-5,Profile page,Story,Done,Done,09/Jan/26 9:00 AM,22/Jan/26 9:00 AM,ALPHA
+ALPHA-6,Search index,Story,In Progress,In Progress,10/Jan/26 9:00 AM,,ALPHA
+ALPHA-7,Dark mode,Story,In Progress,In Progress,11/Jan/26 9:00 AM,,ALPHA
+BETA-1,Payment retry,Bug,Done,Done,05/Jan/26 9:00 AM,14/Jan/26 9:00 AM,BETA
+BETA-2,Invoice export,Story,Done,Done,06/Jan/26 9:00 AM,16/Jan/26 9:00 AM,BETA
+BETA-3,Tax rules,Story,Done,Done,07/Jan/26 9:00 AM,19/Jan/26 9:00 AM,BETA
+BETA-4,Refund flow,Story,Done,Done,08/Jan/26 9:00 AM,21/Jan/26 9:00 AM,BETA
+BETA-5,Currency,Task,To Do,To Do,12/Jan/26 9:00 AM,,BETA
+BETA-6,Receipts,Story,To Do,To Do,13/Jan/26 9:00 AM,,BETA
+GAMMA-1,Onboard email,Story,Done,Done,05/Jan/26 9:00 AM,13/Jan/26 9:00 AM,GAMMA
+GAMMA-2,Push notif,Story,Done,Done,06/Jan/26 9:00 AM,17/Jan/26 9:00 AM,GAMMA
+GAMMA-3,Settings sync,Task,Done,Done,07/Jan/26 9:00 AM,20/Jan/26 9:00 AM,GAMMA
+GAMMA-4,Avatar upload,Story,In Progress,In Progress,10/Jan/26 9:00 AM,,GAMMA
+GAMMA-5,Locale switch,Story,In Progress,In Progress,11/Jan/26 9:00 AM,,GAMMA

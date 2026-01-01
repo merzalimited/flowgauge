@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "Start-dragging only, which lets the page header act as the window bar on every platform. The app-defined #[tauri::command]s (usage, Jira, GitHub and the rest) need no entry here: the app ships no permission manifest, which is Tauri's default, so they are ungated. The native HTTP fetch uses raw reqwest in Rust (not a webview/plugin), so it bypasses the webview CSP — no connect-src change, and no fs/http/shell plugin is enabled.",
+  "windows": ["main"],
+  "permissions": ["core:window:allow-start-dragging"]
+}

@@ -1,0 +1,342 @@
+  /* ---- Aging WIP item detail panel ---- */
+  .detail-panel-backdrop {
+    position: fixed;
+    inset: 0;
+    background: var(--backdrop);
+    z-index: var(--z-backdrop);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity var(--dur-base) var(--ease);
+  }
+  .detail-panel-backdrop.open {
+    opacity: 1;
+    pointer-events: auto;
+  }
+  .detail-panel {
+    position: fixed;
+    top: 0;
+    right: 0;
+    width: min(480px, 100vw);
+    height: 100vh;
+    background: var(--bg);
+    border-left: 1px solid var(--border);
+    z-index: var(--z-modal);
+    transform: translateX(100%);
+    transition: transform var(--dur-base) var(--ease);
+    display: flex;
+    flex-direction: column;
+    box-shadow: var(--shadow-overlay);
+  }
+  .detail-panel.open { transform: translateX(0); }
+  .detail-panel-header {
+    padding: var(--space-5) var(--space-5) var(--space-4);
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: var(--space-4);
+    flex-shrink: 0;
+  }
+  .detail-panel-eyebrow {
+    font-family: var(--font-mono);
+    font-size: var(--fs-xs);
+    color: var(--text-faint);
+    margin-bottom: var(--space-1);
+  }
+  .detail-panel-key {
+    font-family: var(--font-mono);
+    font-size: var(--fs-md);
+    color: var(--accent-text);
+    font-weight: var(--fw-semibold);
+    margin-bottom: var(--space-1-5);
+  }
+  .detail-panel-summary {
+    font-family: var(--font-display);
+    font-size: var(--fs-lg);
+    line-height: var(--lh-snug);
+    font-weight: var(--fw-semibold);
+    color: var(--text);
+    letter-spacing: -0.01em;
+    text-wrap: pretty;
+  }
+  .detail-panel-body {
+    padding: var(--space-5);
+    overflow-y: auto;
+    flex: 1;
+    min-height: 0;
+  }
+  .detail-stat-row {
+    display: grid;
+    grid-template-columns: 100px 1fr;
+    gap: var(--space-3);
+    padding: var(--space-2) 0;
+    font-size: var(--fs-base);
+    border-bottom: 1px dashed var(--border);
+  }
+  .detail-stat-row:last-child { border-bottom: none; }
+  .detail-stat-label {
+    font-family: var(--font-mono);
+    font-size: var(--fs-xs);
+    color: var(--text-faint);
+    align-self: center;
+  }
+  .detail-stat-value { color: var(--text); }
+  .detail-stat-value .muted { color: var(--text-dim); font-size: var(--fs-sm); }
+
+  .detail-section {
+    margin-top: var(--space-5);
+  }
+  .detail-section h4 {
+    font-family: var(--font-display);
+    font-size: var(--fs-md);
+    margin: 0 0 var(--space-2);
+    font-weight: var(--fw-semibold);
+    letter-spacing: -0.01em;
+  }
+  .detail-age-headline {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--r-md);
+    padding: var(--space-3) var(--space-4);
+    margin-bottom: var(--space-1-5);
+  }
+  .detail-age-value {
+    font-family: var(--font-display);
+    font-size: var(--fs-3xl);
+    font-weight: var(--fw-semibold);
+    line-height: var(--lh-none);
+    letter-spacing: -0.02em;
+  }
+  .detail-age-band {
+    margin-left: var(--space-2);
+    font-family: var(--font-mono);
+    font-size: var(--fs-xs);
+    font-weight: var(--fw-bold);
+    vertical-align: middle;
+  }
+  .detail-age-band.blue { background: rgb(var(--p70-rgb) / 0.1); border-color: rgb(var(--p70-rgb) / 0.3); color: var(--p70); }
+  /* Neutral state — shown when a drill-in has no percentile cohort to compare
+     against (blocked-cluster / period-list / alarm paths pass null agePercentiles).
+     Muted, not traffic-light, so it can't read as a false "within 50th" reassurance. */
+  .detail-age-band.neutral { color: var(--text-faint); text-transform: none; letter-spacing: 0.04em; }
+  .detail-age-context {
+    font-size: var(--fs-base);
+    color: var(--text-dim);
+    margin-top: var(--space-1-5);
+    line-height: var(--lh-normal);
+  }
+  .detail-tis-row {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: var(--space-3);
+    align-items: center;
+    padding: var(--space-2) 0;
+    font-size: var(--fs-base);
+    border-bottom: 1px dashed var(--border);
+  }
+  .detail-tis-row:last-child { border-bottom: none; }
+  .detail-tis-name {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+  }
+  .detail-tis-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    flex-shrink: 0;
+  }
+  .detail-tis-dot.todo    { background: var(--standard-text-faint); }
+  .detail-tis-dot.active  { background: var(--accent-2); }
+  .detail-tis-dot.done    { background: rgb(var(--cat-done-rgb)); }
+  .detail-tis-dot.abandon { background: rgb(var(--cat-abandoned-rgb)); }
+  .detail-tis-cat {
+    font-family: var(--font-mono);
+    font-size: var(--fs-2xs);
+    color: var(--text-faint);
+  }
+  .detail-tis-value {
+    font-family: var(--font-mono);
+    color: var(--text);
+    font-variant-numeric: tabular-nums;
+  }
+  .detail-tis-value .live {
+    color: var(--accent-text);
+    font-size: var(--fs-xs);
+    margin-left: var(--space-1);
+  }
+  .detail-actions {
+    margin-top: var(--space-5);
+    display: flex;
+    gap: var(--space-2);
+    flex-wrap: wrap;
+  }
+  .detail-actions .copy-feedback {
+    font-family: var(--font-mono);
+    font-size: var(--fs-xs);
+    color: var(--text);
+    align-self: center;
+    opacity: 0;
+    transition: opacity var(--dur-base) var(--ease);
+  }
+  .detail-actions .copy-feedback.show { opacity: 1; }
+  .detail-actions .copy-feedback.failed { color: var(--bad); }
+
+  /* Preview disclosure under "Copy talking points" — lets the user see the
+     exact markdown payload before committing, and serves as the
+     select-and-copy fallback when clipboard writes are blocked. */
+  .talking-preview {
+    margin-top: var(--space-2);
+    font-size: var(--fs-sm);
+  }
+  .talking-preview > summary {
+    cursor: pointer;
+    color: var(--text-dim);
+    font-family: var(--font-mono);
+    font-size: var(--fs-xs);
+    list-style: none;
+    user-select: none;
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
+    padding: var(--space-0-5) 0;
+  }
+  .talking-preview > summary::-webkit-details-marker { display: none; }
+  .talking-preview > summary .icon { transition: transform var(--dur-fast) var(--ease); }
+  .talking-preview[open] > summary .icon { transform: rotate(90deg); }
+  .talking-preview > summary:hover { color: var(--text); }
+  .talking-preview pre {
+    margin: var(--space-2) 0 0;
+    padding: var(--space-2) var(--space-3);
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: var(--r-sm);
+    color: var(--text-dim);
+    font-family: var(--font-mono);
+    font-size: var(--fs-sm);
+    line-height: var(--lh-relaxed);
+    max-height: 220px;
+    overflow: auto;
+    white-space: pre-wrap;
+    word-break: break-word;
+    user-select: text;
+  }
+  /* Blocked-items list inside the detail side panel. Each item is a
+     button so keyboard focus + Enter activate work for free. */
+  .blocked-list {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+  }
+  .blocked-item {
+    display: block;
+    width: 100%;
+    text-align: left;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: var(--r-sm);
+    padding: var(--space-3);
+    cursor: pointer;
+    transition: border-color var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease);
+    color: var(--text);
+    font: inherit;
+  }
+  .blocked-item:hover {
+    border-color: var(--text-dim);
+    background: var(--surface);
+  }
+  .blocked-item-top {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: var(--space-3);
+    margin-bottom: var(--space-1);
+  }
+  .blocked-item-key {
+    font-family: var(--font-mono);
+    font-size: var(--fs-sm);
+    color: var(--text);
+    font-weight: var(--fw-semibold);
+    letter-spacing: 0.05em;
+  }
+  .blocked-item-age {
+    font-family: var(--font-mono);
+    font-size: var(--fs-sm);
+    color: var(--text-dim);
+    white-space: nowrap;
+  }
+  .blocked-item-summary {
+    font-size: var(--fs-md);
+    color: var(--text);
+    line-height: var(--lh-snug);
+    margin-bottom: var(--space-1-5);
+    text-wrap: pretty;
+  }
+  .blocked-item-meta {
+    font-family: var(--font-mono);
+    font-size: var(--fs-xs);
+    color: var(--text-faint);
+    letter-spacing: 0.04em;
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-1-5);
+  }
+  /* The cause strip under a blocked-episode row: label / link / tag chips and the
+     add-a-tag control. A sibling of the row button, never inside it. */
+  .blocked-item-tools {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-1-5);
+    margin: calc(-1 * var(--space-0-5)) 0 var(--space-1) var(--space-4);
+  }
+  .cause-chip {
+    font-size: var(--fs-sm);
+    line-height: var(--lh-snug);
+    max-width: 100%;
+  }
+  .cause-chip small {
+    font-family: var(--font-mono);
+    font-size: var(--fs-xs);
+    letter-spacing: 0.04em;
+    color: var(--text-faint);
+    white-space: nowrap;
+  }
+  .cause-chip-dep { border-color: var(--text-dim); }
+  .cause-chip-remove {
+    position: relative;
+    font: inherit;
+    padding: 0;
+  }
+  .cause-tag-add {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
+    flex-wrap: wrap;
+  }
+  .cause-tag-add input {
+    font: inherit;
+    font-size: var(--fs-sm);
+    padding: var(--space-0-5) var(--space-2);
+    border: 1px dashed var(--control-border);
+    border-radius: var(--r-pill);
+    background: transparent;
+    color: var(--text);
+    width: 19ch;
+  }
+  .cause-tag-add input:focus { width: 26ch; }
+  .cause-tag-note { font-size: var(--fs-xs); color: var(--text); flex-basis: 100%; }
+  .cause-tag-panel-note {
+    margin-top: var(--space-3);
+    font-size: var(--fs-sm);
+    color: var(--text);
+    font-style: italic;
+    line-height: var(--lh-normal);
+  }
+  .detail-empty {
+    text-align: center;
+    padding: var(--space-6) var(--space-4);
+    color: var(--text-faint);
+    font-style: italic;
+    font-size: var(--fs-base);
+  }

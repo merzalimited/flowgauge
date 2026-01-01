@@ -1,0 +1,18 @@
+Key,Status,Resolution,Status Transition,Status Transition.authorDisplayName,Status Transition.authorEmail,Status Transition.date,Status Transition.from,Status Transition.id,Status Transition.to,Status Category Changed,Status Category,Resolved,Created
+W1,Done,Done,101,Alex Stone,,1/2/2025 9:00:00,To Do,101,In Progress,1/9/2025 9:00:00,Done,1/9/2025 9:00:00,1/1/2025 9:00:00
+W1,Done,Done,102,Alex Stone,,1/4/2025 9:00:00,In Progress,102,In Review,1/9/2025 9:00:00,Done,1/9/2025 9:00:00,1/1/2025 9:00:00
+W1,Done,Done,103,Alex Stone,,1/9/2025 9:00:00,In Review,103,Done,1/9/2025 9:00:00,Done,1/9/2025 9:00:00,1/1/2025 9:00:00
+W2,Done,Done,201,Priya Rao,,1/2/2025 9:00:00,To Do,201,In Progress,1/10/2025 9:00:00,Done,1/10/2025 9:00:00,1/1/2025 9:00:00
+W2,Done,Done,202,Priya Rao,,1/5/2025 9:00:00,In Progress,202,In Review,1/10/2025 9:00:00,Done,1/10/2025 9:00:00,1/1/2025 9:00:00
+W2,Done,Done,203,Priya Rao,,1/10/2025 9:00:00,In Review,203,Done,1/10/2025 9:00:00,Done,1/10/2025 9:00:00,1/1/2025 9:00:00
+W3,Done,Done,301,Sam Lee,,1/3/2025 9:00:00,To Do,301,In Progress,1/11/2025 9:00:00,Done,1/11/2025 9:00:00,1/1/2025 9:00:00
+W3,Done,Done,302,Sam Lee,,1/6/2025 9:00:00,In Progress,302,In Review,1/11/2025 9:00:00,Done,1/11/2025 9:00:00,1/1/2025 9:00:00
+W3,Done,Done,303,Sam Lee,,1/11/2025 9:00:00,In Review,303,Done,1/11/2025 9:00:00,Done,1/11/2025 9:00:00,1/1/2025 9:00:00
+W4,Done,Done,401,Sam Lee,,1/2/2025 9:00:00,To Do,401,In Progress,1/10/2025 9:00:00,Done,1/10/2025 9:00:00,1/1/2025 9:00:00
+W4,Done,Done,402,Sam Lee,,1/4/2025 9:00:00,In Progress,402,In Review,1/10/2025 9:00:00,Done,1/10/2025 9:00:00,1/1/2025 9:00:00
+W4,Done,Done,403,Sam Lee,,1/5/2025 9:00:00,In Review,403,In Progress,1/10/2025 9:00:00,Done,1/10/2025 9:00:00,1/1/2025 9:00:00
+W4,Done,Done,404,Sam Lee,,1/7/2025 9:00:00,In Progress,404,In Review,1/10/2025 9:00:00,Done,1/10/2025 9:00:00,1/1/2025 9:00:00
+W4,Done,Done,405,Sam Lee,,1/10/2025 9:00:00,In Review,405,Done,1/10/2025 9:00:00,Done,1/10/2025 9:00:00,1/1/2025 9:00:00
+W5,Done,Done,501,Priya Rao,,1/2/2025 9:00:00,To Do,501,In Review,1/8/2025 9:00:00,Done,1/8/2025 9:00:00,1/1/2025 9:00:00
+W5,Done,Done,502,Priya Rao,,1/4/2025 9:00:00,In Review,502,In Progress,1/8/2025 9:00:00,Done,1/8/2025 9:00:00,1/1/2025 9:00:00
+W5,Done,Done,503,Priya Rao,,1/8/2025 9:00:00,In Progress,503,Done,1/8/2025 9:00:00,Done,1/8/2025 9:00:00,1/1/2025 9:00:00

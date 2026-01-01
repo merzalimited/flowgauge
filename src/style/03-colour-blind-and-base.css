@@ -1,0 +1,182 @@
+  /* ── Colour-blind-safe palette (opt-in) ──
+     applyAppearance sets [data-cvd="on"] when state.cvdPalette is on. Swaps the
+     percentile scale AND the state colours (--good/--warn/--bad share the
+     green/amber/red hues) to an Okabe-Ito blue→orange ramp — the one axis
+     deuteranopia/protanopia can't collapse. --confNN (reversed --pNN aliases) and
+     every consumer inherit; the DEFAULT (no [data-cvd]) stays the default ramp,
+     untouched. The category (--cat-*-rgb) and breakdown (--bd-*-rgb)
+     channels swap here too. Canvas charts read every token below through the
+     06b-chart-theme.js accessors, which applyAppearance() refreshes after setting
+     [data-cvd]; the DOM (chips, dist-marks, MC rows, SLE qualifier, state chrome)
+     reads the vars directly. Placed
+     AFTER the light block so source order wins for dark+CVD; the combined selector
+     outranks it for light+CVD. */
+  [data-cvd="on"] {
+    /* Text-grade rungs: the two darkest Okabe-Ito hues (blue/vermilion) are lightened
+       so labels/chips clear AA on the dark surface; sky/orange already do. The p50/p95
+       channels follow the lightened rungs, so canvas ink (pctHex) equals --pNN on dark;
+       p70/p85 keep the canonical Okabe-Ito. */
+    --good: #3f9bd8;
+    --warn: #E69F00;
+    --bad: #ef6a4a;
+    --p50: #3f9bd8;
+    --p70: #56B4E9;
+    --p85: #E69F00;
+    --p95: #ef6a4a;
+    --p50-rgb: 63 155 216;
+    --p70-rgb: 86 180 233;
+    --p85-rgb: 230 159 0;
+    --p95-rgb: 239 106 74;
+    --cat-todo-rgb: 181 239 230;
+    --cat-active-rgb: 199 100 134;
+    --cat-wait-rgb: 224 159 178;
+    --cat-done-rgb: 39 139 132;
+    --cat-abandoned-rgb: 158 158 158;
+    --bd-1-rgb: 181 239 230;
+    --bd-2-rgb: 199 100 134;
+    --bd-3-rgb: 204 204 204;
+    --bd-4-rgb: 39 139 132;
+    --bd-5-rgb: 224 159 178;
+    --bd-6-rgb: 164 84 111;
+    --bd-other-rgb: 127 137 150;
+    --usage-flow-codex: #2f6fd0;
+    --usage-flow-claude: #e3b48f;
+    --usage-flow-antigravity: #c7a0f0;
+    --usage-flow-other: #75c8ba;
+    --usage-flow-unlinked: #e69f00;
+  }
+  /* Light + CVD: darken the hex vars to ~4.5:1+ for TEXT/chip legibility (as the
+     light block does for the default ramp); tint CHANNELS stay the bright CVD hues
+     (light keeps bright tints too): p50/p95 re-pin the canonical Okabe-Ito channels
+     over the lightened dark-CVD ones. Canvas label text reads the hex vars through
+     pctText() in 06b-chart-theme.js. */
+  [data-theme="light"][data-cvd="on"] {
+    --good: #0a6099;
+    --warn: #8a5d00;
+    --bad: #9c4100;
+    --p50: #0a6099;
+    --p70: #1b6fa3;
+    --p85: #8a5d00;
+    --p95: #b04a00;
+    --p50-rgb: 0 114 178;
+    --p95-rgb: 213 94 0;
+    --bd-1-rgb: 126 25 69;
+    --bd-2-rgb: 30 108 103;
+    --bd-3-rgb: 36 36 36;
+    --bd-4-rgb: 0 60 57;
+    --bd-5-rgb: 158 71 102;
+    --bd-6-rgb: 180 120 126;
+    --bd-other-rgb: 115 123 134;
+    --usage-flow-codex: #4a7fd6;
+    --usage-flow-claude: #8a4a2c;
+    --usage-flow-antigravity: #3d2470;
+    --usage-flow-other: #126e66;
+    --usage-flow-unlinked: #a86a00;
+    --cat-todo-rgb: 30 108 103;
+    --cat-active-rgb: 126 25 69;
+    --cat-wait-rgb: 158 71 102;
+    --cat-done-rgb: 0 60 57;
+    --cat-abandoned-rgb: 88 97 109;
+  }
+
+  * { box-sizing: border-box; }
+
+  /* The one rule that hides text from sight and keeps it in the accessibility tree. */
+  .visually-hidden, .skip-link:not(:focus), .live-credential-saved-announcement {
+    position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
+  }
+
+
+  /* Popup surface: every popup takes its background, edge and elevation here, and its own
+     rule adds position, size, radius, motion and its layer rung. A new popup joins this list. */
+  .snapshot-panel, #phoneLensSlot .bd-menu-inner, .tooltip-popover, .icon-tip, .chart-date-popover, #usageRepoPanel, #usagePricingPop, .usage-kpi-pop, .usage-chart-tip {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    box-shadow: var(--shadow-overlay);
+  }
+
+
+  /* Label grammar: uppercase and one of three trackings. A label's own rule adds family, size, weight and
+     colour; a new label joins the list of the sibling it sits beside. */
+  .controls-title, .kpi-group-label, .footer-note, .page-footer, .tab-pane-intro .pane-eyebrow,
+  .coach-index-head, .coach-guide-eyebrow, .tweaks-section-title, .blocker-cluster-section-title, .export-eyebrow {
+    text-transform: uppercase; letter-spacing: 0.15em; }
+  .filter label, .mc-evidence-title, .mc-input label, .mc-cal-title, .completion-rule label,
+  .sm-panel-title, .local-pill, .tooltip-popover .tt-pin-hint, .tweak-row .tweak-row-changed,
+  .detail-actions .copy-feedback, .customise-bar-label, .hidden-tray-label, .export-chip-kind,
+  .mc-input-distribution-header, .mc-forecast-picker label, .mc-whatif label, .active-filters-label,
+  .viewmode-label, .detail-panel-eyebrow {
+    text-transform: uppercase; letter-spacing: 0.1em; }
+  .kpi.headline .sle-qualifier, .mc-stability-chip, .mc-bydate-mark, .cdp-title, .reload-prompt-text .when, .filter-pill .pill-key,
+  .inferred-badge, .detail-stat-label, .detail-age-band, .coach-sev-tag, .coach-block-label, .coach-planned-head,
+  .coach-planned-tag, .coach-guide-section h4, .coach-group-head,
+  .kpi.distribution .dist-pct, .hidden-chip-meta, .snapshot-row.current .snapshot-name::after, .export-scope,
+  .mc-input-optional, .mc-cal-month-name, .detail-tis-cat, .detail-tis-value .live,
+  .talking-preview > summary, .quality-chart-title, .restore-btn, .period-toggle button,
+  .viewmode-toggle button, #phoneIntegrityCue {
+    text-transform: uppercase; letter-spacing: 0.08em; }
+
+  /* Card type roles: figure, label and caption. A card part joins the list of its role and declares no
+     type of its own; its own rule keeps layout, and a state colour stays a modifier on the member. */
+  .kpi-value, .quality-signal-value, .quality-stat-value, .diagnostic-takeaway-value, .mc-result-value .mc-num {
+    font-family: var(--font-display); font-size: var(--fs-3xl); font-weight: var(--fw-semibold);
+    line-height: var(--lh-none); letter-spacing: -0.02em; font-variant-numeric: tabular-nums lining-nums; color: var(--text); }
+  .kpi-label, .quality-signal-label, .quality-stat-label, .mc-result-label {
+    font-family: var(--font-ui); font-size: var(--fs-xs); font-weight: var(--fw-medium); line-height: var(--lh-snug); color: var(--text-dim); }
+  .kpi-context, .quality-signal-note, .diagnostic-takeaway-copy, .card-stats, .usage-cost-label, .usage-cost-note, .usage-period-partial, .usage-chart-notes, .usage-average-cost, .usage-change, .usage-trend-note, .engineering-trend {
+    font-family: var(--font-ui); font-size: var(--fs-sm); font-weight: var(--fw-regular); line-height: var(--lh-snug); letter-spacing: normal; color: var(--text-dim); }
+  /* Stacked card parts sit one slot gap apart: label to figure, figure to caption. */
+  .kpi-label, .quality-signal-label, .quality-stat-label { margin-bottom: var(--space-0-5); }
+  .kpi-context, .quality-signal-note, .usage-cost-label, .usage-cost-note, .usage-average-cost, .usage-change { margin-top: var(--space-0-5); }
+
+  /* Respect the OS "reduce motion" setting — the dashboard otherwise plays the
+     KPI/storefront rises + ~25 transitions regardless. The Chart.js interaction
+     morph (upsertChart → morphAnim) also gates on this (prefersReducedMotion)
+     so canvas animations are skipped, not just CSS. */
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+      animation-duration: var(--dur-instant) !important;
+      /* A NEGATIVE delay starts every animation already past its (now 0.01ms)
+         active period, so fill-mode:both shows the END state immediately —
+         without this, a staggered entrance (the KPI-cluster rise, the
+         storefront stagger) would hold its `from` keyframe (opacity:0) for the
+         full delay, flashing blank for its full stagger delay before snapping in. Zeroing
+         the duration alone doesn't cover the delay. */
+      animation-delay: var(--delay-instant) !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: var(--dur-instant) !important;
+      transition-delay: 0s !important;
+      scroll-behavior: auto !important;
+    }
+  }
+
+
+  /* Theme the UA's own chrome from the root. color-scheme drives the native date-picker
+     glyph and popup, form controls, and the default scrollbar, and it inherits, so one
+     declaration per theme covers every input. Chromium and
+     WebKit draw every scrolling surface's bar from the ::-webkit-scrollbar block: 24px wide,
+     token-coloured, and always taking layout room beside the content, so nothing scrolls
+     under it even where the platform's own bars overlay the content (macOS, the Linux
+     desktop webview). The standard pair is gated to engines without those pseudo-elements
+     (Firefox), because in Chromium and WebKit a non-auto scrollbar-width or scrollbar-color
+     switches the ::-webkit- rules off and brings back the overlay bar, which
+     scrollbar-gutter reserves no room for. A transparent corner keeps a two-axis
+     scroller's corner from painting white. */
+  html { color-scheme: dark; }
+  [data-theme="light"] { color-scheme: light; }
+  @supports not selector(::-webkit-scrollbar) {
+    * { scrollbar-width: thin; scrollbar-color: var(--control-border) transparent; }
+  }
+
+  ::-webkit-scrollbar { width: var(--space-5); height: var(--space-5); }
+  ::-webkit-scrollbar-track, ::-webkit-scrollbar-corner { background: transparent; }
+  ::-webkit-scrollbar-thumb {
+    background: var(--control-border);
+    border-radius: var(--r-pill);
+    border: calc((var(--space-5) - var(--space-1-5)) / 2) solid transparent;
+    background-clip: padding-box;
+    min-width: var(--space-5);
+    min-height: var(--space-5);
+  }
+  ::-webkit-scrollbar-thumb:hover { background: var(--text); background-clip: padding-box; }
+

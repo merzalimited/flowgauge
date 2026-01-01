@@ -1,0 +1,519 @@
+  /* Forecast: the Monte Carlo grid, inputs, results, sampling, what-if, forecast chart and the when-forecast calendar. */
+  .montecarlo-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    /* Rows are SHARED between the two columns via subgrid below, so the
+       confidence ladders and the histograms align across cards even though the
+       when-side carries an extra input. Row-gap stays 0 — vertical rhythm
+       inside a column still comes from the elements' own margins. */
+    grid-template-rows: auto auto auto auto;
+    column-gap: var(--space-5);
+    row-gap: 0;
+    align-items: start;
+  }
+  /* Same min-width: auto fix as .lt-grid — prevents Chart.js canvases from
+     pushing past their track when layout settles after font swap. */
+  .montecarlo-grid > * { min-width: 0; }
+  .montecarlo-grid > div {
+    display: grid;
+    grid-template-rows: subgrid;
+    grid-row: span 4;   /* inputs · results ladder · histogram · calendar */
+  }
+  @media (max-width: 1400px) {
+    .montecarlo-grid { grid-template-columns: 1fr; row-gap: var(--space-5); }
+    /* Single column: nothing to align across — plain flow, no shared rows. */
+    .montecarlo-grid > div { display: block; grid-row: auto; }
+  }
+  .mc-input-distribution {
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: var(--r-md);
+    padding: var(--space-3) var(--space-4);
+    margin-bottom: var(--space-4);
+  }
+  .mc-input-distribution-header {
+    font-family: var(--font-mono);
+    font-size: var(--fs-2xs);
+    color: var(--text-faint);
+    margin-bottom: var(--space-1-5);
+  }
+  .mc-input-distribution-chart {
+    position: relative;
+    height: 140px;
+  }
+  /* MC sampling-basis brush (AA's signature control): a throughput-over-time
+     strip you drag across to choose which slice of history the forecast learns
+     from. Sits ABOVE the delivery-rate histogram (the input distribution). */
+  .mc-sampling-strip {
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: var(--r-md);
+    padding: var(--space-3) var(--space-4);
+    margin-bottom: var(--space-3);
+  }
+  .mc-sampling-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: var(--space-3);
+    flex-wrap: wrap;
+    margin-bottom: var(--space-2);
+  }
+  .mc-sampling-hint {
+    text-transform: none;
+    letter-spacing: 0;
+    color: var(--text-faint);
+    font-weight: var(--fw-regular);
+  }
+  .mc-sampling-presets { display: inline-flex; align-items: center; gap: var(--space-1-5); flex-wrap: wrap; }
+  .mc-sampling-chart { position: relative; height: 78px; cursor: crosshair; }
+  .mc-sampling-status {
+    font-family: var(--font-mono);
+    font-size: var(--fs-2xs);
+    color: var(--text-faint);
+    margin-top: var(--space-1);
+    min-height: 1.1em;
+  }
+  .mc-sampling-status .mc-sampling-range { color: var(--accent-text); font-weight: var(--fw-semibold); }
+  /* "How this was computed" fold: the sampling strip + input distribution
+     (the simulation's INPUT evidence) collapsed behind a disclosure below the
+     result charts — answer-first, evidence on demand. */
+  .mc-evidence-fold {
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: var(--r-md);
+    margin-top: var(--space-5);
+  }
+  .mc-evidence-toggle {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    padding: var(--space-3) var(--space-4);
+    width: 100%;
+    background: transparent;
+    border: none;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+  }
+  .mc-evidence-title {
+    font-family: var(--font-mono);
+    font-size: var(--fs-xs);
+    color: var(--text-dim);
+  }
+  .mc-evidence-chevron {
+    font-size: var(--fs-xs);
+    color: var(--text-faint);
+  }
+  .mc-evidence-toggle[aria-expanded="true"] .icon { transform: rotate(90deg); }
+  .mc-evidence-summary {
+    font-size: var(--fs-sm);
+    color: var(--text-faint);
+  }
+  .mc-evidence-body {
+    padding: 0 var(--space-4) var(--space-3);
+  }
+  .mc-evidence-caption {
+    font-family: var(--font-mono);
+    font-size: var(--fs-2xs);
+    color: var(--text-faint);
+    margin-top: var(--space-1-5);
+  }
+  /* Sprint-commitment headline: the single "how much to pull into the next
+     sprint" answer, read straight off the 85%-confidence (low-tail) How-Many
+     forecast. Sits above the How-Many/When grid as the panel's lead answer.
+     The number is confidence-keyed (--conf85) to match the p85 result rows. */
+  .mc-sprint-commitment {
+    text-align: center;
+    padding: var(--space-3) var(--space-4);
+    margin-bottom: var(--space-4);
+    background: rgb(var(--accent-rgb) / 0.05);
+    border: 1px solid var(--border);
+    border-radius: var(--r-sm);
+  }
+  .mc-sprint-headline {
+    font-size: var(--fs-lg);
+    font-weight: var(--fw-semibold);
+    color: var(--text-dim);
+  }
+  .mc-sprint-headline .mc-num {
+    font-size: var(--fs-2xl);
+    color: var(--conf85);
+    font-variant-numeric: tabular-nums lining-nums;
+    margin: 0 var(--space-0-5);
+  }
+  .mc-sprint-sub {
+    font-size: var(--fs-sm);
+    color: var(--text-faint);
+    margin-top: var(--space-1);
+  }
+  .mc-sprint-control {
+    margin-top: var(--space-2);
+    display: flex;
+    gap: var(--space-2);
+    align-items: center;
+    justify-content: center;
+    font-size: var(--fs-sm);
+    color: var(--text-faint);
+  }
+  /* The sprint-length picker carries the app's themed select chrome (box tokens +
+     hover/focus accent) instead of raw UA styling. */
+  /* The Deployment Frequency card's repository select shares the same chrome. */
+  .mc-sprint-control select, .engineering-repository-select {
+    background-color: var(--surface-2);
+    border: 1px solid var(--control-border);
+    border-radius: var(--r-sm);
+    color: var(--text-dim);
+    font-family: var(--font-mono);
+    font-size: var(--fs-sm);
+    padding: var(--space-1) var(--space-5) var(--space-1) var(--space-2);
+    background-position: right 10px center;
+    cursor: pointer;
+  }
+  .mc-sprint-control select:hover,
+  .mc-sprint-control select:focus,
+  .engineering-repository-select:hover,
+  .engineering-repository-select:focus { border-color: var(--accent); color: var(--text); }
+  .mc-input {
+    display: flex; flex-direction: column; gap: var(--space-2);
+    margin-bottom: var(--space-4);
+  }
+  /* Label + its info "i" share one row so the "i" sits beside the label text,
+     matching the board-wide info-btn affordance even though the field stacks below. */
+  .mc-input-head { display: flex; align-items: center; gap: var(--space-1-5); }
+  .mc-input label {
+    font-size: var(--fs-xs);
+    color: var(--text-faint);
+    font-weight: var(--fw-semibold);
+    font-family: var(--font-mono);
+  }
+  .mc-input input,
+  .mc-input select {
+    background-color: var(--surface-2);
+    color: var(--text);
+    border: 1px solid var(--control-border);
+    border-radius: var(--r-sm);
+    padding: var(--space-2) var(--space-3);
+    font-size: var(--fs-md);
+    font-family: var(--font-mono);
+    width: 100%;
+  }
+  /* Inset 15px puts the chevron's centre 22px from the outer edge, where a date
+     input's calendar icon sits in the same row. */
+  .mc-input select { cursor: pointer; padding-right: var(--space-6); background-position: right 15px center; }
+  .mc-input input:focus,
+  .mc-input select:focus { border-color: var(--accent); }
+  .mc-results {
+    display: flex; flex-direction: column; gap: var(--space-2);
+  }
+  .mc-result-row {
+    display: flex; justify-content: space-between; align-items: center;
+    padding: var(--space-3) var(--space-4);
+    background: var(--surface-2);
+    border-left: 3px solid var(--border);
+    border-radius: var(--r-sm);
+  }
+  /* Confidence-keyed (--confNN, not --pNN): on a forecast the colour grades the
+     RISK of committing at that level — 95% chance = safe quote (green), 50% =
+     coin flip (red). Hint/placeholder rows keep the neutral base border. */
+  .mc-result-row.p50 { border-left-color: var(--conf50); }
+  .mc-result-row.p70 { border-left-color: var(--conf70); }
+  .mc-result-row.p85 { border-left-color: var(--conf85); }
+  .mc-result-row.p95 { border-left-color: var(--conf95); }
+  /* The label carries the plain-language risk word ("Safe bet" / "Likely" / "Stretch" / "Coin flip"). Its
+     type comes from the card type roles; it reads the same confidence colour as the row's border and
+     .mc-num (below). */
+  .mc-result-row.p50 .mc-result-label { color: var(--conf50); }
+  .mc-result-row.p70 .mc-result-label { color: var(--conf70); }
+  .mc-result-row.p85 .mc-result-label { color: var(--conf85); }
+  .mc-result-row.p95 .mc-result-label { color: var(--conf95); }
+  .mc-result-value {
+    font-family: var(--font-display);
+    font-size: var(--fs-2xl);
+    font-weight: var(--fw-semibold);
+    color: var(--text-dim);
+    font-variant-numeric: tabular-nums lining-nums;
+  }
+  /* The unit/date text beside the big number ("items", "days · by <date>") —
+     quiet, so the figure stays the headline and this is the supporting read. */
+  .mc-result-unit {
+    font-family: var(--font-ui);
+    font-size: var(--fs-md);
+    font-weight: var(--fw-medium);
+    color: var(--text-dim);
+    font-variant-numeric: tabular-nums lining-nums;
+  }
+  /* Optional "what's the chance by <date>" date input under the When forecast. */
+  .mc-input.mc-input-date { margin-top: var(--space-2); }
+  .mc-input-optional {
+    font-family: var(--font-mono);
+    font-size: var(--fs-2xs);
+    color: var(--text-faint);
+    margin-left: var(--space-1);
+  }
+  /* "by <date>: X% chance" headline row — the deadline-risk answer, set off from the
+     percentile rows by a divider. The % takes the tier's colour; the tier is the worded mark before the date. */
+  .mc-result-row.mc-bydate {
+    border-bottom: 1px solid var(--border);
+    padding-bottom: var(--space-2);
+    margin-bottom: var(--space-1-5);
+  }
+  /* Lettered like the Coach tag: keep these three declarations in step with .coach-sev-tag. */
+  .mc-bydate-mark {
+    margin-right: var(--space-1-5); font-family: var(--font-mono); font-size: var(--fs-2xs); font-weight: var(--fw-bold); }
+  /* "How many by a date?" frames the DATE as the question (the answer is the item-count
+     rows below), so it's a quiet caption — not a big-number row that competes with them. */
+  .mc-bydate-caption {
+    font-size: var(--fs-base);
+    color: var(--text-dim);
+    padding: var(--space-0-5) var(--space-0-5) var(--space-2);
+    margin-bottom: var(--space-1);
+    border-bottom: 1px solid var(--border);
+  }
+  .mc-bydate-caption strong { color: var(--text); font-weight: var(--fw-semibold); }
+  .mc-bydate-caption.mc-bydate-past { color: var(--text); }
+  /* Number emphasis: the actual figure pops out from the surrounding sentence,
+     colour-coded to match the row's confidence level (and the chart percentile
+     markers, so the colour key is consistent across the panel). Confidence-keyed
+     like the row borders: green = the safe quote, red = the gamble. */
+  .mc-result-row.p50 .mc-result-value .mc-num { color: var(--conf50); }
+  .mc-result-row.p70 .mc-result-value .mc-num { color: var(--conf70); }
+  .mc-result-row.p85 .mc-result-value .mc-num { color: var(--conf85); }
+  .mc-result-row.p95 .mc-result-value .mc-num { color: var(--conf95); }
+  .mc-bydate.p-low .mc-num { color: var(--bad); }
+  .mc-bydate.p-mid .mc-num { color: var(--warn); }
+  /* Unreachable confidence level (the quantile lands among runaway sims): no figure
+     to show, so render the explanation smaller and muted rather than as a headline. */
+  .mc-result-value.mc-result-unreachable {
+    font-size: var(--fs-md);
+    font-weight: var(--fw-medium);
+    font-style: italic;
+    color: var(--text-faint);
+  }
+  .mc-note {
+    font-size: var(--fs-sm);
+    color: var(--text-faint);
+    margin-top: var(--space-4);
+    padding: var(--space-2) var(--space-3);
+    background: var(--surface-2);
+    border-left: 2px solid var(--border);
+    border-radius: 0 var(--r-sm) var(--r-sm) 0;
+  }
+  .mc-chart-caption { font-family: var(--font-mono); font-size: var(--fs-2xs); color: var(--text-faint); margin-top: var(--space-1); }
+  /* Forecast group picker — appears next to the past-delivery header when the
+     global Break-down-by lens is active. Narrows MC's input distribution to a
+     single group's throughput history. Hidden when breakdown is None. */
+  .mc-distribution-header-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-3);
+    margin-bottom: var(--space-1-5);
+    flex-wrap: wrap;
+  }
+  .mc-forecast-picker {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+  }
+  .mc-forecast-picker label {
+    font-family: var(--font-mono);
+    font-size: var(--fs-2xs);
+    color: var(--text-faint);
+  }
+  .mc-forecast-picker select {
+    background-color: var(--surface);
+    color: var(--text);
+    border: 1px solid var(--control-border);
+    border-radius: var(--r-sm);
+    padding: var(--space-1) var(--space-5) var(--space-1) var(--space-2);
+    background-position: right 10px center;
+    font-size: var(--fs-sm);
+    font-family: inherit;
+    cursor: pointer;
+  }
+  .mc-forecast-picker select:focus { border-color: var(--accent); }
+  /* When a non-"all" group is active, ring the select in the group's colour
+     via an inline style so the picker visually echoes the histogram below. */
+  .mc-forecast-picker select.group-active {
+    border-width: 1.5px;
+  }
+  /* What-if pace control (AA's "Scale Throughput By X"): a multiplier on the
+     sampled daily counts. 1 = forecast from history as-is; anything else is a
+     SCENARIO, flagged in --text here and on the results so a what-if can never be
+     mistaken for a data-grounded forecast. */
+  .mc-whatif { display: inline-flex; align-items: center; gap: var(--space-2); }
+  .mc-whatif label {
+    font-family: var(--font-mono);
+    font-size: var(--fs-2xs);
+    color: var(--text-faint);
+    cursor: help;
+  }
+  .mc-whatif input {
+    width: 64px;
+    background: var(--surface);
+    color: var(--text);
+    border: 1px solid var(--control-border);
+    border-radius: var(--r-sm);
+    padding: var(--space-1) var(--space-2);
+    font-size: var(--fs-sm);
+    font-family: inherit;
+  }
+  .mc-whatif input:focus { border-color: var(--accent); }
+  .mc-whatif input.whatif-active,
+  .mc-input select.whatif-active { border-color: var(--text); border-width: 1.5px; }
+  .mc-whatif-note {
+    color: var(--text);
+    font-family: var(--font-mono);
+    font-size: var(--fs-2xs);
+    margin: var(--space-0-5) 0 var(--space-1-5);
+  }
+  /* Unparseable scope input on the when-card: an explicit nudge, not a silent
+     default or a bare em-dash. */
+  .mc-scope-hint {
+    color: var(--text-faint);
+    font-style: italic;
+  }
+  /* Sample-size guard — shown beneath the past-delivery subtitle when the
+     selected group has too few periods for reliable forecasting. Two visual
+     levels: 'warn' (a --text-dim edge and a --warn triangle, forecast
+     still renders) and 'disable' (a --text edge and a solid --bad disc, forecast
+     tiles + charts suppressed). Both carry educational copy. */
+  .mc-sample-guard {
+    margin-top: var(--space-2);
+    padding: var(--space-2) var(--space-3);
+    border-radius: var(--r-sm);
+    font-size: var(--fs-base);
+    line-height: var(--lh-normal);
+    display: flex;
+    align-items: flex-start;
+    gap: var(--space-2);
+  }
+  .mc-sample-guard .mc-guard-icon {
+    flex-shrink: 0;
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: var(--fs-sm);
+    margin-top: 1px;
+    color: var(--text);
+  }
+  .mc-sample-guard.warn {
+    background: var(--surface-2);
+    border: 1px solid var(--text-dim);
+    color: var(--text);
+  }
+  .mc-sample-guard.disable {
+    background: var(--surface-2);
+    border: 1px solid var(--text);
+    color: var(--text);
+  }
+  .mc-sample-guard.warn .mc-guard-icon { color: var(--warn); }
+  .mc-sample-guard.disable .mc-guard-icon { background: var(--bad); color: var(--standard-bg); }
+  .mc-sample-guard strong { font-weight: var(--fw-semibold); }
+  .mc-sample-guard .mc-guard-body { flex: 1; }
+  /* Throughput-stability chip — rendered in the MC card header when the pool
+     has ≥7 full weeks of history (the minimum for a meaningful weekly-CoV
+     signal). Pill badge in the
+     verdict tones (see Tones above) with the tier's icon before the label. Three levels:
+     stable (<25% CV, steady) · variable (25–50%, watch) · unstable (>50%, act);
+     plus 'stalled' (zero-mean pool, watch). Thresholds from RESEARCH-monte-carlo.md
+     §4.5 (FlowViz target: <25% variation = stable — a WEEKLY-variation scale). */
+  .mc-stability-chip {
+    font-family: var(--font-mono);
+    font-size: var(--fs-2xs);
+    font-weight: var(--fw-bold);
+    flex-shrink: 0;
+    align-self: center;
+    cursor: help;
+  }
+  /* When MC is disabled by the sample-size guard, the per-side result regions
+     fade out and show a placeholder line in their place. */
+  .mc-results.mc-disabled { opacity: 0.4; pointer-events: none; }
+  /* Italic note styling, kept apart from the merged rule above. */
+  .mc-note { font-style: italic; }
+  .mc-chart-wrap {
+    height: 220px !important;
+    margin-top: var(--space-4);
+  }
+  .mc-chart-wrap[hidden] + .mc-chart-caption { display: none; }
+  /* ── Calendar probability view for the when-forecast ───────────────────────
+     Month grid mapping the simulation's finish-date distribution onto real
+     calendar dates. A stakeholder looks up THEIR deadline and reads the
+     probability. Colour bands follow the settled percentile family:
+     ≥50% orange-red · ≥70% amber · ≥85% yellow-green · ≥95% green.        */
+  .mc-calendar {
+    margin-top: var(--space-5);
+    padding-top: var(--space-4);
+    border-top: 1px solid var(--border);
+  }
+  .mc-cal-title {
+    display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2);
+    font-family: var(--font-mono); font-size: var(--fs-xs);
+    color: var(--text-dim); margin-bottom: var(--space-3);
+  }
+  .mc-cal-caption {
+    font-family: var(--font-ui); font-size: var(--fs-xs);
+    color: var(--text-faint); text-transform: none; letter-spacing: 0;
+  }
+  .mc-cal-legend {
+    display: flex; gap: var(--space-3); align-items: center; margin-left: auto;
+  }
+  .mc-cal-legend-item {
+    display: flex; align-items: center; gap: var(--space-1);
+    font-family: var(--font-mono); font-size: var(--fs-2xs); color: var(--text-faint);
+  }
+  .mc-cal-swatch {
+    width: 10px; height: 10px; border-radius: var(--r-xs);
+    display: inline-block; border: 1px solid transparent;
+  }
+  /* Confidence-keyed: a ≥95%-likely date is the SAFE
+     promise (green); a barely-50% date is the gamble (red). Hue grades risk;
+     the alpha ladder still deepens toward later/safer dates. */
+  .mc-cal-swatch.mc-cal-p50 { background: rgb(var(--p95-rgb) / 0.45); border-color: rgb(var(--p95-rgb) / 0.7); }
+  .mc-cal-swatch.mc-cal-p70 { background: rgb(var(--p85-rgb) / 0.45); border-color: rgb(var(--p85-rgb) / 0.7); }
+  .mc-cal-swatch.mc-cal-p85 { background: rgb(var(--p70-rgb) / 0.45); border-color: rgb(var(--p70-rgb) / 0.7); }
+  .mc-cal-swatch.mc-cal-p95 { background: rgb(var(--p50-rgb) / 0.45); border-color: rgb(var(--p50-rgb) / 0.7); }
+  .mc-cal-months {
+    display: flex; flex-wrap: wrap; gap: var(--space-5); align-items: flex-start;
+  }
+  .mc-cal-month { flex: 0 0 auto; }
+  .mc-cal-month-name {
+    font-family: var(--font-mono); font-size: var(--fs-xs);
+    color: var(--text-dim); margin-bottom: var(--space-2);
+  }
+  .mc-cal-week-headers, .mc-cal-grid {
+    display: grid; grid-template-columns: repeat(7, 26px); gap: var(--space-0-5);
+  }
+  .mc-cal-week-headers { margin-bottom: var(--space-0-5); }
+  .mc-cal-dow {
+    width: 26px; text-align: center; font-family: var(--font-mono);
+    font-size: var(--fs-2xs); color: var(--text-faint); line-height: 22px;
+  }
+  .mc-cal-day {
+    width: 26px; height: 26px; display: flex; align-items: center; justify-content: center;
+    font-family: var(--font-mono); font-size: var(--fs-2xs);
+    border-radius: var(--r-xs); color: var(--text-dim); cursor: default;
+  }
+  .mc-cal-day.mc-cal-empty { visibility: hidden; }
+  .mc-cal-day.mc-cal-past  { color: var(--text-faint); }
+  .mc-cal-day.mc-cal-today {
+    outline: 1.5px solid var(--text-dim); outline-offset: -1.5px;
+    font-weight: var(--fw-bold); color: var(--text);
+  }
+  .mc-cal-day.mc-cal-p50 { background: rgb(var(--p95-rgb) / 0.20); color: var(--omarchy-cal-ink, var(--text)); }
+  .mc-cal-day.mc-cal-p70 { background: rgb(var(--p85-rgb) / 0.28); color: var(--omarchy-cal-ink, var(--text)); }
+  .mc-cal-day.mc-cal-p85 { background: rgb(var(--p70-rgb) / 0.32); color: var(--omarchy-cal-ink, var(--text)); }
+  .mc-cal-day.mc-cal-p95 { background: rgb(var(--p50-rgb) / 0.38); color: var(--omarchy-cal-ink, var(--text)); }
+  /* Honest disclosure when the (capped) month window can't reach the farthest
+     percentile date — never silently drop the date the calendar exists to show. */
+  .mc-cal-note {
+    margin-top: var(--space-3);
+    font-family: var(--font-ui); font-size: var(--fs-xs);
+    color: var(--text-faint); font-style: italic;
+  }
+
+

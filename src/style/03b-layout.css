@@ -1,0 +1,99 @@
+  /* Page layout: the page canvas and glow, main, the storefront's viewport fill, the dashboard grid and the page footer. */
+  /* Ambient glow nudges up slightly so it reads on the lighter canvas. */
+  [data-theme="light"] body {
+    background-image:
+      radial-gradient(ellipse at top left, rgb(var(--accent-rgb) / 0.07), transparent 50%),
+      radial-gradient(ellipse at bottom right, rgb(var(--accent-2-rgb) / 0.07), transparent 50%);
+  }
+  html, body {
+    margin: 0; padding: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--font-ui);
+    font-size: var(--fs-md);
+    line-height: var(--lh-normal);
+    min-height: 100vh;
+  }
+  body {
+    background-image:
+      radial-gradient(ellipse at top left, rgb(var(--accent-rgb) / 0.04), transparent 50%),
+      radial-gradient(ellipse at bottom right, rgb(var(--accent-2-rgb) / 0.04), transparent 50%);
+  }
+  /* The glow's --accent-2 teal is not the theme's. After both glow rules, at their specificity. */
+  [data-omarchy="on"] body { background-image: none; }
+  /* Top padding one step down the scale (32→24): part of the overview-first
+     fold budget — headline KPIs + tab strip co-visible on a laptop screen. */
+  main { padding: var(--space-5) var(--space-7) calc(2 * var(--space-7)); max-width: var(--shell-max); margin: 0 auto; scroll-margin-top: var(--chrome-h, 0px); }
+  /* Storefront viewport-fill (PRE-DATA ONLY). Make the page a flex column so #main
+     grows to fill the gap between the sticky header and the footer, and the
+     empty-state fills #main — so the footer always lands at the bottom with no
+     dead band, on any height, with NO svh math or hand-tuned chrome constant.
+     Scoped to body:not(.has-data): the instant a dataset loads (body.has-data) this
+     all switches off and the loaded dashboard keeps its normal block flow, byte for
+     byte. 100dvh tracks the real viewport (mobile chrome included). */
+  body:not(.has-data) { display: flex; flex-direction: column; min-height: 100dvh; }
+  /* width:100% is load-bearing: main's `margin:0 auto` would otherwise collapse it
+     to its content width once body is a flex column (auto cross-margins absorb the
+     free space), starving the preview of width. 100% + max-width:var(--shell-max) + margin:auto
+     keeps it full-width-then-centered, as in normal flow. */
+  body:not(.has-data) main { flex: 1 0 auto; width: 100%; display: flex; flex-direction: column; }
+  body:not(.has-data) #emptyState { flex: 1; }
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: var(--space-5);
+    margin-bottom: var(--space-5);
+  }
+  .grid-full { grid-column: 1 / -1; }
+  @media (max-width: 1100px) { .grid { grid-template-columns: 1fr; } }
+  .footer-note {
+    text-align: center;
+    font-family: var(--font-mono);
+    font-size: var(--fs-xs);
+    color: var(--text-faint);
+    margin-top: var(--space-7);
+    padding-top: var(--space-5);
+    border-top: 1px solid var(--border);
+  }
+  .page-footer {
+    text-align: center;
+    font-family: var(--font-mono);
+    font-size: var(--fs-xs);
+    color: var(--text-faint);
+    padding: var(--space-4) var(--space-7) var(--space-5);
+    border-top: 1px solid var(--border);
+  }
+  /* The footer's bug/feedback link stays as muted as the rest of the line — an
+     underline (not colour) carries the affordance, so it reads as a link even
+     in the faint footer and doesn't lean on colour alone (a11y). */
+  .page-footer a, .page-footer .linklike {
+    color: inherit;
+    text-decoration: underline;
+    text-underline-offset: 2px;
+    transition: color var(--dur-fast) var(--ease);
+  }
+  .page-footer a:hover,
+  .page-footer a:focus-visible,
+  .page-footer .linklike:hover,
+  .page-footer .linklike:focus-visible { color: var(--text); }
+  /* Once a dataset is loaded the dashboard ends in its own `.footer-note`
+     (border-topped), so the page-footer dropping its rule avoids a stacked
+     double-line; on the storefront it keeps the rule as intentional chrome. */
+  body.has-data .page-footer { border-top: none; padding-top: var(--space-3); }
+  /* Phone: the gutters, the phone priority block and its integrity cue, after their base rules, at their specificity. */
+  @media (max-width: 700px) {
+    main { padding: var(--space-4) var(--space-4) calc(2 * var(--space-6)); }
+    /* On phones the storefront flows content-sized (no viewport-fill): the preview
+       sits right under the copy as before, with no auto-margin gap. */
+    body:not(.has-data) { display: block; }
+    /* Phone breakpoint contract: keep aligned with phoneContentPriorityMedia in
+       src/script/11-rendering.js. */
+    #phonePriority:not([hidden]) { display: flex; flex-direction: column; }
+    #phoneIntegrityCue {
+      align-self: flex-start;
+      margin-bottom: var(--space-3);
+      font-family: var(--font-mono);
+      font-size: var(--fs-xs);
+      font-weight: var(--fw-semibold);
+    }
+  }

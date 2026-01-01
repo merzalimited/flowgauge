@@ -1,0 +1,147 @@
+  /* Quality cluster — stats stacked on the LEFT in a narrow
+     column, bug chart on the RIGHT. Stats column is capped at minmax(140px,
+     0.5fr) so the OPEN/CLOSED tiles stay small; chart gets the rest of the
+     cluster width. Cluster height anchored to the chart's min-height so the
+     stat tiles size to ≈half that (each ~110px), no over-stretching. */
+  .kpi-cluster[data-group="quality"] .kpi-group {
+    display: grid;
+    /* stats | open-backlog snapshot | opened-vs-closed flow chart */
+    grid-template-columns: minmax(140px, 0.5fr) minmax(0, 1.5fr) minmax(0, 2.4fr);
+    grid-template-rows: 1fr;
+    gap: var(--space-3);
+    align-items: stretch;
+  }
+  .quality-signals {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: var(--space-3);
+    margin-bottom: var(--space-3);
+  }
+  .quality-signal {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--r-sm);
+    padding: var(--space-4);
+    min-width: 0;
+  }
+  .quality-review-list {
+    max-height: 220px;
+    overflow-y: auto;
+    margin-top: var(--space-3);
+  }
+  .quality-review-list ul {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+  }
+  .quality-review-entry {
+    display: grid;
+    gap: var(--space-1);
+    overflow-wrap: anywhere;
+    padding: var(--space-2) 0;
+    border-top: 1px solid var(--border);
+    font-size: var(--fs-sm);
+  }
+  @media (max-width: 1100px) {
+    .quality-signals { grid-template-columns: 1fr; }
+  }
+  .quality-stats {
+    display: grid;
+    grid-template-rows: 1fr 1fr;
+    gap: var(--space-2);
+    min-width: 0;
+  }
+  .quality-stat-tile {
+    position: relative;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--r-sm);
+    padding: var(--space-4);
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+  }
+  .quality-stat-tile::before {
+    content: '';
+    position: absolute;
+    top: 0; left: 0; right: 0;
+    height: 2px;
+    background: var(--text-faint);
+  }
+  .quality-stat-label { display: flex; align-items: center; gap: var(--space-1-5); }
+  /* The "Open bugs now" tile is clickable (drills into the open-bug list) when there
+     ARE open bugs — same affordance as .kpi.clickable (lead scatter / aging dots). */
+  .quality-stat-tile.clickable {
+    cursor: pointer;
+    transition: border-color var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease);
+  }
+  .quality-stat-tile.clickable:hover {
+    border-color: var(--text-dim);
+    background: var(--surface-2);
+    transform: translateY(-1px);
+  }
+  .quality-stat-tile.clickable:has(.kpi-tile-action:focus-visible) {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: 2px;
+  }
+  .quality-chart-wrap {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--r-sm);
+    padding: var(--space-4);
+    min-height: 220px;
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+  }
+  .quality-chart-wrap .chart-wrap {
+    flex: 1;
+    min-height: 180px;
+  }
+  .quality-chart-wrap .flow-bar-frame { flex: none; min-height: 0; }
+  /* Two-chart Quality layout: a small title bar above each chart cell so the
+     present-moment backlog snapshot and the historical flow chart are clearly
+     distinct (one cluster, two questions). */
+  .quality-chart-title {
+    display: flex;
+    align-items: center;
+    gap: var(--space-1-5);
+    font-size: var(--fs-sm);
+    color: var(--text-dim);
+    font-family: var(--font-mono);
+    margin-bottom: var(--space-2);
+  }
+  .quality-legend {
+    display: inline-flex;
+    gap: var(--space-3);
+    margin-left: auto;
+    text-transform: none;
+    letter-spacing: 0;
+    color: var(--text-faint);
+  }
+  .quality-legend-item { display: inline-flex; align-items: center; gap: var(--space-1); }
+  /* display:inline-flex above would otherwise override the UA [hidden] rule → keep the toggled Waiting entry hidden. */
+  .quality-legend-item[hidden] { display: none; }
+  .quality-legend-swatch { width: 9px; height: 9px; border-radius: var(--r-xs); display: inline-block; }
+  /* Tracking-gap collapse: when the whole dataset has too few bugs to evaluate,
+     renderQualityKPIs adds .is-gap so the cluster shows one full-width coaching
+     note instead of the stat tiles + two charts. */
+  .kpi-cluster[data-group="quality"] .kpi-group.is-gap { grid-template-columns: 1fr; }
+  .kpi-cluster[data-group="quality"] .kpi-group.is-gap .quality-stats,
+  .kpi-cluster[data-group="quality"] .kpi-group.is-gap #bugCardSnapshot { display: none; }
+  .quality-chart-wrap:has(> .card-empty) { min-height: 0; align-self: start; }
+  /* Narrow viewport: stats stack horizontally above the chart so the chart
+     stays readable. Tracks the kpi-section collapse breakpoint (1100px) even
+     though this cluster now lives in the Now pane — siblings should restack
+     together. */
+  @media (max-width: 1100px) {
+    .kpi-cluster[data-group="quality"] .kpi-group {
+      grid-template-columns: 1fr;
+      grid-template-rows: auto auto auto;
+    }
+    .quality-stats {
+      grid-template-rows: auto;
+      grid-template-columns: 1fr 1fr;
+    }
+  }

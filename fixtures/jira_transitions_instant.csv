@@ -1,0 +1,13 @@
+Key,Status,Resolution,Status Transition,Status Transition.authorDisplayName,Status Transition.authorEmail,Status Transition.date,Status Transition.from,Status Transition.id,Status Transition.to,Status Category Changed,Status Category,Resolved,Created,Issue Type
+INST-1,Done,Done,"102,101",Alex Stone,,3/1/2025 9:01:00,In Progress,102,Done,3/1/2025 9:01:00,Done,3/1/2025 9:01:00,3/1/2025 9:00:00,Story
+INST-1,Done,Done,"102,101",Alex Stone,,3/1/2025 9:00:20,To Do,101,In Progress,3/1/2025 9:01:00,Done,3/1/2025 9:01:00,3/1/2025 9:00:00,Story
+INST-2,Done,Done,"202,201",Alex Stone,,3/2/2025 9:01:15,In Progress,202,Done,3/2/2025 9:01:15,Done,3/2/2025 9:01:15,3/2/2025 9:00:00,Bug
+INST-2,Done,Done,"202,201",Alex Stone,,3/2/2025 9:00:25,To Do,201,In Progress,3/2/2025 9:01:15,Done,3/2/2025 9:01:15,3/2/2025 9:00:00,Bug
+INST-3,Done,Done,"302,301",Alex Stone,,3/3/2025 9:01:30,In Progress,302,Done,3/3/2025 9:01:30,Done,3/3/2025 9:01:30,3/3/2025 9:00:00,Story
+INST-3,Done,Done,"302,301",Alex Stone,,3/3/2025 9:00:30,To Do,301,In Progress,3/3/2025 9:01:30,Done,3/3/2025 9:01:30,3/3/2025 9:00:00,Story
+INST-4,Done,Done,"402,401",Alex Stone,,3/4/2025 9:01:45,In Progress,402,Done,3/4/2025 9:01:45,Done,3/4/2025 9:01:45,3/4/2025 9:00:00,Task
+INST-4,Done,Done,"402,401",Alex Stone,,3/4/2025 9:00:35,To Do,401,In Progress,3/4/2025 9:01:45,Done,3/4/2025 9:01:45,3/4/2025 9:00:00,Task
+INST-5,Done,Done,"502,501",Alex Stone,,3/5/2025 9:02:00,In Progress,502,Done,3/5/2025 9:02:00,Done,3/5/2025 9:02:00,3/5/2025 9:00:00,Story
+INST-5,Done,Done,"502,501",Alex Stone,,3/5/2025 9:00:40,To Do,501,In Progress,3/5/2025 9:02:00,Done,3/5/2025 9:02:00,3/5/2025 9:00:00,Story
+INST-6,Done,Done,"602,601",Alex Stone,,3/6/2025 9:02:30,In Progress,602,Done,3/6/2025 9:02:30,Done,3/6/2025 9:02:30,3/6/2025 9:00:00,Bug
+INST-6,Done,Done,"602,601",Alex Stone,,3/6/2025 9:00:50,To Do,601,In Progress,3/6/2025 9:02:30,Done,3/6/2025 9:02:30,3/6/2025 9:00:00,Bug

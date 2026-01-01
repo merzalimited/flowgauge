@@ -1,0 +1,123 @@
+{
+  "_comment": "Integrity anchors for the inlined third-party assets (see scripts/vendor-sync.mjs). Verified by tests/vendor-integrity.spec.ts. Regenerate with `node scripts/vendor-sync.mjs --refresh`.",
+  "libs": [
+    {
+      "name": "papaparse",
+      "version": "5.7.0",
+      "file": "vendor/papaparse.min.js",
+      "url": "https://cdn.jsdelivr.net/npm/papaparse@5.7.0/papaparse.min.js",
+      "sha384": "sha384-Cac1u6+UwTX6dLDygwZYoxzTmqBikf22tn1qbNy+EVRSvn+FIh9oC/VRmAaL4Ih9",
+      "license": "MIT",
+      "global": "Papa"
+    },
+    {
+      "name": "chart.js",
+      "version": "4.6.1",
+      "file": "vendor/chart.umd.min.js",
+      "url": "https://cdn.jsdelivr.net/npm/chart.js@4.6.1/dist/chart.umd.min.js",
+      "sha384": "sha384-Emf5ZVIUiarAdhkgtqK+5/Z5qIvM6QoVrS+qAVtfyZVuD5lIHrac0me485+Antp0",
+      "license": "MIT",
+      "global": "Chart"
+    },
+    {
+      "name": "chartjs-adapter-date-fns",
+      "version": "3.0.0",
+      "file": "vendor/chartjs-adapter-date-fns.bundle.min.js",
+      "url": "https://cdn.jsdelivr.net/npm/chartjs-adapter-date-fns@3.0.0/dist/chartjs-adapter-date-fns.bundle.min.js",
+      "sha384": "sha384-cVMg8E3QFwTvGCDuK+ET4PD341jF3W8nO1auiXfuZNQkzbUUiBGLsIQUE+b1mxws",
+      "license": "MIT",
+      "global": null
+    },
+    {
+      "name": "dexie",
+      "version": "4.4.7",
+      "file": "vendor/dexie.min.js",
+      "url": "https://cdn.jsdelivr.net/npm/dexie@4.4.7/dist/dexie.min.js",
+      "sha384": "sha384-FbvaV6FowjWBJPWGMA+t9JW6+e1uwJjMrXJzHzPzPLZHnCw8bjydTuKw1Gw3Of27",
+      "license": "Apache-2.0",
+      "global": "Dexie"
+    }
+  ],
+  "fonts": [
+    {
+      "family": "Fraunces",
+      "subset": "latin",
+      "weights": [
+        400,
+        600,
+        800
+      ],
+      "file": "vendor/fonts/fraunces-latin.woff2",
+      "url": "https://fonts.gstatic.com/s/fraunces/v38/6NU78FyLNQOQZAnv9bYEvDiIdE9Ea92uemAk_WBq8U_9v0c2Wa0KxC9TeP2Xz5c.woff2",
+      "sha384": "sha384-A42qVkgk5SjD+8rMp8jk1KGOk4uLy6x8vIOJiwWPyKay9N0xdymM2bJ3Q7bhXFcy",
+      "urange": "U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD"
+    },
+    {
+      "family": "Fraunces",
+      "subset": "latin-ext",
+      "weights": [
+        400,
+        600,
+        800
+      ],
+      "file": "vendor/fonts/fraunces-latin-ext.woff2",
+      "url": "https://fonts.gstatic.com/s/fraunces/v38/6NU78FyLNQOQZAnv9bYEvDiIdE9Ea92uemAk_WBq8U_9v0c2Wa0KxCFTeP2Xz5fU8w.woff2",
+      "sha384": "sha384-QMWscb6At1BeYGBq6IITo3qnpVVi6s4zdbjexayNg4ZkF4f61sdVdDEtW93kCDo5",
+      "urange": "U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF"
+    },
+    {
+      "family": "Inter Tight",
+      "subset": "latin",
+      "weights": [
+        400,
+        500,
+        600,
+        700
+      ],
+      "file": "vendor/fonts/inter-tight-latin.woff2",
+      "url": "https://fonts.gstatic.com/s/intertight/v9/NGSwv5HMAFg6IuGlBNMjxLsH8ahuQ2e8.woff2",
+      "sha384": "sha384-1awAbfg3cyG2szb+4gBJqdJj0/BX1RhW+FFXjmLIQM1G+dcNWDvY5QlCGiHFd9cM",
+      "urange": "U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD"
+    },
+    {
+      "family": "Inter Tight",
+      "subset": "latin-ext",
+      "weights": [
+        400,
+        500,
+        600,
+        700
+      ],
+      "file": "vendor/fonts/inter-tight-latin-ext.woff2",
+      "url": "https://fonts.gstatic.com/s/intertight/v9/NGSwv5HMAFg6IuGlBNMjxLsJ8ahuQ2e8Smg.woff2",
+      "sha384": "sha384-MVFMUINPrfjUOOvCX/mLJgxXzytBS/lwjKR5nYlDtNVR/fj5WIjY/njup8PB8Uxe",
+      "urange": "U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF"
+    },
+    {
+      "family": "JetBrains Mono",
+      "subset": "latin",
+      "weights": [
+        400,
+        500,
+        700
+      ],
+      "file": "vendor/fonts/jetbrains-mono-latin.woff2",
+      "url": "https://fonts.gstatic.com/s/jetbrainsmono/v24/tDbv2o-flEEny0FZhsfKu5WU4zr3E_BX0PnT8RD8yKwBNntkaToggR7BYRbKPxDcwgknk-4.woff2",
+      "sha384": "sha384-65ZACg0BrYSxrmYo3+1J56n+8OoKh+NBjQB0NKpmVDAqolMbkS4deR75LXMFGLgB",
+      "urange": "U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD"
+    },
+    {
+      "family": "JetBrains Mono",
+      "subset": "latin-ext",
+      "weights": [
+        400,
+        500,
+        700
+      ],
+      "file": "vendor/fonts/jetbrains-mono-latin-ext.woff2",
+      "url": "https://fonts.gstatic.com/s/jetbrainsmono/v24/tDbv2o-flEEny0FZhsfKu5WU4zr3E_BX0PnT8RD8yKwBNntkaToggR7BYRbKPx7cwgknk-6nFg.woff2",
+      "sha384": "sha384-qxdW3hqK8ddm0Cr7HVcxLJ/SBAiUhTplD5WNTRkyCIEp/jH1gZL4CTk+uHu6uz6U",
+      "urange": "U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF"
+    }
+  ]
+}

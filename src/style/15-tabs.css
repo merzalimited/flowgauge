@@ -1,0 +1,85 @@
+  /* Tab strip — the FIRST item in .viewmode-strip, so it pins with the header as
+     persistent chrome. Each tab is a "lens" on the same filtered dataset,
+     not a separate view; the KPI band is a cross-tab overview that sits below the
+     chrome and never changes when you switch tab.
+     In the chrome its position depends only on the header, not on KPI band
+     height (which is driven by tile CONTENT), so first-paint visibility is an
+     invariant. A segmented pill-control: the contained surface plus
+     filled active state makes "these are tabs you can click between"
+     unambiguous at a glance. The buttons sit on a single line: the
+     meeting eyebrows ("01 · Standup prep") were already duplicated on every
+     pane's .pane-eyebrow, so dropping them here cost no information and is
+     what lets the strip share a 44px row. */
+  .tab-strip {
+    display: inline-flex;
+    gap: var(--space-1);
+    padding: var(--space-0-5);
+    margin: 0;
+    align-items: stretch;
+    /* nowrap, not wrap: this pill shares a fixed-height row, so a wrapped tab
+       would push the row's height instead of overflowing visibly. */
+    flex-wrap: nowrap;
+    flex: 0 0 auto;
+  }
+  .tab-strip button {
+    padding: var(--space-1) var(--space-3);
+    font-family: var(--font-ui);
+    font-size: var(--fs-md);
+    font-weight: var(--fw-medium);
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1-5);
+    letter-spacing: -0.005em;
+    white-space: nowrap;
+    min-width: 0;
+  }
+  .tab-strip button.active { font-weight: var(--fw-semibold); }
+  /* Tab panes — display:none when inactive. Chart.js's resize observer
+     handles re-render correctly when a hidden canvas becomes visible. */
+  .tab-pane { display: none; }
+  .tab-pane.active { display: block; }
+  .tab-pane > .grid { margin-bottom: 0; }
+
+  /* Pane intro: small heading + description at the head of the view opening, above the
+     shared figures. Only the active tab's intro shows. Reinforces "you're now looking
+     at X" without being heavy. */
+  .tab-pane-intro {
+    display: none;
+    margin: 0;
+    padding: 0 var(--space-1);
+  }
+  .tab-pane-intro.active { display: block; }
+  .tab-pane-intro .pane-eyebrow {
+    font-family: var(--font-mono);
+    font-size: var(--fs-xs);
+    color: var(--accent-text);
+    font-weight: var(--fw-bold);
+    margin-bottom: var(--space-1);
+  }
+  .tab-pane-intro h2 {
+    font-family: var(--font-display);
+    font-size: var(--fs-xl);
+    font-weight: var(--fw-semibold);
+    letter-spacing: -0.015em;
+    margin: 0 0 var(--space-1);
+    line-height: var(--lh-tight);
+  }
+  .tab-pane-intro p {
+    color: var(--text-dim);
+    font-size: var(--fs-md);
+    margin: 0;
+    max-width: 640px;
+    text-wrap: pretty;
+  }
+  /* Phone: after the base rules above, at their specificity. */
+  @media (max-width: 700px) {
+    /* Phone navigation. The tab pill measures 304px at its desktop size, so
+       sharing a 358px content row with the lens and the actions is not possible —
+       it would wrap mid-pill and make the row's height depend on how many actions
+       ship, the data-dependence this strip must not have. Give it its own full-width line
+       instead, with the tabs sharing the width equally, and let the lens and
+       actions wrap beneath as they already do. */
+    .viewmode-strip .tab-strip { flex: 1 1 100%; }
+    .viewmode-strip .tab-strip button { flex: 1; justify-content: center; padding: var(--space-1-5) var(--space-1); font-size: var(--fs-sm); }
+  }
+  @media (max-width: 560px) { .viewmode-strip .tab-strip .icon { display: none; } }

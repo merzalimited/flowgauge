@@ -1,0 +1,9 @@
+Summary,Issue key,Issue id,Issue Type,Status,Project key,Project name,Priority,Resolution,Assignee,Reporter,Created,Updated,Resolved,Labels,Status Category,Status Category Changed
+Redesign login,LOC-1,50001,Story,Abgebrochen,LOC,Localized,Medium,,Anna,Anna,01/Sep/25 09:00,10/Oct/25 14:00,10/Oct/25 14:00,,Done,10/Oct/25 14:00
+Fix checkout bug,LOC-2,50002,Bug,Annulé,LOC,Localized,High,,Bernd,Anna,02/Sep/25 09:00,11/Oct/25 14:00,11/Oct/25 14:00,,Done,11/Oct/25 14:00
+Build report,LOC-3,50003,Story,Cancelado,LOC,Localized,Medium,,Carlos,Anna,03/Sep/25 09:00,12/Oct/25 14:00,12/Oct/25 14:00,,Done,12/Oct/25 14:00
+Migrate database,LOC-4,50004,Task,Annullato,LOC,Localized,Low,,Dario,Anna,04/Sep/25 09:00,13/Oct/25 14:00,13/Oct/25 14:00,,Done,13/Oct/25 14:00
+Refactor auth,LOC-5,50005,Story,Storniert,LOC,Localized,Medium,,Eva,Anna,05/Sep/25 09:00,14/Oct/25 14:00,14/Oct/25 14:00,,Done,14/Oct/25 14:00
+Update docs,LOC-6,50006,Bug,Anulado,LOC,Localized,Low,,Felipe,Anna,06/Sep/25 09:00,15/Oct/25 14:00,15/Oct/25 14:00,,Done,15/Oct/25 14:00
+Ship feature,LOC-7,50007,Story,Done,LOC,Localized,Medium,Done,Greta,Anna,07/Sep/25 09:00,16/Oct/25 14:00,16/Oct/25 14:00,,Done,16/Oct/25 14:00
+Wire API,LOC-8,50008,Story,In Progress,LOC,Localized,Medium,,Hans,Anna,08/Sep/25 09:00,17/Oct/25 09:00,,,In Progress,17/Oct/25 09:00

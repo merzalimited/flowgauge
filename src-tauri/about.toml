@@ -1,0 +1,25 @@
+# cargo-about config for the Tauri desktop build's third-party notices.
+# Regenerate the notices file with `npm run licenses:rust:refresh` (never hand-edit
+# src-tauri/THIRD-PARTY-RUST-LICENSES.txt). `accepted` is the licence allowlist DERIVED
+# from the actual crate tree (every SPDX identifier `cargo about generate` reported across
+# the crate tree, incl. atoms inside AND/OR expressions) — don't add to it without
+# re-running the generator and re-deriving; no GPL/AGPL/LGPL crate was found.
+accepted = [
+  "0BSD", "Apache-2.0", "Apache-2.0 WITH LLVM-exception", "BSD-3-Clause", "BSL-1.0",
+  "CC0-1.0", "CDLA-Permissive-2.0", "ISC", "MIT", "MIT-0", "MPL-2.0", "Unicode-3.0",
+  "Unlicense", "Zlib",
+]
+
+# Skips unpublished workspace members — our own crate is `publish = false` in
+# Cargo.toml, so this is what keeps IT off the third-party list.
+private = { ignore = true }
+
+# The three shipped targets.
+targets = ["aarch64-apple-darwin", "x86_64-pc-windows-msvc", "x86_64-unknown-linux-gnu"]
+
+ignore-build-dependencies = false
+ignore-dev-dependencies = true
+
+# Both are in our tree via reqwest's rustls-tls and have known licence-packaging quirks
+# that cargo-about's default clarification can't resolve without help.
+workarounds = ["ring", "rustls"]

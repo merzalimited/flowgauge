@@ -1,0 +1,6 @@
+Zusammenfassung,Vorgangsschlüssel,Vorgangs-ID,Vorgangstyp,Status,Projektschlüssel,Projektname,Priorität,Lösung,Bearbeiter,Berichterstatter,Erstellt,Aktualisiert,Gelöst,Beschriftungen,Statuskategorie,Statuskategorie geändert
+Anmeldeseite umgestalten,WEB-101,40001,Story,In Arbeit,WEB,Webseite,Hoch,,Anna,Anna,12/Mai/26 10:00,12/Mai/26 11:00,,,In Arbeit,12/Mai/26 10:00
+Fehler im Checkout beheben,WEB-102,40002,Fehler,Erledigt,WEB,Webseite,Hoch,Fertig,Bernd,Anna,10/Mai/26 09:00,11/Mai/26 14:00,11/Mai/26 14:00,,Fertig,11/Mai/26 14:00
+Datenbank migrieren,WEB-103,40003,Aufgabe,Zu erledigen,WEB,Webseite,Mittel,,,Clara,09/Mai/26 08:00,09/Mai/26 08:00,,,Zu erledigen,09/Mai/26 08:00
+API-Dokumentation,WEB-104,40004,Story,In Prüfung,WEB,Webseite,Niedrig,,Dieter,Dieter,08/Mai/26 16:00,10/Mai/26 12:00,,,In Arbeit,08/Mai/26 16:00
+Performance-Test,WEB-105,40005,Aufgabe,Erledigt,WEB,Webseite,Mittel,Fertig,Anna,Bernd,05/Mai/26 13:00,07/Mai/26 09:00,07/Mai/26 09:00,,Fertig,07/Mai/26 09:00

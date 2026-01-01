@@ -1,0 +1,2442 @@
+{
+  "provenance": "Synthetic official-envelope contract, never a real repository capture",
+  "repository": {
+    "installationId": 101,
+    "id": "R_REPOSITORY",
+    "nameWithOwner": "octo-team/flow",
+    "isPrivate": true,
+    "isArchived": true,
+    "hasIssues": true
+  },
+  "installationPages": [
+    {
+      "total_count": 2,
+      "installations": [
+        {
+          "id": 101
+        }
+      ]
+    },
+    {
+      "total_count": 2,
+      "installations": [
+        {
+          "id": 202
+        }
+      ]
+    }
+  ],
+  "repositoryPages": {
+    "101": [
+      {
+        "total_count": 2,
+        "repositories": [
+          {
+            "node_id": "R_REPOSITORY",
+            "full_name": "octo-team/flow",
+            "private": true,
+            "archived": true,
+            "has_issues": true,
+            "description": "SENTINEL-BODY",
+            "url": "https://evil.invalid/repo"
+          }
+        ]
+      },
+      {
+        "total_count": 2,
+        "repositories": [
+          {
+            "node_id": "R_DISABLED",
+            "full_name": "octo-team/disabled",
+            "private": false,
+            "archived": false,
+            "has_issues": false,
+            "description": "SENTINEL-BODY",
+            "url": "https://evil.invalid/repo"
+          }
+        ]
+      }
+    ],
+    "202": [
+      {
+        "total_count": 1,
+        "repositories": [
+          {
+            "node_id": "R_REPOSITORY",
+            "full_name": "octo-team/flow",
+            "private": true,
+            "archived": true,
+            "has_issues": true,
+            "description": "SENTINEL-BODY",
+            "url": "https://evil.invalid/repo"
+          }
+        ]
+      }
+    ]
+  },
+  "graphql": {
+    "issues1": {
+      "data": {
+        "node": {
+          "id": "R_REPOSITORY",
+          "nameWithOwner": "octo-team/flow",
+          "issues": {
+            "totalCount": 13,
+            "pageInfo": {
+              "hasNextPage": true,
+              "endCursor": "issues-next"
+            },
+            "nodes": [
+              {
+                "id": "I_REPOSITORY_1",
+                "number": 1,
+                "title": "<img src=x onerror=sentinel> & filed",
+                "createdAt": "2026-07-27T12:00:00Z",
+                "updatedAt": "2026-08-01T12:00:00Z",
+                "closedAt": "2026-08-01T12:00:00Z",
+                "state": "CLOSED",
+                "stateReason": "COMPLETED",
+                "repository": {
+                  "id": "R_REPOSITORY",
+                  "nameWithOwner": "octo-team/flow"
+                },
+                "issueType": {
+                  "name": "Story"
+                },
+                "subIssuesSummary": {
+                  "total": 0
+                },
+                "labels": {
+                  "totalCount": 2,
+                  "pageInfo": {
+                    "hasNextPage": true,
+                    "endCursor": "labels-next"
+                  },
+                  "nodes": [
+                    {
+                      "id": "L_BLOCKED",
+                      "name": "blocked"
+                    }
+                  ]
+                },
+                "closedByPullRequestsReferences": {
+                  "totalCount": 1,
+                  "nodes": [
+                    {
+                      "id": "PR_501",
+                      "number": 501,
+                      "repository": {
+                        "nameWithOwner": "octo-team/flow"
+                      },
+                      "mergedAt": "2026-08-10T12:00:00Z",
+                      "body": "Review: tier=code rounds=2 raised=0 fixed=0 dismissed=0 deferred=0 greptile_rounds=0 greptile_raised=0 greptile_true=0\nSENTINEL-BODY <img src=x onerror=sentinel>"
+                    }
+                  ]
+                }
+              },
+              {
+                "id": "I_REPOSITORY_61",
+                "number": 61,
+                "title": "Filed issue 61",
+                "createdAt": "2026-08-15T12:00:00Z",
+                "updatedAt": "2026-08-20T12:00:00Z",
+                "closedAt": "2026-08-20T12:00:00Z",
+                "state": "CLOSED",
+                "stateReason": "NOT_PLANNED",
+                "repository": {
+                  "id": "R_REPOSITORY",
+                  "nameWithOwner": "octo-team/flow"
+                },
+                "issueType": {
+                  "name": "Story"
+                },
+                "subIssuesSummary": {
+                  "total": 0
+                },
+                "labels": {
+                  "totalCount": 0,
+                  "pageInfo": {
+                    "hasNextPage": false,
+                    "endCursor": null
+                  },
+                  "nodes": []
+                },
+                "closedByPullRequestsReferences": {
+                  "totalCount": 1,
+                  "nodes": [
+                    {
+                      "id": "PR_501",
+                      "number": 501,
+                      "repository": {
+                        "nameWithOwner": "octo-team/flow"
+                      },
+                      "mergedAt": "2026-08-10T12:00:00Z",
+                      "body": "Review: tier=code rounds=2 raised=0 fixed=0 dismissed=0 deferred=0 greptile_rounds=0 greptile_raised=0 greptile_true=0\nSENTINEL-BODY <img src=x onerror=sentinel>"
+                    }
+                  ]
+                }
+              },
+              {
+                "id": "I_REPOSITORY_62",
+                "number": 62,
+                "title": "Filed issue 62",
+                "createdAt": "2026-08-15T12:00:00Z",
+                "updatedAt": "2026-08-20T12:00:00Z",
+                "closedAt": "2026-08-20T12:00:00Z",
+                "state": "CLOSED",
+                "stateReason": "DUPLICATE",
+                "repository": {
+                  "id": "R_REPOSITORY",
+                  "nameWithOwner": "octo-team/flow"
+                },
+                "issueType": {
+                  "name": "Story"
+                },
+                "subIssuesSummary": {
+                  "total": 0
+                },
+                "labels": {
+                  "totalCount": 0,
+                  "pageInfo": {
+                    "hasNextPage": false,
+                    "endCursor": null
+                  },
+                  "nodes": []
+                },
+                "closedByPullRequestsReferences": {
+                  "totalCount": 0,
+                  "nodes": []
+                }
+              },
+              {
+                "id": "I_REPOSITORY_63",
+                "number": 63,
+                "title": "Filed issue 63",
+                "createdAt": "2026-08-15T12:00:00Z",
+                "updatedAt": "2026-08-20T12:00:00Z",
+                "closedAt": "2026-08-20T12:00:00Z",
+                "state": "CLOSED",
+                "stateReason": "COMPLETED",
+                "repository": {
+                  "id": "R_REPOSITORY",
+                  "nameWithOwner": "octo-team/flow"
+                },
+                "issueType": {
+                  "name": "Story"
+                },
+                "subIssuesSummary": {
+                  "total": 0
+                },
+                "labels": {
+                  "totalCount": 1,
+                  "pageInfo": {
+                    "hasNextPage": false,
+                    "endCursor": null
+                  },
+                  "nodes": [
+                    {
+                      "id": "L_63_0",
+                      "name": "wontfix"
+                    }
+                  ]
+                },
+                "closedByPullRequestsReferences": {
+                  "totalCount": 0,
+                  "nodes": []
+                }
+              },
+              {
+                "id": "I_REPOSITORY_64",
+                "number": 64,
+                "title": "Filed issue 64",
+                "createdAt": "2026-08-15T12:00:00Z",
+                "updatedAt": "2026-08-20T12:00:00Z",
+                "closedAt": "2026-08-20T12:00:00Z",
+                "state": "CLOSED",
+                "stateReason": "COMPLETED",
+                "repository": {
+                  "id": "R_REPOSITORY",
+                  "nameWithOwner": "octo-team/flow"
+                },
+                "issueType": {
+                  "name": "Story"
+                },
+                "subIssuesSummary": {
+                  "total": 0
+                },
+                "labels": {
+                  "totalCount": 1,
+                  "pageInfo": {
+                    "hasNextPage": false,
+                    "endCursor": null
+                  },
+                  "nodes": [
+                    {
+                      "id": "L_64_0",
+                      "name": "invalid"
+                    }
+                  ]
+                },
+                "closedByPullRequestsReferences": {
+                  "totalCount": 0,
+                  "nodes": []
+                }
+              },
+              {
+                "id": "I_REPOSITORY_65",
+                "number": 65,
+                "title": "Filed issue 65",
+                "createdAt": "2026-08-15T12:00:00Z",
+                "updatedAt": "2026-08-20T12:00:00Z",
+                "closedAt": "2026-08-20T12:00:00Z",
+                "state": "CLOSED",
+                "stateReason": "COMPLETED",
+                "repository": {
+                  "id": "R_REPOSITORY",
+                  "nameWithOwner": "octo-team/flow"
+                },
+                "issueType": {
+                  "name": "Epic"
+                },
+                "subIssuesSummary": {
+                  "total": 0
+                },
+                "labels": {
+                  "totalCount": 0,
+                  "pageInfo": {
+                    "hasNextPage": false,
+                    "endCursor": null
+                  },
+                  "nodes": []
+                },
+                "closedByPullRequestsReferences": {
+                  "totalCount": 0,
+                  "nodes": []
+                }
+              },
+              {
+                "id": "I_REPOSITORY_66",
+                "number": 66,
+                "title": "Filed issue 66",
+                "createdAt": "2026-08-15T12:00:00Z",
+                "updatedAt": "2026-08-20T12:00:00Z",
+                "closedAt": "2026-08-20T12:00:00Z",
+                "state": "CLOSED",
+                "stateReason": "COMPLETED",
+                "repository": {
+                  "id": "R_REPOSITORY",
+                  "nameWithOwner": "octo-team/flow"
+                },
+                "issueType": {
+                  "name": "Story"
+                },
+                "subIssuesSummary": {
+                  "total": 2
+                },
+                "labels": {
+                  "totalCount": 0,
+                  "pageInfo": {
+                    "hasNextPage": false,
+                    "endCursor": null
+                  },
+                  "nodes": []
+                },
+                "closedByPullRequestsReferences": {
+                  "totalCount": 0,
+                  "nodes": []
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    "issues2": {
+      "data": {
+        "node": {
+          "id": "R_REPOSITORY",
+          "nameWithOwner": "octo-team/flow",
+          "issues": {
+            "totalCount": 13,
+            "pageInfo": {
+              "hasNextPage": false,
+              "endCursor": null
+            },
+            "nodes": [
+              {
+                "id": "I_REPOSITORY_67",
+                "number": 67,
+                "title": "Filed issue 67",
+                "createdAt": "2026-08-15T12:00:00Z",
+                "updatedAt": "2026-08-31T00:00:00Z",
+                "closedAt": null,
+                "state": "OPEN",
+                "stateReason": null,
+                "repository": {
+                  "id": "R_REPOSITORY",
+                  "nameWithOwner": "octo-team/flow"
+                },
+                "issueType": {
+                  "name": "Story"
+                },
+                "subIssuesSummary": {
+                  "total": 0
+                },
+                "labels": {
+                  "totalCount": 0,
+                  "pageInfo": {
+                    "hasNextPage": false,
+                    "endCursor": null
+                  },
+                  "nodes": []
+                },
+                "closedByPullRequestsReferences": {
+                  "totalCount": 0,
+                  "nodes": []
+                }
+              },
+              {
+                "id": "I_REPOSITORY_68",
+                "number": 68,
+                "title": "Filed issue 68",
+                "createdAt": "2026-08-15T12:00:00Z",
+                "updatedAt": "2026-08-20T12:00:00Z",
+                "closedAt": "2026-08-20T12:00:00Z",
+                "state": "CLOSED",
+                "stateReason": null,
+                "repository": {
+                  "id": "R_REPOSITORY",
+                  "nameWithOwner": "octo-team/flow"
+                },
+                "issueType": {
+                  "name": "Story"
+                },
+                "subIssuesSummary": {
+                  "total": 0
+                },
+                "labels": {
+                  "totalCount": 0,
+                  "pageInfo": {
+                    "hasNextPage": false,
+                    "endCursor": null
+                  },
+                  "nodes": []
+                },
+                "closedByPullRequestsReferences": {
+                  "totalCount": 0,
+                  "nodes": []
+                }
+              },
+              {
+                "id": "I_REPOSITORY_69",
+                "number": 69,
+                "title": "Filed issue 69",
+                "createdAt": "2026-08-15T12:00:00Z",
+                "updatedAt": "2026-08-31T00:00:00Z",
+                "closedAt": null,
+                "state": "OPEN",
+                "stateReason": null,
+                "repository": {
+                  "id": "R_REPOSITORY",
+                  "nameWithOwner": "octo-team/flow"
+                },
+                "issueType": {
+                  "name": "Bug"
+                },
+                "subIssuesSummary": {
+                  "total": 0
+                },
+                "labels": {
+                  "totalCount": 0,
+                  "pageInfo": {
+                    "hasNextPage": false,
+                    "endCursor": null
+                  },
+                  "nodes": []
+                },
+                "closedByPullRequestsReferences": {
+                  "totalCount": 1,
+                  "nodes": [
+                    {
+                      "id": "PR_502",
+                      "number": 502,
+                      "repository": {
+                        "nameWithOwner": "octo-team/flow"
+                      },
+                      "mergedAt": "2026-08-12T12:00:00Z",
+                      "body": "Review: tier=code rounds=1 raised=0 fixed=0 dismissed=0 deferred=0 greptile_rounds=0 greptile_raised=0 greptile_true=0\nSENTINEL-BODY <img src=x onerror=sentinel>"
+                    }
+                  ]
+                }
+              },
+              {
+                "id": "I_REPOSITORY_70",
+                "number": 70,
+                "title": "Filed issue 70",
+                "createdAt": "2026-08-15T12:00:00Z",
+                "updatedAt": "2026-08-31T00:00:00Z",
+                "closedAt": null,
+                "state": "OPEN",
+                "stateReason": null,
+                "repository": {
+                  "id": "R_REPOSITORY",
+                  "nameWithOwner": "octo-team/flow"
+                },
+                "issueType": {
+                  "name": "Bug"
+                },
+                "subIssuesSummary": {
+                  "total": 0
+                },
+                "labels": {
+                  "totalCount": 0,
+                  "pageInfo": {
+                    "hasNextPage": false,
+                    "endCursor": null
+                  },
+                  "nodes": []
+                },
+                "closedByPullRequestsReferences": {
+                  "totalCount": 0,
+                  "nodes": []
+                }
+              },
+              {
+                "id": "I_REPOSITORY_71",
+                "number": 71,
+                "title": "Filed issue 71",
+                "createdAt": "2026-08-15T12:00:00Z",
+                "updatedAt": "2026-08-31T00:00:00Z",
+                "closedAt": null,
+                "state": "OPEN",
+                "stateReason": null,
+                "repository": {
+                  "id": "R_REPOSITORY",
+                  "nameWithOwner": "octo-team/flow"
+                },
+                "issueType": {
+                  "name": "Bug"
+                },
+                "subIssuesSummary": {
+                  "total": 0
+                },
+                "labels": {
+                  "totalCount": 0,
+                  "pageInfo": {
+                    "hasNextPage": false,
+                    "endCursor": null
+                  },
+                  "nodes": []
+                },
+                "closedByPullRequestsReferences": {
+                  "totalCount": 0,
+                  "nodes": []
+                }
+              },
+              {
+                "id": "I_REPOSITORY_72",
+                "number": 72,
+                "title": "Filed issue 72",
+                "createdAt": "2026-08-15T12:00:00Z",
+                "updatedAt": "2026-08-31T00:00:00Z",
+                "closedAt": null,
+                "state": "OPEN",
+                "stateReason": null,
+                "repository": {
+                  "id": "R_REPOSITORY",
+                  "nameWithOwner": "octo-team/flow"
+                },
+                "issueType": {
+                  "name": "Bug"
+                },
+                "subIssuesSummary": {
+                  "total": 0
+                },
+                "labels": {
+                  "totalCount": 0,
+                  "pageInfo": {
+                    "hasNextPage": false,
+                    "endCursor": null
+                  },
+                  "nodes": []
+                },
+                "closedByPullRequestsReferences": {
+                  "totalCount": 0,
+                  "nodes": []
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    "labels2": {
+      "data": {
+        "node": {
+          "labels": {
+            "totalCount": 2,
+            "pageInfo": {
+              "hasNextPage": false,
+              "endCursor": null
+            },
+            "nodes": [
+              {
+                "id": "L_HOSTILE",
+                "name": "\"><svg onload=sentinel>"
+              }
+            ]
+          }
+        }
+      }
+    },
+    "linkedPulls": {
+      "data": {
+        "nodes": [
+          {
+            "id": "PR_501",
+            "title": "SYNTHETIC linked change 501 <svg onload=sentinel>",
+            "headRefOid": "5010000000000000000000000000000000000002",
+            "headRefName": "feature/export-csv",
+            "createdAt": "2026-08-09T09:00:00Z",
+            "headRepository": {
+              "nameWithOwner": "octo-team/flow"
+            },
+            "draftEvents": {
+              "pageInfo": {
+                "hasNextPage": false
+              },
+              "nodes": []
+            },
+            "forcePushes": {
+              "totalCount": 0
+            },
+            "crossRefs": {
+              "pageInfo": {
+                "hasNextPage": false
+              },
+              "nodes": []
+            }
+          },
+          {
+            "id": "PR_502",
+            "title": "SYNTHETIC linked change 502 <svg onload=sentinel>",
+            "headRefOid": "5020000000000000000000000000000000000002",
+            "headRefName": "fix/empty-board",
+            "createdAt": "2026-08-11T09:00:00Z",
+            "headRepository": {
+              "nameWithOwner": "octo-team/flow"
+            },
+            "draftEvents": {
+              "pageInfo": {
+                "hasNextPage": false
+              },
+              "nodes": []
+            },
+            "forcePushes": {
+              "totalCount": 0
+            },
+            "crossRefs": {
+              "pageInfo": {
+                "hasNextPage": false
+              },
+              "nodes": [
+                {
+                  "source": {
+                    "id": "PR_503",
+                    "number": 503,
+                    "repository": {
+                      "nameWithOwner": "octo-team/flow"
+                    },
+                    "mergedAt": "2026-08-14T12:00:00Z",
+                    "title": "Revert linked change",
+                    "body": "Reverts octo-team/flow#502\nSENTINEL-BODY"
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    "merged1": {
+      "data": {
+        "node": {
+          "id": "R_REPOSITORY",
+          "nameWithOwner": "octo-team/flow",
+          "pullRequests": {
+            "totalCount": 3,
+            "nodes": [
+              {
+                "id": "PR_503",
+                "number": 503,
+                "mergedAt": "2026-08-14T12:00:00Z",
+                "repository": {
+                  "id": "R_REPOSITORY",
+                  "nameWithOwner": "octo-team/flow"
+                },
+                "closingIssuesReferences": {
+                  "totalCount": 0,
+                  "nodes": [],
+                  "pageInfo": {
+                    "hasNextPage": false,
+                    "endCursor": null
+                  }
+                }
+              },
+              {
+                "id": "PR_502",
+                "number": 502,
+                "mergedAt": "2026-08-12T12:00:00Z",
+                "repository": {
+                  "id": "R_REPOSITORY",
+                  "nameWithOwner": "octo-team/flow"
+                },
+                "closingIssuesReferences": {
+                  "totalCount": 1,
+                  "nodes": [
+                    {
+                      "id": "I_REPOSITORY_69"
+                    }
+                  ],
+                  "pageInfo": {
+                    "hasNextPage": false,
+                    "endCursor": null
+                  }
+                }
+              }
+            ],
+            "pageInfo": {
+              "hasNextPage": true,
+              "endCursor": "merged-next"
+            }
+          }
+        }
+      }
+    },
+    "merged2": {
+      "data": {
+        "node": {
+          "id": "R_REPOSITORY",
+          "nameWithOwner": "octo-team/flow",
+          "pullRequests": {
+            "totalCount": 3,
+            "nodes": [
+              {
+                "id": "PR_501",
+                "number": 501,
+                "mergedAt": "2026-08-10T12:00:00Z",
+                "repository": {
+                  "id": "R_REPOSITORY",
+                  "nameWithOwner": "octo-team/flow"
+                },
+                "closingIssuesReferences": {
+                  "totalCount": 1,
+                  "nodes": [
+                    {
+                      "id": "I_REPOSITORY_1"
+                    }
+                  ],
+                  "pageInfo": {
+                    "hasNextPage": false,
+                    "endCursor": null
+                  }
+                }
+              }
+            ],
+            "pageInfo": {
+              "hasNextPage": false,
+              "endCursor": null
+            }
+          }
+        }
+      }
+    }
+  },
+  "metricRead": {
+    "repository": {
+      "installationId": 101,
+      "id": "R_REPOSITORY",
+      "nameWithOwner": "octo-team/flow",
+      "isPrivate": true,
+      "isArchived": true,
+      "hasIssues": true
+    },
+    "readAt": "2026-09-01T00:00:00Z",
+    "issues": [
+      {
+        "id": "I_REPOSITORY_1",
+        "number": 1,
+        "title": "Filed issue 1",
+        "createdAt": "2026-07-27T12:00:00Z",
+        "updatedAt": "2026-08-01T12:00:00Z",
+        "closedAt": "2026-08-01T12:00:00Z",
+        "state": "CLOSED",
+        "stateReason": "COMPLETED",
+        "repositoryId": "R_REPOSITORY",
+        "repository": "octo-team/flow",
+        "issueType": "Story",
+        "subIssueCount": 0,
+        "labels": [],
+        "closingPrs": {
+          "mergedAt": "2026-08-10T12:00:00Z",
+          "capped": false,
+          "reviews": [
+            {
+              "id": "PR_501",
+              "number": 501,
+              "repository": "octo-team/flow",
+              "mergedAt": "2026-08-10T12:00:00Z",
+              "review": {
+                "kind": "recorded",
+                "rounds": 2
+              },
+              "reverts": [],
+              "revertsCapped": false,
+              "ci": {
+                "kind": "counted",
+                "failedHeads": 1,
+                "green": true
+              }
+            }
+          ]
+        }
+      },
+      {
+        "id": "I_REPOSITORY_2",
+        "number": 2,
+        "title": "Filed issue 2",
+        "createdAt": "2026-07-27T12:00:00Z",
+        "updatedAt": "2026-08-01T12:00:00Z",
+        "closedAt": "2026-08-01T12:00:00Z",
+        "state": "CLOSED",
+        "stateReason": "COMPLETED",
+        "repositoryId": "R_REPOSITORY",
+        "repository": "octo-team/flow",
+        "issueType": "Story",
+        "subIssueCount": 0,
+        "labels": [],
+        "closingPrs": {
+          "mergedAt": null,
+          "capped": false,
+          "reviews": []
+        }
+      },
+      {
+        "id": "I_REPOSITORY_3",
+        "number": 3,
+        "title": "Filed issue 3",
+        "createdAt": "2026-07-28T12:00:00Z",
+        "updatedAt": "2026-08-02T12:00:00Z",
+        "closedAt": "2026-08-02T12:00:00Z",
+        "state": "CLOSED",
+        "stateReason": "COMPLETED",
+        "repositoryId": "R_REPOSITORY",
+        "repository": "octo-team/flow",
+        "issueType": "Story",
+        "subIssueCount": 0,
+        "labels": [],
+        "closingPrs": {
+          "mergedAt": null,
+          "capped": false,
+          "reviews": []
+        }
+      },
+      {
+        "id": "I_REPOSITORY_4",
+        "number": 4,
+        "title": "Filed issue 4",
+        "createdAt": "2026-07-28T12:00:00Z",
+        "updatedAt": "2026-08-02T12:00:00Z",
+        "closedAt": "2026-08-02T12:00:00Z",
+        "state": "CLOSED",
+        "stateReason": "COMPLETED",
+        "repositoryId": "R_REPOSITORY",
+        "repository": "octo-team/flow",
+        "issueType": "Story",
+        "subIssueCount": 0,
+        "labels": [],
+        "closingPrs": {
+          "mergedAt": null,
+          "capped": false,
+          "reviews": []
+        }
+      },
+      {
+        "id": "I_REPOSITORY_5",
+        "number": 5,
+        "title": "Filed issue 5",
+        "createdAt": "2026-07-29T12:00:00Z",
+        "updatedAt": "2026-08-03T12:00:00Z",
+        "closedAt": "2026-08-03T12:00:00Z",
+        "state": "CLOSED",
+        "stateReason": "COMPLETED",
+        "repositoryId": "R_REPOSITORY",
+        "repository": "octo-team/flow",
+        "issueType": "Story",
+        "subIssueCount": 0,
+        "labels": [],
+        "closingPrs": {
+          "mergedAt": null,
+          "capped": false,
+          "reviews": []
+        }
+      },
+      {
+        "id": "I_REPOSITORY_6",
+        "number": 6,
+        "title": "Filed issue 6",
+        "createdAt": "2026-07-29T12:00:00Z",
+        "updatedAt": "2026-08-03T12:00:00Z",
+        "closedAt": "2026-08-03T12:00:00Z",
+        "state": "CLOSED",
+        "stateReason": "COMPLETED",
+        "repositoryId": "R_REPOSITORY",
+        "repository": "octo-team/flow",
+        "issueType": "Story",
+        "subIssueCount": 0,
+        "labels": [],
+        "closingPrs": {
+          "mergedAt": null,
+          "capped": false,
+          "reviews": []
+        }
+      },
+      {
+        "id": "I_REPOSITORY_7",
+        "number": 7,
+        "title": "Filed issue 7",
+        "createdAt": "2026-07-30T12:00:00Z",
+        "updatedAt": "2026-08-04T12:00:00Z",
+        "closedAt": "2026-08-04T12:00:00Z",
+        "state": "CLOSED",
+        "stateReason": "COMPLETED",
+        "repositoryId": "R_REPOSITORY",
+        "repository": "octo-team/flow",
+        "issueType": "Story",
+        "subIssueCount": 0,
+        "labels": [],
+        "closingPrs": {
+          "mergedAt": null,
+          "capped": false,
+          "reviews": []
+        }
+      },
+      {
+        "id": "I_REPOSITORY_8",
+        "number": 8,
+        "title": "Filed issue 8",
+        "createdAt": "2026-07-30T12:00:00Z",
+        "updatedAt": "2026-08-04T12:00:00Z",
+        "closedAt": "2026-08-04T12:00:00Z",
+        "state": "CLOSED",
+        "stateReason": "COMPLETED",
+        "repositoryId": "R_REPOSITORY",
+        "repository": "octo-team/flow",
+        "issueType": "Story",
+        "subIssueCount": 0,
+        "labels": [],
+        "closingPrs": {
+          "mergedAt": null,
+          "capped": false,
+          "reviews": []
+        }
+      },
+      {
+        "id": "I_REPOSITORY_9",
+        "number": 9,
+        "title": "Filed issue 9",
+        "createdAt": "2026-07-31T12:00:00Z",
+        "updatedAt": "2026-08-05T12:00:00Z",
+        "closedAt": "2026-08-05T12:00:00Z",
+        "state": "CLOSED",
+        "stateReason": "COMPLETED",
+        "repositoryId": "R_REPOSITORY",
+        "repository": "octo-team/flow",
+        "issueType": "Story",
+        "subIssueCount": 0,
+        "labels": [],
+        "closingPrs": {
+          "mergedAt": null,
+          "capped": false,
+          "reviews": []
+        }
+      },
+      {
+        "id": "I_REPOSITORY_10",
+        "number": 10,
+        "title": "Filed issue 10",
+        "createdAt": "2026-07-31T12:00:00Z",
+        "updatedAt": "2026-08-05T12:00:00Z",
+        "closedAt": "2026-08-05T12:00:00Z",
+        "state": "CLOSED",
+        "stateReason": "COMPLETED",
+        "repositoryId": "R_REPOSITORY",
+        "repository": "octo-team/flow",
+        "issueType": "Story",
+        "subIssueCount": 0,
+        "labels": [],
+        "closingPrs": {
+          "mergedAt": null,
+          "capped": false,
+          "reviews": []
+        }
+      },
+      {
+        "id": "I_REPOSITORY_11",
+        "number": 11,
+        "title": "Filed issue 11",
+        "createdAt": "2026-08-01T12:00:00Z",
+        "updatedAt": "2026-08-06T12:00:00Z",
+        "closedAt": "2026-08-06T12:00:00Z",
+        "state": "CLOSED",
+        "stateReason": "COMPLETED",
+        "repositoryId": "R_REPOSITORY",
+        "repository": "octo-team/flow",
+        "issueType": "Story",
+        "subIssueCount": 0,
+        "labels": [],
+        "closingPrs": {
+          "mergedAt": null,
+          "capped": false,
+          "reviews": []
+        }
+      },
+      {
+        "id": "I_REPOSITORY_12",
+        "number": 12,
+        "title": "Filed issue 12",
+        "createdAt": "2026-08-01T12:00:00Z",
+        "updatedAt": "2026-08-06T12:00:00Z",
+        "closedAt": "2026-08-06T12:00:00Z",
+        "state": "CLOSED",
+        "stateReason": "COMPLETED",
+        "repositoryId": "R_REPOSITORY",
+        "repository": "octo-team/flow",
+        "issueType": "Story",
+        "subIssueCount": 0,
+        "labels": [],
+        "closingPrs": {
+          "mergedAt": null,
+          "capped": false,
+          "reviews": []
+        }
+      },
+      {
+        "id": "I_REPOSITORY_13",
+        "number": 13,
+        "title": "Filed issue 13",
+        "createdAt": "2026-08-02T12:00:00Z",
+        "updatedAt": "2026-08-07T12:00:00Z",
+        "closedAt": "2026-08-07T12:00:00Z",
+        "state": "CLOSED",
+        "stateReason": "COMPLETED",
+        "repositoryId": "R_REPOSITORY",
+        "repository": "octo-team/flow",
+        "issueType": "Story",
+        "subIssueCount": 0,
+        "labels": [],
+        "closingPrs": {
+          "mergedAt": null,
+          "capped": false,
+          "reviews": []
+        }
+      },
+      {
+        "id": "I_REPOSITORY_14",
+        "number": 14,
+        "title": "Filed issue 14",
+        "createdAt": "2026-08-02T12:00:00Z",
+        "updatedAt": "2026-08-07T12:00:00Z",
+        "closedAt": "2026-08-07T12:00:00Z",
+        "state": "CLOSED",
+        "stateReason": "COMPLETED",
+        "repositoryId": "R_REPOSITORY",
+        "repository": "octo-team/flow",
+        "issueType": "Story",
+        "subIssueCount": 0,
+        "labels": [],
+        "closingPrs": {
+          "mergedAt": null,
+          "capped": false,
+          "reviews": []
+        }
+      },
+      {
+        "id": "I_REPOSITORY_15",
+        "number": 15,
+        "title": "Filed issue 15",
+        "createdAt": "2026-08-03T12:00:00Z",
+        "updatedAt": "2026-08-08T12:00:00Z",
+        "closedAt": "2026-08-08T12:00:00Z",
+        "state": "CLOSED",
+        "stateReason": "COMPLETED",
+        "repositoryId": "R_REPOSITORY",
+        "repository": "octo-team/flow",
+        "issueType": "Story",
+        "subIssueCount": 0,
+        "labels": [],
+        "closingPrs": {
+          "mergedAt": null,
+          "capped": false,
+          "reviews": []
+        }
+      },
+      {
+        "id": "I_REPOSITORY_16",
+        "number": 16,
+        "title": "Filed issue 16",
+        "createdAt": "2026-08-03T12:00:00Z",
+        "updatedAt": "2026-08-08T12:00:00Z",
+        "closedAt": "2026-08-08T12:00:00Z",
+        "state": "CLOSED",
+        "stateReason": "COMPLETED",
+        "repositoryId": "R_REPOSITORY",
+        "repository": "octo-team/flow",
+        "issueType": "Story",
+        "subIssueCount": 0,
+        "labels": [],
+        "closingPrs": {
+          "mergedAt": null,
+          "capped": false,
+          "reviews": []
+        }
+      },
+      {
+        "id": "I_REPOSITORY_17",
+        "number": 17,
+        "title": "Filed issue 17",
+        "createdAt": "2026-08-04T12:00:00Z",
+        "updatedAt": "2026-08-09T12:00:00Z",
+        "closedAt": "2026-08-09T12:00:00Z",
+        "state": "CLOSED",
+        "stateReason": "COMPLETED",
+        "repositoryId": "R_REPOSITORY",
+        "repository": "octo-team/flow",
+        "issueType": "Story",
+        "subIssueCount": 0,
+        "labels": [],
+        "closingPrs": {
+          "mergedAt": null,
+          "capped": false,
+          "reviews": []
+        }
+      },
+      {
+        "id": "I_REPOSITORY_18",
+        "number": 18,
+        "title": "Filed issue 18",
+        "createdAt": "2026-08-04T12:00:00Z",
+        "updatedAt": "2026-08-09T12:00:00Z",
+        "closedAt": "2026-08-09T12:00:00Z",
+        "state": "CLOSED",
+        "stateReason": "COMPLETED",
+        "repositoryId": "R_REPOSITORY",
+        "repository": "octo-team/flow",
+        "issueType": "Story",
+        "subIssueCount": 0,
+        "labels": [],
+        "closingPrs": {
+          "mergedAt": null,
+          "capped": false,
+          "reviews": []
+        }
+      },
+      {
+        "id": "I_REPOSITORY_19",
+        "number": 19,
+        "title": "Filed issue 19",
+        "createdAt": "2026-08-05T12:00:00Z",
+        "updatedAt": "2026-08-10T12:00:00Z",
+        "closedAt": "2026-08-10T12:00:00Z",
+        "state": "CLOSED",
+        "stateReason": "COMPLETED",
+        "repositoryId": "R_REPOSITORY",
+        "repository": "octo-team/flow",
+        "issueType": "Story",
+        "subIssueCount": 0,
+        "labels": [],
+        "closingPrs": {
+          "mergedAt": null,
+          "capped": false,
+          "reviews": []
+        }
+      },
+      {
+        "id": "I_REPOSITORY_20",
+        "number": 20,
+        "title": "Filed issue 20",
+        "createdAt": "2026-08-05T12:00:00Z",
+        "updatedAt": "2026-08-10T12:00:00Z",
+        "closedAt": "2026-08-10T12:00:00Z",
+        "state": "CLOSED",
+        "stateReason": "COMPLETED",
+        "repositoryId": "R_REPOSITORY",
+        "repository": "octo-team/flow",
+        "issueType": "Story",
+        "subIssueCount": 0,
+        "labels": [],
+        "closingPrs": {
+          "mergedAt": null,
+          "capped": false,
+          "reviews": []
+        }
+      },
+      {
+        "id": "I_REPOSITORY_21",
+        "number": 21,
+        "title": "Filed issue 21",
+        "createdAt": "2026-08-06T12:00:00Z",
+        "updatedAt": "2026-08-11T12:00:00Z",
+        "closedAt": "2026-08-11T12:00:00Z",
+        "state": "CLOSED",
+        "stateReason": "COMPLETED",
+        "repositoryId": "R_REPOSITORY",
+        "repository": "octo-team/flow",
+        "issueType": "Story",
+        "subIssueCount": 0,
+        "labels": [],
+        "closingPrs": {
+          "mergedAt": null,
+          "capped": false,
+          "reviews": []
+        }
+      },
+      {
+        "id": "I_REPOSITORY_22",
+        "number": 22,
+        "title": "Filed issue 22",
+        "createdAt": "2026-08-06T12:00:00Z",
+        "updatedAt": "2026-08-11T12:00:00Z",
+        "closedAt": "2026-08-11T12:00:00Z",
+        "state": "CLOSED",
+        "stateReason": "COMPLETED",
+        "repositoryId": "R_REPOSITORY",
+        "repository": "octo-team/flow",
+        "issueType": "Story",
+        "subIssueCount": 0,
+        "labels": [],
+        "closingPrs": {
+          "mergedAt": null,
+          "capped": false,
+          "reviews": []
+        }
+      },
+      {
+        "id": "I_REPOSITORY_23",
+        "number": 23,
+        "title": "Filed issue 23",
+        "createdAt": "2026-08-07T12:00:00Z",
+        "updatedAt": "2026-08-12T12:00:00Z",
+        "closedAt": "2026-08-12T12:00:00Z",
+        "state": "CLOSED",
+        "stateReason": "COMPLETED",
+        "repositoryId": "R_REPOSITORY",
+        "repository": "octo-team/flow",
+        "issueType": "Story",
+        "subIssueCount": 0,
+        "labels": [],
+        "closingPrs": {
+          "mergedAt": null,
+          "capped": false,
+          "reviews": []
+        }
+      },
+      {
+        "id": "I_REPOSITORY_24",
+        "number": 24,
+        "title": "Filed issue 24",
+        "createdAt": "2026-08-07T12:00:00Z",
+        "updatedAt": "2026-08-12T12:00:00Z",
+        "closedAt": "2026-08-12T12:00:00Z",
+        "state": "CLOSED",
+        "stateReason": "COMPLETED",
+        "repositoryId": "R_REPOSITORY",
+        "repository": "octo-team/flow",
+        "issueType": "Story",
+        "subIssueCount": 0,
+        "labels": [],
+        "closingPrs": {
+          "mergedAt": null,
+          "capped": false,
+          "reviews": []
+        }
+      },
+      {
+        "id": "I_REPOSITORY_25",
+        "number": 25,
+        "title": "Filed issue 25",
+        "createdAt": "2026-08-08T12:00:00Z",
+        "updatedAt": "2026-08-13T12:00:00Z",
+        "closedAt": "2026-08-13T12:00:00Z",
+        "state": "CLOSED",
+        "stateReason": "COMPLETED",
+        "repositoryId": "R_REPOSITORY",
+        "repository": "octo-team/flow",
+        "issueType": "Story",
+        "subIssueCount": 0,
+        "labels": [],
+        "closingPrs": {
+          "mergedAt": null,
+          "capped": false,
+          "reviews": []
+        }
+      },
+      {
+        "id": "I_REPOSITORY_26",
+        "number": 26,
+        "title": "Filed issue 26",
+        "createdAt": "2026-08-08T12:00:00Z",
+        "updatedAt": "2026-08-13T12:00:00Z",
+        "closedAt": "2026-08-13T12:00:00Z",
+        "state": "CLOSED",
+        "stateReason": "COMPLETED",
+        "repositoryId": "R_REPOSITORY",
+        "repository": "octo-team/flow",
+        "issueType": "Story",
+        "subIssueCount": 0,
+        "labels": [],
+        "closingPrs": {
+          "mergedAt": null,
+          "capped": false,
+          "reviews": []
+        }
+      },
+      {
+        "id": "I_REPOSITORY_27",
+        "number": 27,
+        "title": "Filed issue 27",
+        "createdAt": "2026-08-09T12:00:00Z",
+        "updatedAt": "2026-08-14T12:00:00Z",
+        "closedAt": "2026-08-14T12:00:00Z",
+        "state": "CLOSED",
+        "stateReason": "COMPLETED",
+        "repositoryId": "R_REPOSITORY",
+        "repository": "octo-team/flow",
+        "issueType": "Story",
+        "subIssueCount": 0,
+        "labels": [],
+        "closingPrs": {
+          "mergedAt": null,
+          "capped": false,
+          "reviews": []
+        }
+      },
+      {
+        "id": "I_REPOSITORY_28",
+        "number": 28,
+        "title": "Filed issue 28",
+        "createdAt": "2026-08-09T12:00:00Z",
+        "updatedAt": "2026-08-14T12:00:00Z",
+        "closedAt": "2026-08-14T12:00:00Z",
+        "state": "CLOSED",
+        "stateReason": "COMPLETED",
+        "repositoryId": "R_REPOSITORY",
+        "repository": "octo-team/flow",
+        "issueType": "Story",
+        "subIssueCount": 0,
+        "labels": [],
+        "closingPrs": {
+          "mergedAt": null,
+          "capped": false,
+          "reviews": []
+        }
+      },
+      {
+        "id": "I_REPOSITORY_29",
+        "number": 29,
+        "title": "Filed issue 29",
+        "createdAt": "2026-08-10T12:00:00Z",
+        "updatedAt": "2026-08-15T12:00:00Z",
+        "closedAt": "2026-08-15T12:00:00Z",
+        "state": "CLOSED",
+        "stateReason": "COMPLETED",
+        "repositoryId": "R_REPOSITORY",
+        "repository": "octo-team/flow",
+        "issueType": "Story",
+        "subIssueCount": 0,
+        "labels": [],
+        "closingPrs": {
+          "mergedAt": null,
+          "capped": false,
+          "reviews": []
+        }
+      },
+      {
+        "id": "I_REPOSITORY_30",
+        "number": 30,
+        "title": "Filed issue 30",
+        "createdAt": "2026-08-10T12:00:00Z",
+        "updatedAt": "2026-08-15T12:00:00Z",
+        "closedAt": "2026-08-15T12:00:00Z",
+        "state": "CLOSED",
+        "stateReason": "COMPLETED",
+        "repositoryId": "R_REPOSITORY",
+        "repository": "octo-team/flow",
+        "issueType": "Story",
+        "subIssueCount": 0,
+        "labels": [],
+        "closingPrs": {
+          "mergedAt": null,
+          "capped": false,
+          "reviews": []
+        }
+      },
+      {
+        "id": "I_REPOSITORY_31",
+        "number": 31,
+        "title": "Filed issue 31",
+        "createdAt": "2026-08-11T12:00:00Z",
+        "updatedAt": "2026-08-16T12:00:00Z",
+        "closedAt": "2026-08-16T12:00:00Z",
+        "state": "CLOSED",
+        "stateReason": "COMPLETED",
+        "repositoryId": "R_REPOSITORY",
+        "repository": "octo-team/flow",
+        "issueType": "Story",
+        "subIssueCount": 0,
+        "labels": [],
+        "closingPrs": {
+          "mergedAt": null,
+          "capped": false,
+          "reviews": []
+        }
+      },
+      {
+        "id": "I_REPOSITORY_32",
+        "number": 32,
+        "title": "Filed issue 32",
+        "createdAt": "2026-08-11T12:00:00Z",
+        "updatedAt": "2026-08-16T12:00:00Z",
+        "closedAt": "2026-08-16T12:00:00Z",
+        "state": "CLOSED",
+        "stateReason": "COMPLETED",
+        "repositoryId": "R_REPOSITORY",
+        "repository": "octo-team/flow",
+        "issueType": "Story",
+        "subIssueCount": 0,
+        "labels": [],
+        "closingPrs": {
+          "mergedAt": null,
+          "capped": false,
+          "reviews": []
+        }
+      },
+      {
+        "id": "I_REPOSITORY_33",
+        "number": 33,
+        "title": "Filed issue 33",
+        "createdAt": "2026-08-12T12:00:00Z",
+        "updatedAt": "2026-08-17T12:00:00Z",
+        "closedAt": "2026-08-17T12:00:00Z",
+        "state": "CLOSED",
+        "stateReason": "COMPLETED",
+        "repositoryId": "R_REPOSITORY",
+        "repository": "octo-team/flow",
+        "issueType": "Story",
+        "subIssueCount": 0,
+        "labels": [],
+        "closingPrs": {
+          "mergedAt": null,
+          "capped": false,
+          "reviews": []
+        }
+      },
+      {
+        "id": "I_REPOSITORY_34",
+        "number": 34,
+        "title": "Filed issue 34",
+        "createdAt": "2026-08-12T12:00:00Z",
+        "updatedAt": "2026-08-17T12:00:00Z",
+        "closedAt": "2026-08-17T12:00:00Z",
+        "state": "CLOSED",
+        "stateReason": "COMPLETED",
+        "repositoryId": "R_REPOSITORY",
+        "repository": "octo-team/flow",
+        "issueType": "Story",
+        "subIssueCount": 0,
+        "labels": [],
+        "closingPrs": {
+          "mergedAt": null,
+          "capped": false,
+          "reviews": []
+        }
+      },
+      {
+        "id": "I_REPOSITORY_35",
+        "number": 35,
+        "title": "Filed issue 35",
+        "createdAt": "2026-08-13T12:00:00Z",
+        "updatedAt": "2026-08-18T12:00:00Z",
+        "closedAt": "2026-08-18T12:00:00Z",
+        "state": "CLOSED",
+        "stateReason": "COMPLETED",
+        "repositoryId": "R_REPOSITORY",
+        "repository": "octo-team/flow",
+        "issueType": "Story",
+        "subIssueCount": 0,
+        "labels": [],
+        "closingPrs": {
+          "mergedAt": null,
+          "capped": false,
+          "reviews": []
+        }
+      },
+      {
+        "id": "I_REPOSITORY_36",
+        "number": 36,
+        "title": "Filed issue 36",
+        "createdAt": "2026-08-13T12:00:00Z",
+        "updatedAt": "2026-08-18T12:00:00Z",
+        "closedAt": "2026-08-18T12:00:00Z",
+        "state": "CLOSED",
+        "stateReason": "COMPLETED",
+        "repositoryId": "R_REPOSITORY",
+        "repository": "octo-team/flow",
+        "issueType": "Story",
+        "subIssueCount": 0,
+        "labels": [],
+        "closingPrs": {
+          "mergedAt": null,
+          "capped": false,
+          "reviews": []
+        }
+      },
+      {
+        "id": "I_REPOSITORY_37",
+        "number": 37,
+        "title": "Filed issue 37",
+        "createdAt": "2026-08-14T12:00:00Z",
+        "updatedAt": "2026-08-19T12:00:00Z",
+        "closedAt": "2026-08-19T12:00:00Z",
+        "state": "CLOSED",
+        "stateReason": "COMPLETED",
+        "repositoryId": "R_REPOSITORY",
+        "repository": "octo-team/flow",
+        "issueType": "Story",
+        "subIssueCount": 0,
+        "labels": [],
+        "closingPrs": {
+          "mergedAt": null,
+          "capped": false,
+          "reviews": []
+        }
+      },
+      {
+        "id": "I_REPOSITORY_38",
+        "number": 38,
+        "title": "Filed issue 38",
+        "createdAt": "2026-08-14T12:00:00Z",
+        "updatedAt": "2026-08-19T12:00:00Z",
+        "closedAt": "2026-08-19T12:00:00Z",
+        "state": "CLOSED",
+        "stateReason": "COMPLETED",
+        "repositoryId": "R_REPOSITORY",
+        "repository": "octo-team/flow",
+        "issueType": "Story",
+        "subIssueCount": 0,
+        "labels": [],
+        "closingPrs": {
+          "mergedAt": null,
+          "capped": false,
+          "reviews": []
+        }
+      },
+      {
+        "id": "I_REPOSITORY_39",
+        "number": 39,
+        "title": "Filed issue 39",
+        "createdAt": "2026-08-15T12:00:00Z",
+        "updatedAt": "2026-08-20T12:00:00Z",
+        "closedAt": "2026-08-20T12:00:00Z",
+        "state": "CLOSED",
+        "stateReason": "COMPLETED",
+        "repositoryId": "R_REPOSITORY",
+        "repository": "octo-team/flow",
+        "issueType": "Story",
+        "subIssueCount": 0,
+        "labels": [],
+        "closingPrs": {
+          "mergedAt": null,
+          "capped": false,
+          "reviews": []
+        }
+      },
+      {
+        "id": "I_REPOSITORY_40",
+        "number": 40,
+        "title": "Filed issue 40",
+        "createdAt": "2026-08-15T12:00:00Z",
+        "updatedAt": "2026-08-20T12:00:00Z",
+        "closedAt": "2026-08-20T12:00:00Z",
+        "state": "CLOSED",
+        "stateReason": "COMPLETED",
+        "repositoryId": "R_REPOSITORY",
+        "repository": "octo-team/flow",
+        "issueType": "Story",
+        "subIssueCount": 0,
+        "labels": [],
+        "closingPrs": {
+          "mergedAt": null,
+          "capped": false,
+          "reviews": []
+        }
+      },
+      {
+        "id": "I_REPOSITORY_41",
+        "number": 41,
+        "title": "Filed issue 41",
+        "createdAt": "2026-08-16T12:00:00Z",
+        "updatedAt": "2026-08-21T12:00:00Z",
+        "closedAt": "2026-08-21T12:00:00Z",
+        "state": "CLOSED",
+        "stateReason": "COMPLETED",
+        "repositoryId": "R_REPOSITORY",
+        "repository": "octo-team/flow",
+        "issueType": "Story",
+        "subIssueCount": 0,
+        "labels": [],
+        "closingPrs": {
+          "mergedAt": null,
+          "capped": false,
+          "reviews": []
+        }
+      },
+      {
+        "id": "I_REPOSITORY_42",
+        "number": 42,
+        "title": "Filed issue 42",
+        "createdAt": "2026-08-16T12:00:00Z",
+        "updatedAt": "2026-08-21T12:00:00Z",
+        "closedAt": "2026-08-21T12:00:00Z",
+        "state": "CLOSED",
+        "stateReason": "COMPLETED",
+        "repositoryId": "R_REPOSITORY",
+        "repository": "octo-team/flow",
+        "issueType": "Story",
+        "subIssueCount": 0,
+        "labels": [],
+        "closingPrs": {
+          "mergedAt": null,
+          "capped": false,
+          "reviews": []
+        }
+      },
+      {
+        "id": "I_REPOSITORY_43",
+        "number": 43,
+        "title": "Filed issue 43",
+        "createdAt": "2026-08-17T12:00:00Z",
+        "updatedAt": "2026-08-22T12:00:00Z",
+        "closedAt": "2026-08-22T12:00:00Z",
+        "state": "CLOSED",
+        "stateReason": "COMPLETED",
+        "repositoryId": "R_REPOSITORY",
+        "repository": "octo-team/flow",
+        "issueType": "Story",
+        "subIssueCount": 0,
+        "labels": [],
+        "closingPrs": {
+          "mergedAt": null,
+          "capped": false,
+          "reviews": []
+        }
+      },
+      {
+        "id": "I_REPOSITORY_44",
+        "number": 44,
+        "title": "Filed issue 44",
+        "createdAt": "2026-08-17T12:00:00Z",
+        "updatedAt": "2026-08-22T12:00:00Z",
+        "closedAt": "2026-08-22T12:00:00Z",
+        "state": "CLOSED",
+        "stateReason": "COMPLETED",
+        "repositoryId": "R_REPOSITORY",
+        "repository": "octo-team/flow",
+        "issueType": "Story",
+        "subIssueCount": 0,
+        "labels": [],
+        "closingPrs": {
+          "mergedAt": null,
+          "capped": false,
+          "reviews": []
+        }
+      },
+      {
+        "id": "I_REPOSITORY_45",
+        "number": 45,
+        "title": "Filed issue 45",
+        "createdAt": "2026-08-18T12:00:00Z",
+        "updatedAt": "2026-08-23T12:00:00Z",
+        "closedAt": "2026-08-23T12:00:00Z",
+        "state": "CLOSED",
+        "stateReason": "COMPLETED",
+        "repositoryId": "R_REPOSITORY",
+        "repository": "octo-team/flow",
+        "issueType": "Story",
+        "subIssueCount": 0,
+        "labels": [],
+        "closingPrs": {
+          "mergedAt": null,
+          "capped": false,
+          "reviews": []
+        }
+      },
+      {
+        "id": "I_REPOSITORY_46",
+        "number": 46,
+        "title": "Filed issue 46",
+        "createdAt": "2026-08-18T12:00:00Z",
+        "updatedAt": "2026-08-23T12:00:00Z",
+        "closedAt": "2026-08-23T12:00:00Z",
+        "state": "CLOSED",
+        "stateReason": "COMPLETED",
+        "repositoryId": "R_REPOSITORY",
+        "repository": "octo-team/flow",
+        "issueType": "Story",
+        "subIssueCount": 0,
+        "labels": [],
+        "closingPrs": {
+          "mergedAt": null,
+          "capped": false,
+          "reviews": []
+        }
+      },
+      {
+        "id": "I_REPOSITORY_47",
+        "number": 47,
+        "title": "Filed issue 47",
+        "createdAt": "2026-08-19T12:00:00Z",
+        "updatedAt": "2026-08-24T12:00:00Z",
+        "closedAt": "2026-08-24T12:00:00Z",
+        "state": "CLOSED",
+        "stateReason": "COMPLETED",
+        "repositoryId": "R_REPOSITORY",
+        "repository": "octo-team/flow",
+        "issueType": "Story",
+        "subIssueCount": 0,
+        "labels": [],
+        "closingPrs": {
+          "mergedAt": null,
+          "capped": false,
+          "reviews": []
+        }
+      },
+      {
+        "id": "I_REPOSITORY_48",
+        "number": 48,
+        "title": "Filed issue 48",
+        "createdAt": "2026-08-19T12:00:00Z",
+        "updatedAt": "2026-08-24T12:00:00Z",
+        "closedAt": "2026-08-24T12:00:00Z",
+        "state": "CLOSED",
+        "stateReason": "COMPLETED",
+        "repositoryId": "R_REPOSITORY",
+        "repository": "octo-team/flow",
+        "issueType": "Story",
+        "subIssueCount": 0,
+        "labels": [],
+        "closingPrs": {
+          "mergedAt": null,
+          "capped": false,
+          "reviews": []
+        }
+      },
+      {
+        "id": "I_REPOSITORY_49",
+        "number": 49,
+        "title": "Filed issue 49",
+        "createdAt": "2026-08-20T12:00:00Z",
+        "updatedAt": "2026-08-25T12:00:00Z",
+        "closedAt": "2026-08-25T12:00:00Z",
+        "state": "CLOSED",
+        "stateReason": "COMPLETED",
+        "repositoryId": "R_REPOSITORY",
+        "repository": "octo-team/flow",
+        "issueType": "Story",
+        "subIssueCount": 0,
+        "labels": [],
+        "closingPrs": {
+          "mergedAt": null,
+          "capped": false,
+          "reviews": []
+        }
+      },
+      {
+        "id": "I_REPOSITORY_50",
+        "number": 50,
+        "title": "Filed issue 50",
+        "createdAt": "2026-08-20T12:00:00Z",
+        "updatedAt": "2026-08-25T12:00:00Z",
+        "closedAt": "2026-08-25T12:00:00Z",
+        "state": "CLOSED",
+        "stateReason": "COMPLETED",
+        "repositoryId": "R_REPOSITORY",
+        "repository": "octo-team/flow",
+        "issueType": "Story",
+        "subIssueCount": 0,
+        "labels": [],
+        "closingPrs": {
+          "mergedAt": null,
+          "capped": false,
+          "reviews": []
+        }
+      },
+      {
+        "id": "I_REPOSITORY_51",
+        "number": 51,
+        "title": "Filed issue 51",
+        "createdAt": "2026-08-21T12:00:00Z",
+        "updatedAt": "2026-08-26T12:00:00Z",
+        "closedAt": "2026-08-26T12:00:00Z",
+        "state": "CLOSED",
+        "stateReason": "COMPLETED",
+        "repositoryId": "R_REPOSITORY",
+        "repository": "octo-team/flow",
+        "issueType": "Story",
+        "subIssueCount": 0,
+        "labels": [],
+        "closingPrs": {
+          "mergedAt": null,
+          "capped": false,
+          "reviews": []
+        }
+      },
+      {
+        "id": "I_REPOSITORY_52",
+        "number": 52,
+        "title": "Filed issue 52",
+        "createdAt": "2026-08-21T12:00:00Z",
+        "updatedAt": "2026-08-26T12:00:00Z",
+        "closedAt": "2026-08-26T12:00:00Z",
+        "state": "CLOSED",
+        "stateReason": "COMPLETED",
+        "repositoryId": "R_REPOSITORY",
+        "repository": "octo-team/flow",
+        "issueType": "Story",
+        "subIssueCount": 0,
+        "labels": [],
+        "closingPrs": {
+          "mergedAt": null,
+          "capped": false,
+          "reviews": []
+        }
+      },
+      {
+        "id": "I_REPOSITORY_53",
+        "number": 53,
+        "title": "Filed issue 53",
+        "createdAt": "2026-08-22T12:00:00Z",
+        "updatedAt": "2026-08-27T12:00:00Z",
+        "closedAt": "2026-08-27T12:00:00Z",
+        "state": "CLOSED",
+        "stateReason": "COMPLETED",
+        "repositoryId": "R_REPOSITORY",
+        "repository": "octo-team/flow",
+        "issueType": "Story",
+        "subIssueCount": 0,
+        "labels": [],
+        "closingPrs": {
+          "mergedAt": null,
+          "capped": false,
+          "reviews": []
+        }
+      },
+      {
+        "id": "I_REPOSITORY_54",
+        "number": 54,
+        "title": "Filed issue 54",
+        "createdAt": "2026-08-22T12:00:00Z",
+        "updatedAt": "2026-08-27T12:00:00Z",
+        "closedAt": "2026-08-27T12:00:00Z",
+        "state": "CLOSED",
+        "stateReason": "COMPLETED",
+        "repositoryId": "R_REPOSITORY",
+        "repository": "octo-team/flow",
+        "issueType": "Story",
+        "subIssueCount": 0,
+        "labels": [],
+        "closingPrs": {
+          "mergedAt": null,
+          "capped": false,
+          "reviews": []
+        }
+      },
+      {
+        "id": "I_REPOSITORY_55",
+        "number": 55,
+        "title": "Filed issue 55",
+        "createdAt": "2026-08-23T12:00:00Z",
+        "updatedAt": "2026-08-28T12:00:00Z",
+        "closedAt": "2026-08-28T12:00:00Z",
+        "state": "CLOSED",
+        "stateReason": "COMPLETED",
+        "repositoryId": "R_REPOSITORY",
+        "repository": "octo-team/flow",
+        "issueType": "Story",
+        "subIssueCount": 0,
+        "labels": [],
+        "closingPrs": {
+          "mergedAt": null,
+          "capped": false,
+          "reviews": []
+        }
+      },
+      {
+        "id": "I_REPOSITORY_56",
+        "number": 56,
+        "title": "Filed issue 56",
+        "createdAt": "2026-08-23T12:00:00Z",
+        "updatedAt": "2026-08-28T12:00:00Z",
+        "closedAt": "2026-08-28T12:00:00Z",
+        "state": "CLOSED",
+        "stateReason": "COMPLETED",
+        "repositoryId": "R_REPOSITORY",
+        "repository": "octo-team/flow",
+        "issueType": "Story",
+        "subIssueCount": 0,
+        "labels": [],
+        "closingPrs": {
+          "mergedAt": null,
+          "capped": false,
+          "reviews": []
+        }
+      },
+      {
+        "id": "I_REPOSITORY_57",
+        "number": 57,
+        "title": "Filed issue 57",
+        "createdAt": "2026-08-24T12:00:00Z",
+        "updatedAt": "2026-08-29T12:00:00Z",
+        "closedAt": "2026-08-29T12:00:00Z",
+        "state": "CLOSED",
+        "stateReason": "COMPLETED",
+        "repositoryId": "R_REPOSITORY",
+        "repository": "octo-team/flow",
+        "issueType": "Story",
+        "subIssueCount": 0,
+        "labels": [],
+        "closingPrs": {
+          "mergedAt": null,
+          "capped": false,
+          "reviews": []
+        }
+      },
+      {
+        "id": "I_REPOSITORY_58",
+        "number": 58,
+        "title": "Filed issue 58",
+        "createdAt": "2026-08-24T12:00:00Z",
+        "updatedAt": "2026-08-29T12:00:00Z",
+        "closedAt": "2026-08-29T12:00:00Z",
+        "state": "CLOSED",
+        "stateReason": "COMPLETED",
+        "repositoryId": "R_REPOSITORY",
+        "repository": "octo-team/flow",
+        "issueType": "Story",
+        "subIssueCount": 0,
+        "labels": [],
+        "closingPrs": {
+          "mergedAt": null,
+          "capped": false,
+          "reviews": []
+        }
+      },
+      {
+        "id": "I_REPOSITORY_59",
+        "number": 59,
+        "title": "Filed issue 59",
+        "createdAt": "2026-08-25T12:00:00Z",
+        "updatedAt": "2026-08-30T12:00:00Z",
+        "closedAt": "2026-08-30T12:00:00Z",
+        "state": "CLOSED",
+        "stateReason": "COMPLETED",
+        "repositoryId": "R_REPOSITORY",
+        "repository": "octo-team/flow",
+        "issueType": "Story",
+        "subIssueCount": 0,
+        "labels": [],
+        "closingPrs": {
+          "mergedAt": null,
+          "capped": false,
+          "reviews": []
+        }
+      },
+      {
+        "id": "I_REPOSITORY_60",
+        "number": 60,
+        "title": "Filed issue 60",
+        "createdAt": "2026-08-25T12:00:00Z",
+        "updatedAt": "2026-08-30T12:00:00Z",
+        "closedAt": "2026-08-30T12:00:00Z",
+        "state": "CLOSED",
+        "stateReason": "COMPLETED",
+        "repositoryId": "R_REPOSITORY",
+        "repository": "octo-team/flow",
+        "issueType": "Story",
+        "subIssueCount": 0,
+        "labels": [],
+        "closingPrs": {
+          "mergedAt": null,
+          "capped": false,
+          "reviews": []
+        }
+      },
+      {
+        "id": "I_REPOSITORY_61",
+        "number": 61,
+        "title": "Filed issue 61",
+        "createdAt": "2026-08-15T12:00:00Z",
+        "updatedAt": "2026-08-20T12:00:00Z",
+        "closedAt": "2026-08-20T12:00:00Z",
+        "state": "CLOSED",
+        "stateReason": "NOT_PLANNED",
+        "repositoryId": "R_REPOSITORY",
+        "repository": "octo-team/flow",
+        "issueType": "Story",
+        "subIssueCount": 0,
+        "labels": [],
+        "closingPrs": {
+          "mergedAt": "2026-08-10T12:00:00Z",
+          "capped": false,
+          "reviews": [
+            {
+              "id": "PR_501",
+              "number": 501,
+              "repository": "octo-team/flow",
+              "mergedAt": "2026-08-10T12:00:00Z",
+              "review": {
+                "kind": "recorded",
+                "rounds": 2
+              },
+              "reverts": [],
+              "revertsCapped": false,
+              "ci": {
+                "kind": "counted",
+                "failedHeads": 1,
+                "green": true
+              }
+            }
+          ]
+        }
+      },
+      {
+        "id": "I_REPOSITORY_62",
+        "number": 62,
+        "title": "Filed issue 62",
+        "createdAt": "2026-08-15T12:00:00Z",
+        "updatedAt": "2026-08-20T12:00:00Z",
+        "closedAt": "2026-08-20T12:00:00Z",
+        "state": "CLOSED",
+        "stateReason": "DUPLICATE",
+        "repositoryId": "R_REPOSITORY",
+        "repository": "octo-team/flow",
+        "issueType": "Story",
+        "subIssueCount": 0,
+        "labels": [],
+        "closingPrs": {
+          "mergedAt": null,
+          "capped": false,
+          "reviews": []
+        }
+      },
+      {
+        "id": "I_REPOSITORY_63",
+        "number": 63,
+        "title": "Filed issue 63",
+        "createdAt": "2026-08-15T12:00:00Z",
+        "updatedAt": "2026-08-20T12:00:00Z",
+        "closedAt": "2026-08-20T12:00:00Z",
+        "state": "CLOSED",
+        "stateReason": "COMPLETED",
+        "repositoryId": "R_REPOSITORY",
+        "repository": "octo-team/flow",
+        "issueType": "Story",
+        "subIssueCount": 0,
+        "labels": [
+          "wontfix"
+        ],
+        "closingPrs": {
+          "mergedAt": null,
+          "capped": false,
+          "reviews": []
+        }
+      },
+      {
+        "id": "I_REPOSITORY_64",
+        "number": 64,
+        "title": "Filed issue 64",
+        "createdAt": "2026-08-15T12:00:00Z",
+        "updatedAt": "2026-08-20T12:00:00Z",
+        "closedAt": "2026-08-20T12:00:00Z",
+        "state": "CLOSED",
+        "stateReason": "COMPLETED",
+        "repositoryId": "R_REPOSITORY",
+        "repository": "octo-team/flow",
+        "issueType": "Story",
+        "subIssueCount": 0,
+        "labels": [
+          "invalid"
+        ],
+        "closingPrs": {
+          "mergedAt": null,
+          "capped": false,
+          "reviews": []
+        }
+      },
+      {
+        "id": "I_REPOSITORY_65",
+        "number": 65,
+        "title": "Filed issue 65",
+        "createdAt": "2026-08-15T12:00:00Z",
+        "updatedAt": "2026-08-20T12:00:00Z",
+        "closedAt": "2026-08-20T12:00:00Z",
+        "state": "CLOSED",
+        "stateReason": "COMPLETED",
+        "repositoryId": "R_REPOSITORY",
+        "repository": "octo-team/flow",
+        "issueType": "Epic",
+        "subIssueCount": 0,
+        "labels": [],
+        "closingPrs": {
+          "mergedAt": null,
+          "capped": false,
+          "reviews": []
+        }
+      },
+      {
+        "id": "I_REPOSITORY_66",
+        "number": 66,
+        "title": "Filed issue 66",
+        "createdAt": "2026-08-15T12:00:00Z",
+        "updatedAt": "2026-08-20T12:00:00Z",
+        "closedAt": "2026-08-20T12:00:00Z",
+        "state": "CLOSED",
+        "stateReason": "COMPLETED",
+        "repositoryId": "R_REPOSITORY",
+        "repository": "octo-team/flow",
+        "issueType": "Story",
+        "subIssueCount": 2,
+        "labels": [],
+        "closingPrs": {
+          "mergedAt": null,
+          "capped": false,
+          "reviews": []
+        }
+      },
+      {
+        "id": "I_REPOSITORY_67",
+        "number": 67,
+        "title": "Filed issue 67",
+        "createdAt": "2026-08-15T12:00:00Z",
+        "updatedAt": "2026-08-31T00:00:00Z",
+        "closedAt": null,
+        "state": "OPEN",
+        "stateReason": null,
+        "repositoryId": "R_REPOSITORY",
+        "repository": "octo-team/flow",
+        "issueType": "Story",
+        "subIssueCount": 0,
+        "labels": [],
+        "closingPrs": {
+          "mergedAt": null,
+          "capped": false,
+          "reviews": []
+        }
+      },
+      {
+        "id": "I_REPOSITORY_68",
+        "number": 68,
+        "title": "Filed issue 68",
+        "createdAt": "2026-08-15T12:00:00Z",
+        "updatedAt": "2026-08-20T12:00:00Z",
+        "closedAt": "2026-08-20T12:00:00Z",
+        "state": "CLOSED",
+        "stateReason": null,
+        "repositoryId": "R_REPOSITORY",
+        "repository": "octo-team/flow",
+        "issueType": "Story",
+        "subIssueCount": 0,
+        "labels": [],
+        "closingPrs": {
+          "mergedAt": null,
+          "capped": false,
+          "reviews": []
+        }
+      },
+      {
+        "id": "I_REPOSITORY_69",
+        "number": 69,
+        "title": "Filed issue 69",
+        "createdAt": "2026-08-15T12:00:00Z",
+        "updatedAt": "2026-08-31T00:00:00Z",
+        "closedAt": null,
+        "state": "OPEN",
+        "stateReason": null,
+        "repositoryId": "R_REPOSITORY",
+        "repository": "octo-team/flow",
+        "issueType": "Bug",
+        "subIssueCount": 0,
+        "labels": [],
+        "closingPrs": {
+          "mergedAt": "2026-08-12T12:00:00Z",
+          "capped": false,
+          "reviews": [
+            {
+              "id": "PR_502",
+              "number": 502,
+              "repository": "octo-team/flow",
+              "mergedAt": "2026-08-12T12:00:00Z",
+              "review": {
+                "kind": "recorded",
+                "rounds": 1
+              },
+              "reverts": [
+                {
+                  "id": "PR_503",
+                  "number": 503,
+                  "repository": "octo-team/flow",
+                  "mergedAt": "2026-08-14T12:00:00Z"
+                }
+              ],
+              "revertsCapped": false,
+              "ci": {
+                "kind": "counted",
+                "failedHeads": 0,
+                "green": true
+              }
+            }
+          ]
+        }
+      },
+      {
+        "id": "I_REPOSITORY_70",
+        "number": 70,
+        "title": "Filed issue 70",
+        "createdAt": "2026-08-15T12:00:00Z",
+        "updatedAt": "2026-08-31T00:00:00Z",
+        "closedAt": null,
+        "state": "OPEN",
+        "stateReason": null,
+        "repositoryId": "R_REPOSITORY",
+        "repository": "octo-team/flow",
+        "issueType": "Bug",
+        "subIssueCount": 0,
+        "labels": [],
+        "closingPrs": {
+          "mergedAt": null,
+          "capped": false,
+          "reviews": []
+        }
+      },
+      {
+        "id": "I_REPOSITORY_71",
+        "number": 71,
+        "title": "Filed issue 71",
+        "createdAt": "2026-08-15T12:00:00Z",
+        "updatedAt": "2026-08-31T00:00:00Z",
+        "closedAt": null,
+        "state": "OPEN",
+        "stateReason": null,
+        "repositoryId": "R_REPOSITORY",
+        "repository": "octo-team/flow",
+        "issueType": "Bug",
+        "subIssueCount": 0,
+        "labels": [],
+        "closingPrs": {
+          "mergedAt": null,
+          "capped": false,
+          "reviews": []
+        }
+      },
+      {
+        "id": "I_REPOSITORY_72",
+        "number": 72,
+        "title": "Filed issue 72",
+        "createdAt": "2026-08-15T12:00:00Z",
+        "updatedAt": "2026-08-31T00:00:00Z",
+        "closedAt": null,
+        "state": "OPEN",
+        "stateReason": null,
+        "repositoryId": "R_REPOSITORY",
+        "repository": "octo-team/flow",
+        "issueType": "Bug",
+        "subIssueCount": 0,
+        "labels": [],
+        "closingPrs": {
+          "mergedAt": null,
+          "capped": false,
+          "reviews": []
+        }
+      }
+    ],
+    "ciPermissions": {
+      "checksMissing": [],
+      "actionsMissing": [],
+      "statusesMissing": []
+    },
+    "ciBudgetReset": null,
+    "mergedPullRequests": {
+      "kind": "read",
+      "readCount": 3,
+      "totalCount": 3,
+      "unlinkedCount": 1,
+      "capped": false
+    }
+  },
+  "oracle": {
+    "windowStart": "2026-08-01T00:00:00Z",
+    "windowEnd": "2026-08-30T23:59:59.999Z",
+    "eligibleIssueNumbers": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      13,
+      14,
+      15,
+      16,
+      17,
+      18,
+      19,
+      20,
+      21,
+      22,
+      23,
+      24,
+      25,
+      26,
+      27,
+      28,
+      29,
+      30,
+      31,
+      32,
+      33,
+      34,
+      35,
+      36,
+      37,
+      38,
+      39,
+      40,
+      41,
+      42,
+      43,
+      44,
+      45,
+      46,
+      47,
+      48,
+      49,
+      50,
+      51,
+      52,
+      53,
+      54,
+      55,
+      56,
+      57,
+      58,
+      59,
+      60
+    ],
+    "leadDays": 5,
+    "dailyDeliveries": 2,
+    "deliveriesIn10Days": 20,
+    "daysFor15Deliveries": 8,
+    "pullRequests": {
+      "reviewEntries": 2,
+      "reviewRounds": [
+        2,
+        1
+      ],
+      "reverts": 1,
+      "ciPercent": 50.0,
+      "deliveryRows": 60,
+      "leadDays": 5,
+      "note": "SYNTHETIC handwritten ledger: #1 and cancelled #61 share #501; open #69 links #502, reverted by #503. Merge dates do not date issue deliveries."
+    },
+    "mergedPullRequests": {
+      "readCount": 3,
+      "totalCount": 3,
+      "unlinkedCount": 1,
+      "capped": false,
+      "note": "SYNTHETIC handwritten current-link ledger: #501 and #502 linked, #503 unlinked, newest-created first across two pages. A foreign closing issue on #503 makes zero unlinked."
+    }
+  },
+  "rest": {
+    "pr501Runs": {
+      "total_count": 2,
+      "workflow_runs": [
+        {
+          "id": 5012,
+          "head_branch": "feature/export-csv",
+          "head_sha": "5010000000000000000000000000000000000002",
+          "event": "pull_request",
+          "status": "completed",
+          "conclusion": "success",
+          "workflow_id": 501,
+          "check_suite_id": 5012,
+          "created_at": "2026-08-10T10:00:00Z",
+          "run_attempt": 1,
+          "head_repository": {
+            "full_name": "octo-team/flow"
+          }
+        },
+        {
+          "id": 5011,
+          "head_branch": "feature/export-csv",
+          "head_sha": "5010000000000000000000000000000000000001",
+          "event": "pull_request",
+          "status": "completed",
+          "conclusion": "failure",
+          "workflow_id": 501,
+          "check_suite_id": 5011,
+          "created_at": "2026-08-10T09:00:00Z",
+          "run_attempt": 1,
+          "head_repository": {
+            "full_name": "octo-team/flow"
+          }
+        }
+      ]
+    },
+    "pr501Checks": {
+      "total_count": 0,
+      "check_runs": []
+    },
+    "pr501Statuses": [],
+    "pr502Runs": {
+      "total_count": 1,
+      "workflow_runs": [
+        {
+          "id": 5022,
+          "head_branch": "fix/empty-board",
+          "head_sha": "5020000000000000000000000000000000000002",
+          "event": "pull_request",
+          "status": "completed",
+          "conclusion": "success",
+          "workflow_id": 502,
+          "check_suite_id": 5022,
+          "created_at": "2026-08-12T10:00:00Z",
+          "run_attempt": 1,
+          "head_repository": {
+            "full_name": "octo-team/flow"
+          }
+        }
+      ]
+    },
+    "pr502Checks": {
+      "total_count": 0,
+      "check_runs": []
+    },
+    "pr502Statuses": []
+  }
+}

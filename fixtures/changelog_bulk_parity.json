@@ -1,0 +1,211 @@
+{
+  "note": "The bulk half's `created` values are epoch MILLISECONDS (the measured /changelog/bulkfetch shape) and the per-issue half's twins are the SAME instants already written canonically in UTC-Z, so the parity assertion is an honest byte comparison instead of needing a date parser in the test. The real-world offset-bearing per-issue shape is pinned separately by fixtures/changelog_created_conformance.json case 1.",
+  "nowMs": 1785300000000,
+  "flagField": "customfield_10021",
+  "issues": [
+    { "key": "FG-101", "issueId": "10001", "note": "histories SPAN two bulk pages (page 1 and page 3) with another issue interleaved between them — accumulating per issueId is the only way to keep all three" },
+    { "key": "FG-102", "issueId": "10002", "note": "leads with an ALL-NOISE history (description + assignee only) that both paths must drop identically, then a flag add whose fromString is null" },
+    { "key": "FG-103", "issueId": "10003", "note": "one status history with NO fieldId and NO author — both collapse to null in the canonical row" }
+  ],
+  "perIssuePages": {
+    "FG-101": [
+      {
+        "values": [
+          {
+            "created": "2026-07-14T03:33:20.000Z",
+            "author": { "displayName": "Ada Lovelace" },
+            "items": [
+              { "field": "status", "fieldId": "status", "fromString": "To Do", "toString": "In Progress" },
+              { "field": "description", "fieldId": "description", "fromString": "old text", "toString": "new text" }
+            ]
+          },
+          {
+            "created": "2026-07-14T05:20:00.123Z",
+            "author": { "displayName": "Grace Hopper" },
+            "items": [
+              { "field": "status", "fieldId": "status", "fromString": "In Progress", "toString": "In Review" }
+            ]
+          }
+        ],
+        "isLast": false,
+        "total": 3,
+        "startAt": 0
+      },
+      {
+        "values": [
+          {
+            "created": "2026-07-15T07:20:00.000Z",
+            "author": { "displayName": "Ada Lovelace" },
+            "items": [
+              { "field": "status", "fieldId": "status", "fromString": "In Review", "toString": "Done" }
+            ]
+          }
+        ],
+        "isLast": true,
+        "total": 3,
+        "startAt": 2
+      }
+    ],
+    "FG-102": [
+      {
+        "values": [
+          {
+            "created": "2026-07-16T11:06:40.000Z",
+            "author": { "displayName": "Alan Turing" },
+            "items": [
+              { "field": "description", "fieldId": "description", "fromString": "draft", "toString": "final" },
+              { "field": "assignee", "fieldId": "assignee", "fromString": null, "toString": "Alan Turing" }
+            ]
+          },
+          {
+            "created": "2026-07-16T13:53:20.456Z",
+            "author": { "displayName": "Alan Turing" },
+            "items": [
+              { "field": "Flagged", "fieldId": "customfield_10021", "fromString": null, "toString": "Impediment" }
+            ]
+          }
+        ],
+        "isLast": true,
+        "total": 2,
+        "startAt": 0
+      }
+    ],
+    "FG-103": [
+      {
+        "values": [
+          {
+            "created": "2026-07-17T14:53:20.789Z",
+            "items": [
+              { "field": "status", "fromString": "To Do", "toString": "In Progress" }
+            ]
+          }
+        ],
+        "isLast": true,
+        "total": 1,
+        "startAt": 0
+      }
+    ]
+  },
+  "bulkPages": [
+    {
+      "issueChangeLogs": [
+        {
+          "issueId": "10001",
+          "changeHistories": [
+            {
+              "created": 1784000000000,
+              "author": { "displayName": "Ada Lovelace" },
+              "items": [
+                { "field": "status", "fieldId": "status", "fromString": "To Do", "toString": "In Progress" },
+                { "field": "description", "fieldId": "description", "fromString": "old text", "toString": "new text" }
+              ]
+            },
+            {
+              "created": 1784006400123,
+              "author": { "displayName": "Grace Hopper" },
+              "items": [
+                { "field": "status", "fieldId": "status", "fromString": "In Progress", "toString": "In Review" }
+              ]
+            }
+          ]
+        }
+      ],
+      "nextPageToken": "tok-2"
+    },
+    {
+      "issueChangeLogs": [
+        {
+          "issueId": "10002",
+          "changeHistories": [
+            {
+              "created": 1784200000000,
+              "author": { "displayName": "Alan Turing" },
+              "items": [
+                { "field": "description", "fieldId": "description", "fromString": "draft", "toString": "final" },
+                { "field": "assignee", "fieldId": "assignee", "fromString": null, "toString": "Alan Turing" }
+              ]
+            },
+            {
+              "created": 1784210000456,
+              "author": { "displayName": "Alan Turing" },
+              "items": [
+                { "field": "Flagged", "fieldId": "customfield_10021", "fromString": null, "toString": "Impediment" }
+              ]
+            }
+          ]
+        }
+      ],
+      "nextPageToken": "tok-3"
+    },
+    {
+      "issueChangeLogs": [
+        {
+          "issueId": "10001",
+          "changeHistories": [
+            {
+              "created": 1784100000000,
+              "author": { "displayName": "Ada Lovelace" },
+              "items": [
+                { "field": "status", "fieldId": "status", "fromString": "In Review", "toString": "Done" }
+              ]
+            }
+          ]
+        },
+        {
+          "issueId": "10003",
+          "changeHistories": [
+            {
+              "created": 1784300000789,
+              "items": [
+                { "field": "status", "fromString": "To Do", "toString": "In Progress" }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "expected": {
+    "FG-101": [
+      {
+        "created": "2026-07-14T03:33:20.000Z",
+        "author": { "displayName": "Ada Lovelace" },
+        "items": [
+          { "field": "status", "fieldId": "status", "fromString": "To Do", "toString": "In Progress" }
+        ]
+      },
+      {
+        "created": "2026-07-14T05:20:00.123Z",
+        "author": { "displayName": "Grace Hopper" },
+        "items": [
+          { "field": "status", "fieldId": "status", "fromString": "In Progress", "toString": "In Review" }
+        ]
+      },
+      {
+        "created": "2026-07-15T07:20:00.000Z",
+        "author": { "displayName": "Ada Lovelace" },
+        "items": [
+          { "field": "status", "fieldId": "status", "fromString": "In Review", "toString": "Done" }
+        ]
+      }
+    ],
+    "FG-102": [
+      {
+        "created": "2026-07-16T13:53:20.456Z",
+        "author": { "displayName": "Alan Turing" },
+        "items": [
+          { "field": "Flagged", "fieldId": "customfield_10021", "fromString": null, "toString": "Impediment" }
+        ]
+      }
+    ],
+    "FG-103": [
+      {
+        "created": "2026-07-17T14:53:20.789Z",
+        "author": { "displayName": null },
+        "items": [
+          { "field": "status", "fieldId": null, "fromString": "To Do", "toString": "In Progress" }
+        ]
+      }
+    ]
+  }
+}

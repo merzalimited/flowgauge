@@ -1,0 +1,136 @@
+  /* ── Ordered stage editor (cards-in-columns) ───────────────────────────── */
+  .stage-editor-toolbar { display: flex; align-items: center; gap: var(--space-3); margin-bottom: var(--space-3); flex-wrap: wrap; min-height: 18px; }
+  .stage-retired-toggle { display: flex; align-items: center; gap: var(--space-1-5); font-size: var(--fs-sm); color: var(--text-dim); cursor: pointer; }
+  .stage-retired-toggle input { accent-color: var(--accent); margin: 0; }
+  .stage-editor { display: flex; gap: var(--space-3); overflow-x: auto; padding: var(--space-0-5) var(--space-0-5) var(--space-3); align-items: flex-start; }
+  /* Scroll affordance: edge gradient fades signal stages exist beyond the visible area.
+     updateStageOverflowAffordance() toggles .scroll-left / .scroll-right on the wrapper from
+     the row's live scroll position — the right fade hides once you reach the end (so it never
+     dims the last Done/Cancelled column it exists to reveal), and a left fade appears once
+     you've scrolled away from the start. Both recompute on scroll AND on window resize. */
+  .stage-scroll-wrap { position: relative; }
+  .stage-scroll-wrap::before,
+  .stage-scroll-wrap::after {
+    content: ''; position: absolute; top: 0; bottom: var(--space-3); width: 48px;
+    pointer-events: none; opacity: 0; transition: opacity var(--dur-fast) var(--ease);
+    z-index: var(--z-local);
+  }
+  .stage-scroll-wrap::before { left: 0; background: linear-gradient(to left, transparent, var(--bg)); }
+  .stage-scroll-wrap::after { right: 0; background: linear-gradient(to right, transparent, var(--bg)); }
+  .stage-scroll-wrap.scroll-left::before { opacity: 1; }
+  .stage-scroll-wrap.scroll-right::after { opacity: 1; }
+  .stage-col {
+    flex: 0 0 216px; background: var(--surface-2); border: 1px solid var(--border);
+    border-top: 2px solid var(--text-faint); border-radius: var(--r-sm);
+    display: flex; flex-direction: column; min-height: 90px;
+  }
+  .stage-col[data-cat="todo"]      { border-top-color: rgb(var(--cat-todo-rgb)); }
+  .stage-col[data-cat="active"]    { border-top-color: rgb(var(--cat-active-rgb)); }
+  .stage-col[data-cat="wait"]      { border-top-color: rgb(var(--cat-wait-rgb)); }
+  .stage-col[data-cat="done"]      { border-top-color: rgb(var(--cat-done-rgb)); }
+  .stage-col[data-cat="abandoned"] { border-top-color: rgb(var(--cat-abandoned-rgb)); }
+  .stage-col-head { padding: var(--space-2); border-bottom: 1px solid var(--border); display: flex; flex-direction: column; gap: var(--space-1-5); }
+  .stage-col-order { display: flex; align-items: center; gap: var(--space-1); }
+  .stage-drag-handle { margin-left: auto; color: var(--text-faint); font-size: var(--fs-base); cursor: grab; }
+  .stage-drag-handle:active { cursor: grabbing; }
+  .stage-drag-handle:hover { color: var(--text-dim); }
+  /* Stage-column drag-to-reorder feedback (the arrow buttons stay as the keyboard path). */
+  .stage-col.stage-dragging { opacity: 0.4; }
+  .stage-col.stage-drop-before { box-shadow: var(--stripe-start); }
+  .stage-col.stage-drop-after  { box-shadow: var(--stripe-end); }
+  .stage-name {
+    background: var(--surface); color: var(--text); border: 1px solid var(--control-border);
+    border-radius: var(--r-sm); padding: var(--space-1) var(--space-1-5); font-size: var(--fs-base); font-family: inherit;
+    font-weight: var(--fw-semibold); width: 100%;
+  }
+  .stage-name:focus { border-color: var(--accent); }
+  .stage-cat {
+    background-color: var(--surface); color: var(--text); border: 1px solid var(--control-border);
+    border-radius: var(--r-sm); padding: var(--space-1) var(--space-5) var(--space-1) var(--space-1-5); background-position: right 8px center;
+    font-size: var(--fs-sm); font-family: inherit; width: 100%;
+  }
+  .stage-cat:focus { border-color: var(--accent); }
+  .stage-col-meta {
+    font-family: var(--font-mono); font-size: var(--fs-sm); color: var(--text-faint); letter-spacing: 0.05em;
+  }
+  .stage-col-body { padding: var(--space-2); display: flex; flex-direction: column; gap: var(--space-1-5); flex: 1; min-height: 44px; }
+  .stage-col-body.drag-over { background: var(--accent-tint); outline: 1px dashed var(--accent); outline-offset: -3px; }
+  .status-card {
+    background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-sm);
+    padding: var(--space-1-5) var(--space-2); display: flex; flex-direction: column; gap: var(--space-1); cursor: grab;
+  }
+  .status-card:active { cursor: grabbing; }
+  .status-card.dragging { opacity: 0.4; }
+  .status-card.is-retired { opacity: 0.62; border-style: dashed; }
+  /* A live board column with no current tickets — real, just empty (not retired). A
+     dashed edge signals "no items here yet" without the greyed-out retired treatment. */
+  .status-card.is-empty-column { border-style: dashed; }
+  .status-card-top { display: flex; align-items: center; justify-content: space-between; gap: var(--space-1-5); }
+  .status-card-name { font-size: var(--fs-base); color: var(--text); font-weight: var(--fw-medium); }
+  .status-card-grip { color: var(--text-faint); font-size: var(--fs-sm); cursor: grab; flex-shrink: 0; }
+  .status-card-meta { font-family: var(--font-mono); font-size: var(--fs-sm); color: var(--text-faint); letter-spacing: 0.05em; }
+  /* Drag is the primary interaction; the Move-to menu is a keyboard fallback that
+     stays out of the way until you hover or focus the card (it's still focusable, so
+     keyboard users reveal it on Tab). Keeps the columns clean — no menu per card.
+     Reveal is OPACITY ONLY — the select's slot stays permanently reserved. A
+     max-height 0→32px expand would grow the card under the pointer: hovering near a card's
+     bottom edge would resize the column, move the boundary out from under the cursor,
+     un-hover, collapse, re-hover — an oscillating jitter. Hover must never change layout. No visibility:hidden either —
+     Tab onto the hidden select is exactly what fires :focus-within for keyboard. */
+  .status-move {
+    background-color: var(--surface-2); color: var(--text-dim); border: 1px solid var(--control-border);
+    border-radius: var(--r-sm); padding: var(--space-1) var(--space-5) var(--space-1) var(--space-1); background-position: right 5px center;
+    font-size: var(--fs-xs); font-family: inherit;
+    opacity: 0; margin-top: var(--space-1); pointer-events: none;
+    transition: opacity var(--dur-fast) var(--ease);
+  }
+  .status-card:hover .status-move,
+  .status-card:focus-within .status-move {
+    opacity: 1; pointer-events: auto;
+  }
+  .status-move:focus { border-color: var(--accent); }
+  .stage-editor-note {
+    font-size: var(--fs-sm); color: var(--text-dim); line-height: var(--lh-normal);
+    background: var(--surface-2); border: 1px solid var(--border); border-left: 2px solid var(--accent-4);
+    border-radius: var(--r-sm); padding: var(--space-2); margin-bottom: var(--space-3); max-width: 780px;
+  }
+  .stage-editor-note strong { color: var(--text); font-weight: var(--fw-semibold); }
+  .stage-col-empty { font-size: var(--fs-xs); color: var(--text-faint); font-style: italic; padding: var(--space-1-5) var(--space-1); text-align: center; }
+  .override-hint {
+    font-size: var(--fs-xs);
+    text-transform: none;
+    letter-spacing: 0;
+    color: var(--text-faint);
+    font-family: inherit;
+  }
+  .override-intro {
+    font-size: var(--fs-base);
+    color: var(--text-dim);
+    line-height: var(--lh-normal);
+    margin: 0 0 var(--space-3);
+    max-width: 780px;
+  }
+  .override-intro strong { color: var(--text); font-weight: var(--fw-semibold); }
+  .override-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+    gap: var(--space-2) var(--space-3);
+    margin-bottom: var(--space-3);
+  }
+  /* Stage-editor MODAL — the workflow editor pulled out of the controls so its
+     cards-in-columns layout gets horizontal room. Modal (backdrop + focus trap). */
+  .stage-editor-modal {
+    position: fixed; top: 50%; left: 50%;
+    transform: translate(-50%, -50%);
+    width: min(1100px, 95vw); max-height: 90vh;
+    background: var(--bg); border: 1px solid var(--border); border-radius: var(--r-lg);
+    z-index: var(--z-modal); box-shadow: var(--shadow-modal);
+    display: none; flex-direction: column; overflow: hidden;
+  }
+  .stage-editor-modal.open { display: flex; }
+  .stage-editor-modal-header {
+    display: flex; justify-content: space-between; align-items: center;
+    padding: var(--space-4) var(--space-5); border-bottom: 1px solid var(--border); background: var(--surface-2); flex-shrink: 0;
+  }
+  .stage-editor-modal-header h3 { font-family: var(--font-display); font-size: var(--fs-lg); margin: 0; font-weight: var(--fw-semibold); }
+  .stage-editor-modal-body { padding: var(--space-4) var(--space-5) var(--space-5); overflow: auto; flex: 1; }

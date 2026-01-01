@@ -1,0 +1,10 @@
+{
+  "_comment": "FROZEN — do not regenerate. The versioned flowDash.cachedCsv.* localStorage keys an older app version wrote so a reload rehydrates the last upload. loadCachedCsv reads text + name + dateOrder. dateOrder='dmy' differs from the slashDateOverride default (null) so a dropped read fails the test. See fixtures/frozen-saves/README.md.",
+  "keys": {
+    "flowDash.cachedCsv.v1": "Issue key,Issue Type,Summary,Status,Status Category,Resolution,Priority,Created,Resolved\nCCH-1,Story,Alpha,Done,Done,Done,High,01/Feb/25 9:00 AM,10/Feb/25 5:00 PM\nCCH-2,Bug,Beta,In Progress,In Progress,,Medium,05/Feb/25 9:00 AM,\nCCH-3,Story,Gamma,To Do,To Do,,Low,08/Feb/25 9:00 AM,\n",
+    "flowDash.cachedCsv.name": "cached-frozen.csv",
+    "flowDash.cachedCsv.loadedAt": "2025-02-21T10:00:00.000Z",
+    "flowDash.cachedCsv.dateOrder": "dmy"
+  },
+  "expect": { "rowCount": 3, "name": "cached-frozen.csv", "slashDateOverride": "dmy" }
+}

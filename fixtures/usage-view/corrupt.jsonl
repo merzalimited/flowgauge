@@ -1,0 +1,3 @@
+{"kind":"header","schema":1,"displayName":null}
+{"kind":"turn","runtime":"claude-code","turnId":"req_ok","sessionId":"00000001-0000-4000-8000-000000000001","timestamp":"2026-09-10T10:00:00.000Z","model":"claude-opus-5","inputTokens":1,"outputTokens":1,"outputRecorded":true,"outputSource":"transcript","cacheReadTokens":0,"cacheWrite5mTokens":0,"cacheWrite1hTokens":0,"cacheWriteTokens":null,"thinkingTokens":null,"thread":"main","agentType":null,"workingDirectory":"/home/test/app","branch":"main","repository":"github.com/acme/app","repositoryRule":"remote"}
+{"kind":"turn","runtime":"claude-code","turnId":"req_cut

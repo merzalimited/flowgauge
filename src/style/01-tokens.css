@@ -1,0 +1,240 @@
+  :root {
+    --bg: var(--standard-bg);
+    /* RGB channels of --bg for the translucent sticky-chrome wash. */
+    --bg-rgb: 14 17 22;
+    /* RGB channels of white for hover lifts and soft hairlines on the dark surface. */
+    --wash-rgb: 255 255 255;
+    /* The standard look's own copies of the tokens chart ink, on a canvas or not, and copied images
+       read: they never take a runtime theme, so a chart is the same whichever look the page wears. */
+    --standard-bg: #0e1116;
+    --standard-accent-rgb: 108 145 194;
+    --standard-surface: #161b22;
+    --standard-border: #2a3340;
+    --standard-text: #e6edf3;
+    --github-mark-color: #fff;
+    --standard-text-dim: #8b96a5;
+    --standard-text-faint: #919cab;
+    --surface: var(--standard-surface);
+    --surface-2: #1c232d;
+    --border: var(--standard-border);
+    --control-border: var(--text-faint); /* resting boundary of form controls and the scrollbar thumb; clears 3:1 on every surface */
+    --text: var(--standard-text);
+    --text-dim: var(--standard-text-dim);
+    /* Themed-select chevron. A data-URI image cannot read currentColor or var(), so each
+       theme carries its own copy stroked in that theme's --text-dim hex. */
+    --select-caret: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2.5 4.5 6 8l3.5-3.5' fill='none' stroke='%238b96a5' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+    --text-faint: var(--standard-text-faint);
+    /* Brand-accent channels for chrome tints via rgb(var(--accent-rgb) / a).
+       Monte Carlo data blue (--accent-4) keeps its own --accent-4-rgb channels;
+       workflow categories use the independent --cat-*-rgb palette. Keeping these
+       separate lets the brand accent change without changing chart meanings. */
+    --accent-rgb: var(--standard-accent-rgb);
+    --accent: #6c91c2;
+    /* Hover-lighten of the brand accent for filled accent buttons (dark text on a
+       blue fill, so a lighter blue reads in both themes). One token so a re-tune is
+       one edit: .btn-primary's hover references it. */
+    --accent-hover: #84a8d6;
+    /* Pressed (:active) shade of the brand accent for filled accent buttons. */
+    --accent-pressed: #5f83b3;
+    /* Accent used as TEXT / state indicators. Equals --accent in dark mode (so
+       dark is byte-for-byte unchanged), but darkens in the light block below:
+       the brand blue fails WCAG AA as text on white (~3.3:1). Brand fills, borders,
+       and the ambient glow keep --accent in both themes. */
+    --accent-text: #6c91c2;
+    /* Ink on a saturated brand accent fill, in both themes. */
+    --on-accent: #0e1116;
+    /* Faint accent wash for badges, selected rows and hover states. */
+    --accent-tint: rgb(var(--accent-rgb) / 0.12);
+    --accent-2: #2a9d8f;
+    /* RGB channels of --accent-2 for the teal ambient glow. */
+    --accent-2-rgb: 42 157 143;
+    /* Monte Carlo histogram data blue coincides with the brand accent but is
+       retuned independently. Workflow categories use their own palette. */
+    --accent-4: #6c91c2;
+    --accent-4-rgb: 108 145 194;
+    /* --p50 to --p95 colour a position on the fast-to-slow scale and nothing else, except the bug chart's
+       Opened and Closed bars and the Abandoned over time bars, which take --p95 and --p50 to say bad and
+       good. --good, --warn and --bad colour application state on chrome; --bad and --warn also mark an
+       Act or Watch verdict.
+       A figure with no verdict mark carries no state colour. */
+    --good: #6bbf89;
+    --warn: #e9c46a;
+    --bad: #e76f51;
+    --p50: #6bbf89;
+    --p70: #a8c878;
+    --p85: #e9c46a;
+    --p95: #e76f51;
+    /* RGB channels for the percentile hues — one knob for the translucent tints
+       (rgb(var(--pNN-rgb) / a)) so the MC-calendar + detail age-band washes follow
+       the opt-in CVD swap. Canvas data ink reads these channels through pctHex() /
+       pctRgba() in 06b-chart-theme.js, refreshed by applyAppearance(); no JS copy exists. */
+    --p50-rgb: 107 191 137;
+    --p70-rgb: 168 200 120;
+    --p85-rgb: 233 196 106;
+    --p95-rgb: 231 111 81;
+    /* ── Confidence-keyed aliases ───────────────────────────────────────────
+       On forecast surfaces (Monte Carlo forecasts, the SLE tile) a confidence
+       level takes its colour from the percentile scale reversed: 95% sits at
+       the fast end (--p50), 50% at the slow end (--p95). Diagnostic surfaces
+       (scatter, histogram, aging) keep the rank-keyed --pNN mapping, where the
+       high percentile is the slow tail. Aliases reference --pNN so the
+       light-mode text-grade overrides flow through automatically. Canvas reads
+       the same mapping through mcConfColor() / mcConfText() in
+       06b-chart-theme.js; no JS copy of the colours exists. */
+    --conf50: var(--p95);
+    --conf70: var(--p85);
+    --conf85: var(--p70);
+    --conf95: var(--p50);
+    /* Workflow category palette as RGB channels: the CFD bands, the bug-status chart,
+       the quality legend and the stage-column tops. Categories stay separate from
+       percentile ink. Then the chart grid, the theme-static chart neutrals, and the breakdown
+       group palette (--bd-1..6, --bd-other). Charts read all of these through
+       06b-chart-theme.js, refreshed by applyAppearance(); no JS copy exists. */
+    --cat-todo-rgb: 94 158 223;
+    --cat-active-rgb: 159 140 244;
+    --cat-wait-rgb: 222 120 176;
+    --cat-done-rgb: 55 183 200;
+    --cat-abandoned-rgb: 138 148 165;
+    --chart-grid: rgba(138, 150, 165, 0.12);
+    --chart-neutral-rgb: 84 94 108;
+    --chart-neutral-soft-rgb: 139 150 165;
+    --chart-neutral-faint-rgb: 145 156 171;
+    --chart-neutral-exception-rgb: var(--chart-neutral-faint-rgb);
+    --bd-1-rgb: 159 140 244;
+    --bd-2-rgb: 55 183 200;
+    --bd-3-rgb: 222 120 176;
+    --bd-4-rgb: 94 158 223;
+    --bd-5-rgb: 178 97 190;
+    --bd-6-rgb: 174 215 245;
+    --bd-other-rgb: 138 148 165;
+    /* Repository token flows use theme-static plot ink and their own source and outcome palette. */
+    --usage-flow-height: 220px;
+    --usage-turn-stack-height: calc(var(--usage-flow-height) / 2);
+    --usage-flow-surface: #181818;
+    --usage-flow-popover: #2d2d2d;
+    --usage-flow-text: #fff;
+    --usage-flow-muted: #d2d2d2;
+    --usage-flow-codex: #4c8df6;
+    --usage-flow-claude: #d6906f;
+    --usage-flow-antigravity: #a98cf0;
+    --usage-flow-unknown: #929eae;
+    --usage-flow-matched: var(--usage-flow-claude);
+    --usage-flow-other: #70d689;
+    --usage-flow-unlinked: #de78b0;
+    --usage-flow-default: var(--usage-flow-codex);
+    --usage-flow-orange-idle: 0.28;
+    --usage-flow-blue-idle: 0.19;
+    --usage-flow-active: 0.7;
+    --usage-flow-dim: 0.04;
+    --usage-flow-endpoint-dim: 0.16;
+    /* Usage heatmap ramp, quiet to peak: opaque steps that rise and clear 3:1 against the quiet step in every appearance. */
+    --usage-heat-0: #2a3340;
+    --usage-heat-1: #2c384a;
+    --usage-heat-2: #3d506a;
+    --usage-heat-3: #526e92;
+    --usage-heat-4: #688bba;
+    /* Modal and detail backdrop. */
+    --backdrop: rgb(0 0 0 / 0.4);
+    /* ── Design tokens ──────────────────────
+       Spacing: every padding, margin, gap and inset reads a step, a calc()
+       of steps or a registered component property; a 1px hairline nudge is
+       the one literal. Radius: xs swatches · sm controls ·
+       md inner panels/popovers · lg cards/modals · pill fully-rounded
+       (50% stays literal — circles are geometry, not scale). Type: fixed
+       11-step scale; any font-size off it is a stray (tests/design-tokens
+       enforces this). Chart.js `family:`/`size:` configs stay literal —
+       CSS var() doesn't resolve inside canvas font strings. */
+    --space-0-5: 2px;
+    --space-1: 4px;
+    --space-1-5: 6px;
+    --space-2: 8px;
+    --space-3: 12px;
+    --space-4: 16px;
+    --space-5: 24px;
+    --space-6: 32px;
+    --space-7: 40px;
+    --r-xs: 3px;
+    --r-sm: 6px;
+    --r-md: 8px;
+    --r-lg: 12px;
+    --r-pill: 999px;
+    --fs-2xs: 9px;
+    --fs-xs: 10px;
+    --fs-sm: 11px;
+    --fs-base: 12px;
+    --fs-md: 14px;
+    --fs-lg: 17px;
+    --fs-xl: 20px;
+    --fs-2xl: 24px;
+    --fs-3xl: 28px;
+    --fs-4xl: 32px;
+    --fs-5xl: 36px;
+    /* Storefront hero only — a confident display size for the app's front door.
+       Above the SLE-headline 5xl on purpose; the type-scale test reads up to 5xl,
+       so this extra step is invisible to it while the stylesheet walk still accepts
+       var(--fs-6xl). Drops to --fs-3xl on mobile. */
+    --fs-6xl: 44px;
+    --font-ui: 'Inter Tight', -apple-system, BlinkMacSystemFont, sans-serif;
+    --font-display: 'Fraunces', serif;
+    --font-mono: 'JetBrains Mono', monospace;
+    --fw-regular: 400;
+    --fw-medium: 500;
+    --fw-semibold: 600;
+    --fw-bold: 700;
+    /* For --font-display only: Inter Tight and JetBrains Mono ship 400 to 700. */
+    --fw-extrabold: 800;
+    --lh-none: 1;
+    --lh-tight: 1.2;
+    --lh-snug: 1.4;
+    --lh-normal: 1.5;
+    --lh-relaxed: 1.6;
+    /* Readable text-column cap for the storefront prose blocks (the privacy line
+       and the reload-last-dataset prompt) so they share one measure and can't drift
+       apart. A max-width is geometry, which design-tokens.spec does not police, so a plain px
+       value is fine. */
+    --prose-max-w: 560px;
+    /* The one centred column the header row, the view-mode strip's content and main share. */
+    --shell-max: 1340px;
+    /* Button chrome: the disabled fade. */
+    --disabled-opacity: 0.5;
+    /* Motion: hover and fade, panel and fold, entrance rise, the indeterminate sweep, the
+       entrance stagger step, and the reduced-motion reset's instant duration and delay.
+       A written timing function is always --ease (Material 3 standard easing). */
+    --dur-fast: 120ms;
+    --dur-base: 250ms;
+    --dur-slow: 450ms;
+    --dur-sweep: 1100ms;
+    --dur-stagger: 60ms;
+    --dur-instant: 0.01ms;
+    --delay-instant: -1ms;
+    --ease: cubic-bezier(0.2, 0, 0, 1);
+    /* Layer: the stacking ladder, lowest to highest. --z-local is a component-local raise
+       inside its own stacking context, never a global rung; tips sit above modals on purpose. */
+    --z-local: 1;
+    --z-sticky: 90;
+    --z-popover: 95;
+    --z-dock: 96;
+    --z-float: 110;
+    --z-drawer: 160;
+    --z-backdrop: 200;
+    --z-modal: 201;
+    --z-tip: 1000;
+    /* Elevation: raised sits on the page, overlay floats over it, modal takes the screen.
+       The light block carries a lighter variant of each. Raised stays spread-free so a
+       raised card's shadow fits its row's 4px padding. */
+    --shadow-raised: 0 1px 3px rgb(0 0 0 / 0.45);
+    --shadow-overlay: 0 16px 40px rgb(0 0 0 / 0.5);
+    --shadow-modal: 0 24px 64px rgb(0 0 0 / 0.6);
+    /* Backdrop blur behind the frosted sticky chrome. */
+    --blur-chrome: 10px;
+    /* Edge: rings and stripes follow the theme through their colour tokens. */
+    --focus-ring: var(--accent-text);
+    --ring-focus: 0 0 0 2px var(--focus-ring);
+    --ring-accent: 0 0 0 2px var(--accent);
+    --ring-selected: inset 0 0 0 1px var(--accent-text);
+    --ring-border: inset 0 0 0 1px var(--border);
+    --ring-surface: 0 0 0 3px var(--surface);
+    --stripe-start: inset 3px 0 0 0 var(--accent);
+    --stripe-end: inset -3px 0 0 0 var(--accent);
+  }
+

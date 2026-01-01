@@ -1,0 +1,31 @@
+  /* ── Print — "Print / Save as PDF" via window.print(), no
+     library. Hides app chrome so only the dashboard content (KPIs + charts)
+     prints. Several hidden elements carry a runtime INLINE display style
+     (#viewmodeStrip, #dashboardContent) that a stylesheet rule can only beat
+     with !important — so every rule here uses it. #dashboardContent/#main/
+     #kpiRow are deliberately NOT touched: when printing with data loaded,
+     JS has already shown them via inline style, and forcing them would
+     wrongly show the empty-state's sibling before data loads. */
+  @media print {
+    header, #viewmodeStrip, .snapshot-panel, #tooltipPopover, #iconTip, #tweaksPanel,
+    .tweaks-panel, #detailPanel, .detail-panel-backdrop, .stage-editor-modal,
+    #emptyState, footer.page-footer, .filters-drawer,
+    .chart-copy-btn, .coach-ai-bubble, .coach-ai, #usageCostWaterfall {
+      display: none !important;
+    }
+    /* Charts are transparent canvases — without the theme surface behind
+       them a dark-theme print loses its labels, same problem the PNG
+       export fixes. */
+    .card { break-inside: avoid; box-shadow: none !important; background: var(--surface) !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+    .flow-bar-frame, #bugCardSnapshot { break-inside: avoid; }
+    #parentItemsCard { break-inside: auto; }
+    #parentItemsCard .usage-table-wrap { container-type: normal; max-height: none; overflow: visible; }
+    .parent-items-table { min-width: 0; overflow-wrap: anywhere; }
+    .parent-items-table thead th { position: static; }
+    .parent-items-table tr { break-inside: avoid; }
+    .flow-bar-frame .flow-bar-hint { display: none; }
+    .flow-bar-frame .flow-bar-print-note { display: block; }
+    .flow-bar-frame .flow-bar-viewport { overflow: visible; }
+    .flow-bar-frame .flow-bar-plot { min-width: 0 !important; }
+    @page { margin: 12mm; }
+  }

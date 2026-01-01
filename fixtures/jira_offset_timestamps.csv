@@ -1,0 +1,4 @@
+Key,Issue Type,Status,Status Category,Status Category Changed,Created,Resolved,Resolution,Labels,Project,Custom field (Flagged),Status Transition.from,Status Transition.to,Status Transition.date,Status Transition.authorDisplayName
+CS-1,Bug,Done,Done,2025-05-28T23:30:00.000+0300,2025-05-20T09:15:00.000+0300,2025-05-28T23:30:00.000+0300,Done,,CS,,Backlog,In Progress,2025-05-22T17:45:00.000+0300,Alex Rivera
+CS-2,Story,In Progress,In Progress,2025-06-02T11:00:00.000+0300,2025-05-21T08:00:00.000+0300,,,,CS,,Backlog,In Progress,2025-05-23T10:30:00.000+0300,Priya Nair
+CS-3,Task,Done,Done,2025-06-03T22:10:00.000+0300,2025-05-25T14:00:00.000+0300,2025-06-03T22:10:00.000+0300,Done,,CS,,In Progress,Done,2025-05-26T16:00:00.000+0300,Sam Okafor

@@ -1,0 +1,267 @@
+  /* Connect: the Connect a source card, the live Jira board and GitHub, and their header chips. */
+  /* "Connect a source" card (DESKTOP only — JS-injected when IS_DESKTOP, absent on web): a rail
+     of source tabs beside a pane showing the picked source's panel (.live-connect, Jira or GitHub).
+     The card carries the chrome, so the panels inside it read as one surface. */
+  .connect-source {
+    width: min(640px, 100%); box-sizing: border-box;
+    display: grid; grid-template-columns: 180px 1fr;
+    text-align: left; overflow: hidden; overflow: clip;   /* clip makes no scroll box, so the rail can stick;
+                                                          a webview without clip keeps hidden */
+    background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-lg);
+    box-shadow: var(--shadow-raised);
+  }
+  .connect-source-rail {
+    padding: var(--space-3);
+    background: var(--surface-2); border-right: 1px solid var(--border);
+  }
+  /* The title and tabs stick while the pane scrolls: the capped row in a tall window, the page
+     below the sticky header in a short one. The rail column still runs the card's full height. */
+  .connect-source-rail-content {
+    display: flex; flex-direction: column; gap: var(--space-1);
+    position: sticky; top: calc(var(--chrome-h, 0px) + var(--space-3));
+  }
+  .connect-source-title { font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--text-dim); padding: var(--space-1) var(--space-2) var(--space-2); }
+  .connect-source-tabs { display: flex; flex-direction: column; gap: var(--space-1); }
+  .connect-source-tab {
+    display: flex; flex-direction: column; gap: var(--space-0-5); text-align: left; font: inherit; cursor: pointer;
+    padding: var(--space-2); background: transparent; border: 0; border-radius: var(--r-md);
+  }
+  .connect-source-tab:hover { background: rgb(var(--wash-rgb) / 0.03); }
+  .connect-source-tab[aria-selected="true"] { background: var(--surface); box-shadow: var(--stripe-start); }
+  .connect-source-tab:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+  .connect-source-name { font-weight: var(--fw-semibold); color: var(--text); }
+  .connect-source-name, .connect-source-heading { display: flex; align-items: center; gap: var(--space-2); }
+  .connect-source-name .icon { width: 16px; height: 16px; }
+  .connect-source-heading .icon { width: 20px; height: 20px; }
+  .connect-source .icon:has(use[href="#icon-github-mark"]) { color: var(--github-mark-color); }
+  .connect-source-caption { font-size: var(--fs-sm); color: var(--text-dim); line-height: var(--lh-snug); }
+  /* Top padding matches the rail's so the pane heading lines up with the rail title; the saved
+     height keeps the Jira panel inside the connect row at 892px of page. */
+  .connect-source-pane { padding: var(--space-3) var(--space-4); min-width: 0; }
+  .live-connect h3 { margin: 0 0 var(--space-1); font-size: var(--fs-lg); }
+  #liveConnectSignIn[hidden], #liveConnectedRow[hidden] { display: none; }
+  .live-connected-row { display: flex; align-items: flex-start; justify-content: space-between; flex-wrap: wrap; gap: var(--space-2); margin-top: var(--space-3); }
+  .live-connected-identity { min-width: 0; flex: 1 1 200px; }
+  .live-connected-site { display: block; overflow-wrap: anywhere; font-size: var(--fs-sm); color: var(--text-dim); }
+  #liveCredentialSaved[hidden] { display: none; }
+  .live-credential-saved { margin-top: var(--space-1); font-size: var(--fs-sm); color: var(--text-dim); line-height: var(--lh-snug); }
+  .live-credential-saved details { margin-top: var(--space-1); }
+  .live-credential-saved summary { width: fit-content; min-height: 24px; cursor: pointer; }
+  .live-credential-saved summary:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+  .live-credential-saved p { margin: var(--space-1) 0 0; }
+  .live-connect-sub { margin: 0 0 var(--space-3); font-size: var(--fs-sm); color: var(--text-dim); line-height: var(--lh-normal); }
+  .live-connect-form { display: flex; flex-direction: column; gap: var(--space-2); }
+  .live-connect-form input {
+    width: 100%; box-sizing: border-box;
+    padding: var(--space-2); font: inherit; font-size: var(--fs-sm);
+    color: var(--text); background: var(--surface-2);
+    border: 1px solid var(--control-border); border-radius: var(--r-md);
+  }
+  .live-connect-form input:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+  .live-connect-form button { margin-top: var(--space-1); }
+  .live-connect-oauth { width: 100%; margin-bottom: var(--space-3); }
+  .live-connect-status { margin-top: var(--space-2); font-size: var(--fs-sm); color: var(--text-dim); min-height: 1.2em; }
+  .live-connect-status.live-connect-error { color: var(--bad); }
+  #liveConnectUseToken { margin-top: var(--space-2); }
+  .live-credential-notice .page-banner { margin: var(--space-2) 0 var(--space-3); font-size: var(--fs-base); }
+  .live-credential-notice .pb-body > span { display: block; }
+  .live-credential-notice .pb-body > button { margin-top: var(--space-2); }
+  .live-credential-notice .pb-body > button + button { margin-left: var(--space-2); }
+  .page-banner.live-credential-failed .pb-icon, .live-credential-failed .pb-body > span { color: var(--bad); }
+  /* Subtle footer affordance — a diagnostics utility, not a primary action (a .linklike). */
+  .live-connect-diag { margin-top: var(--space-2); font-size: var(--fs-sm); }
+  /* Live-pull progress (streamed per-issue over the ipc::Channel) + a Cancel button.
+     'changelog' phase fills the bar to done/total; 'listing' phase (no known total) gets
+     an indeterminate slide. Brand-blue fill on a faint track. */
+  .live-progress { margin-top: var(--space-3); }
+  .live-progress[hidden] { display: none; }
+  .live-progress-track {
+    width: 100%; height: 6px; overflow: hidden;
+    background: var(--border); border-radius: var(--r-pill);
+  }
+  .live-progress-fill {
+    height: 100%; width: 0;
+    background: var(--accent); border-radius: var(--r-pill);
+    transition: width var(--dur-base) var(--ease);
+  }
+  /* Light mode: --accent (#6c91c2) on the light --border track is ~2.1:1 (fails WCAG
+     1.4.11's 3:1 for a non-text indicator); the darker --accent-text (#3a5f8c) clears it.
+     Dark mode keeps --accent (~3.9:1 on the dark track, passes). */
+  [data-theme="light"] .live-progress-fill { background: var(--accent-text); }
+  .live-progress-indeterminate .live-progress-fill {
+    width: 35%;
+    animation: liveProgressSlide var(--dur-sweep) var(--ease) infinite;
+  }
+  @keyframes liveProgressSlide {
+    0% { margin-left: -35%; }
+    100% { margin-left: 100%; }
+  }
+  .live-progress-row {
+    display: flex; align-items: center; justify-content: space-between;
+    gap: var(--space-2); margin-top: var(--space-2);
+  }
+  .live-progress-count { font-size: var(--fs-sm); color: var(--text-dim); }
+  @media (prefers-reduced-motion: reduce) {
+    /* No known total → show a static half-filled bar instead of the slide. */
+    .live-progress-indeterminate .live-progress-fill { animation: none; width: 100%; margin-left: 0; opacity: 0.5; }
+  }
+  /* Non-destructive Refresh dock — a small card that floats over the LIVE board (top-level,
+     survives renderDashboard) so a Refresh never tears the dashboard down. Reuses the
+     .live-progress-* visuals; on cancel/empty/error it keeps the board and shows why + Dismiss. */
+  .live-refresh-dock {
+    position: fixed; z-index: var(--z-dock);   /* its own rung above every popover: a popover can be
+                                                 appended to body after the dock */
+    width: min(320px, calc(100vw - 32px));
+    padding: var(--space-3);
+    background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-lg);
+    box-shadow: var(--shadow-overlay);
+  }
+  .live-refresh-dock[hidden] { display: none; }
+  .live-refresh-dock-title { font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--text); }
+  .live-refresh-dock-title[hidden] { display: none; }
+  .live-refresh-dock .live-progress { margin-top: var(--space-2); }
+  /* During the pull the dedicated status region is empty — collapse it so the card stays tight
+     (it carries text only on a terminal cancel/empty/error). */
+  .live-refresh-dock .live-connect-status:empty { display: none; min-height: 0; margin-top: 0; }
+  .live-refresh-dismiss { margin-top: var(--space-2); }
+  .live-refresh-reconnect, #liveRefreshUseToken { margin-right: var(--space-2); }
+  /* Desktop cards use natural flow so cached recovery and short windows scroll as one page.
+     The ghost chart stays behind the card at the drop zone's floor. */
+  body:not(.has-data) .empty-state:has(.live-connect) { position: relative; }
+  /* Card present (desktop): top-align the copy so the hero + the Load-sample / Upload-CSV
+     CTAs stay anchored at the top, clear of the floating card. */
+  body:not(.has-data) .empty-state:has(.live-connect) h2 { margin-top: var(--space-4); }
+  /* The drop zone clips without scrolling, so the rail sticks to the page; as a flex item it must not
+     shrink to the viewport and clip the in-flow card. */
+  body:not(.has-data) .empty-state:has(#liveConnectStack) { flex: 1 0 auto; padding-bottom: var(--space-5); overflow: clip; }
+  body:not(.has-data) .empty-state #liveConnectStack {
+    position: relative; margin-top: var(--space-4);
+    width: min(672px, 100%); z-index: var(--z-local);   /* the 640px card, the padding below, and the 24px themed bar
+                                              the row takes when it scrolls; without it the scrollbar would
+                                              narrow the card */
+    display: flex; justify-content: center; align-items: flex-start;
+    animation: none;   /* the storefront-rise keyframe animates transform, which would fight the positioning */
+    padding: var(--space-1); box-sizing: border-box;   /* the card's shadow must fit within this padding:
+                                                         the scroll box clips anything beyond it */
+  }
+  /* Auto margins centre without fighting storefront-rise's transform. The absolute width
+     subtracts the padding box's 40px sides to retain the chart's in-flow width. */
+  body:not(.has-data) .empty-state:has(#liveConnectStack) .empty-state-chart {
+    position: absolute; bottom: 0; left: 0; right: 0; margin: 0 auto;
+    width: min(900px, calc(100% - 80px));
+  }
+  body:not(.has-data) .empty-state #liveConnectStack :is(.live-connect-status, button, input, select) { scroll-margin-bottom: var(--space-4); }
+  /* Tall uncached windows cap long board lists below the hero except while history confirmation is open. */
+  @media not all and (max-height: 891px) {
+    /* The view tab strip shows on the desktop start screen; the band below the drop zone gives back its 48px. */
+    body:not(.has-data) main:has(#liveConnectStack) { padding-bottom: var(--space-6); }
+    body:not(.has-data) .empty-state:has(#liveConnectStack):not(:has(#reloadCachedBtn)):not(:has(#github-continuation-preview:not([hidden]))) { flex: 1; padding-bottom: 0; }
+    body:not(.has-data) .empty-state:has(#liveConnectStack):not(:has(#reloadCachedBtn)):not(:has(#github-continuation-preview:not([hidden]))) #liveConnectStack {
+      --lc-top: clamp(264px, 30%, 392px);
+      position: absolute; left: 50%; top: var(--lc-top); transform: translateX(-50%);
+      margin-top: 0;
+      max-height: calc(100% - var(--lc-top) - var(--space-4)); overflow-y: auto;
+    }
+    body:not(.has-data) .empty-state:has(#liveConnectStack):not(:has(#reloadCachedBtn)):not(:has(#github-continuation-preview:not([hidden]))) .empty-state-chart {
+      position: static; bottom: auto; left: auto; right: auto; margin: auto 0 0;
+      width: min(900px, 100%);
+    }
+    body:not(.has-data) .empty-state:has(#liveConnectStack):not(:has(#reloadCachedBtn)):not(:has(#github-continuation-preview:not([hidden]))) #liveConnectStack :is(.live-connect-status, button, input, select) { scroll-margin-bottom: 0; }
+    /* The capped stack is the scroller here, and it sits below the header. */
+    body:not(.has-data) .empty-state:has(#liveConnectStack):not(:has(#reloadCachedBtn)):not(:has(#github-continuation-preview:not([hidden]))) .connect-source-rail-content { top: var(--space-3); }
+  }
+  /* GitHub card: the device code is the thing to read, so it gets display size. */
+  .github-code-row { display: flex; flex-direction: column; gap: var(--space-2); }
+  #githubConnectPanel [hidden] { display: none !important; }   /* the flex rows such as .github-code-row set display, so the attribute needs the override */
+  .github-user-code {
+    font-size: var(--fs-xl); letter-spacing: 0.12em; text-align: center;
+    padding: var(--space-2); background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--r-md);
+    user-select: all;
+  }
+  /* The copy icon sits inside the code box at its right edge, sized like the chart cards' copy
+     button; the code's inline padding keeps the centred code clear of it. */
+  .github-code-box { position: relative; }
+  .github-code-box .github-user-code { display: block; padding-inline: var(--space-7); }
+  .github-copy-btn { position: absolute; right: var(--space-2); top: 50%; transform: translateY(-50%); }
+  /* The variant class ties the copied cue with the variant hover rule, so it holds under the pointer. */
+  .btn-icon.github-copy-btn[data-copied] { color: var(--good); }
+  .github-copy-feedback { font-size: var(--fs-xs); color: var(--text-dim); text-align: right; line-height: var(--lh-snug); min-height: 1.4em; }
+  .github-actions { display: flex; gap: var(--space-2); flex-wrap: wrap; }
+  .github-actions .btn { flex: 1 1 auto; }
+  /* Project-first picker + board chooser + project-key fallback (shown after a successful connect). */
+  .live-project-chooser, .live-board-chooser, .live-project-fallback { display: flex; flex-direction: column; gap: var(--space-2); margin-top: var(--space-3); }
+  /* display:flex above would otherwise override the UA [hidden] rule → keep them hidden when toggled off. */
+  .live-project-chooser[hidden], .live-board-chooser[hidden], .live-project-fallback[hidden] { display: none; }
+  #github-continue-board, #github-continuation-use, #github-continuation-cancel { min-height: 24px; white-space: normal; }
+  /* The repository size estimate: a lead in --text, then the why and the next step in --text-dim. */
+  .github-estimate { display: flex; flex-direction: column; gap: var(--space-2); border-top: 1px solid var(--border); padding-top: var(--space-2); }
+  .github-estimate[hidden] { display: none; }
+  .github-estimate-lead { margin: 0; font-size: var(--fs-base); font-weight: var(--fw-semibold); color: var(--text); }
+  .github-estimate-body { margin: 0; font-size: var(--fs-sm); line-height: var(--lh-normal); color: var(--text-dim); }
+  .github-estimate:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+  .github-estimate .btn { min-height: 24px; white-space: normal; }
+  .live-board-label { font-size: var(--fs-sm); color: var(--text-dim); font-weight: var(--fw-semibold); }
+  .live-project-chooser input, .live-project-chooser select, .live-board-chooser input, .live-board-chooser select, .live-project-fallback input {
+    width: 100%; box-sizing: border-box;
+    padding: var(--space-2); font: inherit; font-size: var(--fs-sm);
+    color: var(--text); background: var(--surface-2);
+    border: 1px solid var(--control-border); border-radius: var(--r-md);
+  }
+  .live-project-chooser select, .live-board-chooser select { padding: 0; }
+  .live-project-chooser select option, .live-board-chooser select option { padding: var(--space-1) var(--space-2); }
+  .live-project-chooser input:focus-visible, .live-project-chooser select:focus-visible, .live-board-chooser input:focus-visible, .live-board-chooser select:focus-visible, .live-project-fallback input:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+  /* What a GitHub Project holds that Flowgauge cannot use: a quiet disclosure list
+     under the Load control, in the panel's own muted copy rather than UA bullets. */
+  .github-project-counts { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-1); font-size: var(--fs-sm); color: var(--text-dim); }
+  /* display:flex above would otherwise override the UA [hidden] rule (see the chooser note). */
+  .github-project-counts[hidden] { display: none; }
+  /* The read-disclosure's Map labels editor: a compact label → type table and its Apply. */
+  .github-label-types { border-collapse: collapse; font-size: var(--fs-sm); margin: var(--space-1-5) 0; }
+  .github-label-types th { text-align: left; font-weight: var(--fw-semibold); color: var(--text); }
+  .github-label-types th, .github-label-types td { padding: var(--space-1) var(--space-3) var(--space-1) 0; }
+  .github-label-types input { background: var(--surface-2); border: 1px solid var(--control-border); border-radius: var(--r-sm); color: var(--text); font: inherit; padding: var(--space-1) var(--space-2); width: 12em; }
+  .github-label-types input:hover, .github-label-types input:focus { border-color: var(--accent); }
+  /* Live-board chip (DESKTOP live-Jira only; injected). Reuses .snapshot-btn — a "live"
+     dot + the current board name (user-controlled, so ellipsis-clamped) + a caret.
+     Hidden via inline display:none until renderLiveBoardControl shows it. */
+  .live-board-btn { max-width: 220px; }
+  .live-board-btn .live-dot {
+    width: 7px; height: 7px;
+    border-radius: 50%;
+    background: var(--good);
+    flex-shrink: 0;
+  }
+  .live-board-btn .live-board-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    max-width: 150px;
+  }
+  /* The Change board / Disconnect popover — reuses .snapshot-panel chrome (position/open
+     transition/z-tier), narrowed to a short menu. Two classes, so the width beats the later
+     .snapshot-panel rule; JIRA_CHIP.anchor anchors with the same 240px. */
+  .snapshot-panel.live-board-menu { width: 240px; padding: var(--space-1-5); }
+  .live-board-action {
+    display: block;
+    width: 100%;
+    text-align: left;
+    background: transparent;
+    border: none;
+    color: var(--text);
+    padding: var(--space-2) var(--space-3);
+    border-radius: var(--r-sm);
+    font: inherit;
+    font-size: var(--fs-base);
+    cursor: pointer;
+  }
+  .live-board-action:hover { background: var(--accent-tint); }
+  .live-board-action-danger { color: var(--bad); }
+  /* The GitHub chip's menu: the connected line, a running CI read's progress and stop, the
+     two actions, then the status sentence the card would otherwise show. Two classes, so the width beats the later
+     .snapshot-panel rule; GITHUB_CHIP.anchor anchors with the same 300px. */
+  .snapshot-panel.github-chip-menu { width: 300px; }
+  .github-chip-line { margin: 0; padding: var(--space-2) var(--space-3) var(--space-1); font-size: var(--fs-sm); color: var(--text-dim); }
+  .github-chip-menu .live-progress { margin: 0; padding: 0 var(--space-3) var(--space-1-5); }
+  .github-chip-status { padding: 0 var(--space-3) var(--space-1-5); }
+  .github-chip-status:empty { display: none; min-height: 0; margin-top: 0; }
+  #githubChipMenu [hidden] { display: none !important; }

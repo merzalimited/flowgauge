@@ -1,0 +1,33 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "types": [
+      "node"
+    ],
+    "module": "nodenext",
+    "moduleResolution": "nodenext",
+    "moduleDetection": "auto",
+    "skipLibCheck": true,
+    "lib": [
+      "ES2024"
+    ]
+  },
+  "files": [
+    "eslint-plugin-html.d.ts",
+    "../../eslint.config.mjs",
+    "../../playwright.config.ts",
+    "fixed-temp-paths.mjs",
+    "../build-concat.mjs",
+    "../build-demo.mjs",
+    "../mangle-toplevel.mjs",
+    "../vendor-sync.mjs",
+    "../ensure-desktop-frontend-dir.mjs",
+    "../rust-licenses.mjs",
+    "../release-smoke-absent.mjs",
+    "concat-identity.mjs",
+    "design-token-sheet.mjs",
+    "node-floor.mjs",
+    "test-run-isolation.mjs",
+    "rust-licenses.mjs"
+  ]
+}

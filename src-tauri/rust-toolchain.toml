@@ -1,0 +1,7 @@
+# The one Rust version the desktop crate is built, formatted, linted, and tested with. rustup reads
+# this file for any cargo run inside src-tauri/, and both CI workflows install from it. Bump it through
+# the vendor bump procedure.
+[toolchain]
+channel = "1.98.1"
+components = ["clippy", "rustfmt"]
+profile = "minimal"

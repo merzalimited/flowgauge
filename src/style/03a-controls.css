@@ -1,0 +1,404 @@
+  /* Controls: the focus ring, the button, chip, segmented, themed-select and link-button grammars, and the Filters and settings drawer. */
+  /* Global keyboard-focus ring. Most custom-styled dark controls suppressed the
+     UA outline, leaving keyboard users with no visible focus (WCAG 2.4.7). The
+     :where() wrapper keeps specificity at 0 so any control with its own
+     :focus-visible (.connect-source-tab, tile actions …) still wins. */
+  :where(button, [role="button"], a[href], input, select, textarea, summary, [tabindex]):focus-visible {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: 2px;
+  }
+
+  /* Base button: .btn plus one variant (.btn-ghost, .btn-primary, .btn-icon) and the
+     optional .btn-danger tone. Keyboard focus is the global ring above; selected is
+     [aria-pressed="true"], or [aria-checked="true"] on a ghost switch, never a class. */
+  .btn { display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2);
+    padding: var(--space-1) var(--space-3); border: 1px solid transparent; border-radius: var(--r-sm);
+    font-family: var(--font-ui); font-size: var(--fs-sm); font-weight: var(--fw-semibold); line-height: var(--lh-tight);
+    color: var(--text); background: transparent; cursor: pointer; white-space: nowrap; flex: 0 0 auto;
+    transition: background-color var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease); }
+  .icon-sprite { display: none; }
+  .icon {
+    display: block; flex: none; width: 1.2em; height: 1.2em;
+    fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round;
+    pointer-events: none;
+  }
+  .icon.icon-sm { width: 1em; height: 1em; }
+  .btn-ghost { border-color: var(--border); color: var(--text-dim); }
+  .btn-ghost:hover:not(:disabled, [aria-disabled="true"], [aria-pressed="true"], [aria-checked="true"]) { color: var(--text); border-color: var(--text-dim); }
+  .btn-ghost:active:not(:disabled, [aria-disabled="true"]) { background: var(--surface-2); }
+  .btn-ghost[aria-pressed="true"], .btn-ghost[aria-checked="true"] { background: var(--accent-tint); border-color: var(--accent-text); color: var(--accent-text); }
+  .btn-primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+  .btn-primary:hover:not(:disabled, [aria-disabled="true"], [aria-pressed="true"]) { background: var(--accent-hover); border-color: var(--accent-hover); }
+  .btn-primary:active:not(:disabled, [aria-disabled="true"]) { background: var(--accent-pressed); border-color: var(--accent-pressed); }
+  .btn-primary[aria-pressed="true"] { border-color: var(--on-accent); }
+  /* Square from equal minimums (aspect-ratio yields to a narrow glyph), level with the labelled buttons. */
+  .btn-icon { position: relative; padding: var(--space-1); color: var(--text-dim);
+    min-inline-size: calc(1.2em + 2 * var(--space-1) + 2px); min-block-size: calc(1.2em + 2 * var(--space-1) + 2px); }
+  .btn-icon:not(.info-btn, .tt-close)::after, .cause-chip-remove::after, .file-chip__eject::after {
+    content: ''; position: absolute; left: 50%; top: 50%;
+    width: max(100%, var(--space-5)); height: max(100%, var(--space-5));
+    transform: translate(-50%, -50%);
+  }
+  .btn-icon:hover:not(:disabled, [aria-disabled="true"], [aria-pressed="true"]) { color: var(--text); }
+  .btn-icon:active:not(:disabled, [aria-disabled="true"]) { background: var(--surface-2); }
+  .btn-icon[aria-pressed="true"] { background: var(--accent-tint); color: var(--accent-text); }
+  /* A native 24px box: the shared copy button on chart cards, in every theme. */
+  .chart-copy-btn { min-inline-size: var(--space-5); min-block-size: var(--space-5); }
+  .btn-danger { color: var(--bad); border-color: var(--bad); }
+  .btn-danger:hover:not(:disabled, [aria-disabled="true"]), .btn-danger:active:not(:disabled, [aria-disabled="true"]) { background: var(--bad); border-color: var(--bad); color: var(--standard-bg); }
+  .btn:disabled, .btn[aria-disabled="true"] { opacity: var(--disabled-opacity); }
+  .btn[aria-disabled="true"] { cursor: progress; }
+  .btn:disabled { cursor: default; }
+  .btn[hidden] { display: none; }
+  /* Chip grammar: shape, surface and state. A chip's own rule adds type, layout and a named departure. */
+  .local-pill, .mc-stability-chip, .mc-bydate-mark, .bd-legend-chip, .coach-sev-tag, .coach-planned-tag, .export-tag,
+  .detail-age-band, .snapshot-row.current .snapshot-name::after,
+  .blocker-cluster-row::after, #phoneIntegrityCue,
+  .kpi-chip, .lt-chip, .inferred-badge, .restore-btn, .chart-date-btn, .limit-chip,
+  .filter-pill, .hidden-chip, .cause-chip, .file-chip, .board-switcher-source, .usage-pr-freshness {
+    display: inline-flex; align-items: center; gap: var(--space-1);
+    padding: var(--space-1) var(--space-2);
+    border: 1px solid var(--border); border-radius: var(--r-pill);
+    background: var(--surface-2); color: var(--text);
+  }
+  /* Tones: fill, edge and ink together. */
+  .inferred-badge, .restore-btn, .cause-chip-tag, .filter-pill.chart-date, .snapshot-row.current .snapshot-name::after {
+    background: var(--accent-tint); border-color: rgb(var(--accent-rgb) / 0.3); color: var(--accent-text); }
+  .local-pill { color: var(--good); }
+  .inferred-badge.confirmed { background: var(--surface-2); border-color: var(--border); color: var(--good); }
+  .detail-age-band.green {
+    background: rgb(var(--p50-rgb) / 0.1); border-color: rgb(var(--p50-rgb) / 0.3); color: var(--p50); }
+  .detail-age-band.amber {
+    background: rgb(var(--p85-rgb) / 0.1); border-color: rgb(var(--p85-rgb) / 0.3); color: var(--p85); }
+  .detail-age-band.red {
+    background: rgb(var(--p95-rgb) / 0.1); border-color: rgb(var(--p95-rgb) / 0.3); color: var(--p95); }
+  .coach-alert .coach-sev-tag, .mc-stability-unstable, .mc-bydate.p-low .mc-bydate-mark {
+    background: var(--bad); border-color: var(--bad); color: var(--standard-bg); }
+  .coach-warn .coach-sev-tag, .mc-stability-variable, .mc-stability-stalled, .mc-bydate.p-mid .mc-bydate-mark {
+    background: transparent; border-color: var(--warn); color: var(--warn); }
+  .mc-stability-stable, .mc-bydate.p-high .mc-bydate-mark { color: var(--text-dim); }
+  /* The drawing inside a verdict mark or a limitation chip is fixed at 13px and weight 2.6, so it stays legible beside 2xs type. */
+  .coach-sev-tag .icon, .mc-bydate-mark .icon, .mc-stability-chip .icon, .limit-chip .icon { width: 13px; height: 13px; stroke-width: 2.6; }
+  /* Count badge. */
+  .snapshot-btn .count, .coach-count {
+    min-width: var(--space-4); padding: 0 var(--space-1); border-radius: var(--r-pill); text-align: center; }
+  /* Interactive. Hover is the edge only: a heavier fill would cost the accent label its contrast. */
+  .local-pill, .kpi-chip, .lt-chip, .inferred-badge, .restore-btn, .chart-date-btn, .limit-chip { cursor: pointer;
+    transition: background-color var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease); }
+  .kpi-chip[aria-pressed="false"], .lt-chip[aria-pressed="false"] { background: transparent; color: var(--text-faint); }
+  .lt-chip[aria-pressed="true"] { border-color: var(--accent-text); }
+  :where(.local-pill, .kpi-chip, .lt-chip, .inferred-badge, .restore-btn, .chart-date-btn, .limit-chip):hover:not(:disabled) { border-color: var(--text-dim); }
+  /* An active chip's site rule outranks the :where() above, so its hover is restated at full specificity. */
+  .kpi-chip.active:hover:not(:disabled), .lt-chip[aria-pressed="true"]:hover:not(:disabled),
+  .chart-date-btn.is-active:hover:not(:disabled), .chart-date-clear:hover:not(:disabled) {
+    border-color: var(--text-dim); }
+  :where(.kpi-chip, .lt-chip)[aria-pressed="false"]:hover:not(:disabled) { color: var(--text); }
+  .inferred-badge:hover:not(:disabled), .restore-btn:hover:not(:disabled) { border-color: rgb(var(--accent-rgb) / 0.6); }
+  .inferred-badge.confirmed:hover:not(:disabled) { border-color: var(--text-dim); }
+  .local-pill:disabled, .kpi-chip:disabled, .lt-chip:disabled, .inferred-badge:disabled, .restore-btn:disabled, .chart-date-btn:disabled,
+  .chart-date-clear:disabled, .limit-chip:disabled {
+    opacity: var(--disabled-opacity); cursor: default; }
+  /* Limitation: a quiet mark at the foot of the tile whose figure it qualifies, never a verdict tone. */
+  .limit-row { margin-top: var(--space-2); }
+  .limit-chip { min-height: 24px; color: var(--text-dim); font-family: var(--font-ui); font-size: var(--fs-xs); }
+  /* Removable: a chip that always carries a trailing control, and the control itself. */
+  .filter-pill, .hidden-chip, .file-chip { gap: var(--space-2); padding-right: var(--space-1); }
+  .pill-x, .cause-chip-remove, .file-chip__eject {
+    display: inline-flex; align-items: center; justify-content: center; border: none; border-radius: var(--r-pill);
+    background: transparent; color: var(--text-faint); cursor: pointer;
+    transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease); }
+  :where(.pill-x, .cause-chip-remove, .file-chip__eject):hover:not(:disabled) { background: var(--surface); color: var(--text); }
+  .pill-x:disabled, .cause-chip-remove:disabled, .file-chip__eject:disabled { opacity: var(--disabled-opacity); cursor: default; }
+  /* Segmented controls: a track of options, one selected. Each family keeps its size and type. */
+  .tab-strip, .viewmode-toggle, .period-toggle, .kpi-seg, .coach-view-switch {
+    background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--r-md); }
+  .tab-strip button, .viewmode-toggle button, .period-toggle button, .kpi-seg button, .coach-view-btn {
+    background: transparent; border: none; color: var(--text-dim); cursor: pointer;
+    transition: background-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease); }
+  .tab-strip button, .viewmode-toggle button, .period-toggle button, .coach-view-btn { border-radius: var(--r-sm); }
+  :where(.tab-strip button, .viewmode-toggle button, .period-toggle button, .kpi-seg button, .coach-view-btn):hover:not(:disabled, .active, .is-active) { color: var(--text); }
+  .tab-strip button:disabled, .viewmode-toggle button:disabled, .period-toggle button:disabled, .kpi-seg button:disabled, .coach-view-btn:disabled {
+    opacity: var(--disabled-opacity); cursor: default; }
+  .tab-strip button.active, .coach-view-btn.is-active {
+    background: var(--surface); color: var(--accent-text); box-shadow: var(--shadow-raised), var(--ring-selected); }
+  .viewmode-toggle button.active, .period-toggle button.active {
+    background: var(--accent); color: var(--on-accent); box-shadow: var(--ring-selected); }
+  .period-toggle {
+    display: flex; gap: var(--space-1);
+    padding: var(--space-1);
+  }
+  .period-toggle button {
+    padding: var(--space-1) var(--space-3);
+    font-size: var(--fs-sm);
+    font-family: var(--font-mono);
+  }
+  .period-toggle button.active { font-weight: var(--fw-semibold); }
+  /* The Throughput Day, Week and Moving average, Theme and Scatter view options are native 24px boxes (WCAG 2.2 SC 2.5.8). */
+  .period-toggle button:is([data-period], [data-moving-average], [data-theme-val], [data-scatterview]) { min-block-size: var(--space-5); }
+  input[type="date"]::-webkit-calendar-picker-indicator { cursor: pointer; }
+  .controls {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--r-lg);
+    padding: var(--space-4) var(--space-5);
+    margin-bottom: var(--space-5);
+  }
+  .controls-header {
+    display: flex; justify-content: space-between; align-items: center;
+    margin-bottom: var(--space-4);
+  }
+  .controls-title {
+    font-family: var(--font-mono);
+    font-size: var(--fs-sm);
+    color: var(--text-faint);
+  }
+  .filters-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-3);
+  }
+  .filter {
+    display: flex; flex-direction: column; gap: var(--space-1-5);
+  }
+  .filter label {
+    font-size: var(--fs-xs);
+    color: var(--text-faint);
+    font-weight: var(--fw-semibold);
+    font-family: var(--font-mono);
+  }
+  .filter select, .filter input {
+    background: var(--surface-2);
+    color: var(--text);
+    border: 1px solid var(--control-border);
+    border-radius: var(--r-sm);
+    padding: var(--space-2);
+    font-size: var(--fs-base);
+    font-family: inherit;
+  }
+  .filter select:focus, .filter input:focus { border-color: var(--accent); }
+  .multi-select {
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: var(--r-sm);
+    padding: var(--space-1-5) var(--space-2);
+    font-size: var(--fs-base);
+  }
+  .multi-select-search {
+    box-sizing: border-box; width: 100%; min-height: 24px;
+    margin: 0 0 var(--space-1-5);
+  }
+  .multi-select-search::placeholder { color: var(--text-dim); opacity: 1; }
+  .multi-select-nomatch { padding: var(--space-0-5) var(--space-1); color: var(--text-faint); }
+  .multi-select-option {
+    display: flex; align-items: center; gap: var(--space-1-5);
+    padding: var(--space-0-5) var(--space-1);
+    cursor: pointer;
+    border-radius: var(--r-xs);
+  }
+  .multi-select-option[hidden], .multi-select-nomatch[hidden] { display: none; }
+  .multi-select-option:hover { background: rgb(var(--wash-rgb) / 0.04); }
+  .multi-select-option input { margin: 0; accent-color: var(--accent); }
+  .multi-select-option label { font-family: inherit; font-size: var(--fs-base); text-transform: none; letter-spacing: 0; color: var(--text); cursor: pointer; flex: 1; min-height: 24px; display: flex; align-items: center; overflow-wrap: anywhere; }
+  .multi-select-actions {
+    display: flex; gap: var(--space-2); padding: var(--space-1) var(--space-1) var(--space-1-5);
+    border-bottom: 1px solid var(--border);
+    margin-bottom: var(--space-1);
+  }
+  /* Themed single-choice selects draw the per-theme --select-caret chevron in place of
+     the browser arrow, which hugs the right edge and ignores padding. Each group rule
+     sets its own `background-position` inset (the .mc-input one lines the chevron up
+     with a date input's calendar icon) and a padding-right that keeps option text clear
+     of it. The group rules set background-color, never the `background` shorthand,
+     which would reset this image. Listbox selects (size > 1 or multiple) keep their native rendering. */
+  :is(.mc-sprint-control, .mc-input, .mc-forecast-picker, .completion-rule, .coach-ai-row) select,
+  .stage-cat, .status-move, .engineering-repository-select {
+    -webkit-appearance: none;
+    appearance: none;
+    background-image: var(--select-caret);
+    background-repeat: no-repeat;
+    background-size: 12px;
+  }
+  .completion-rule {
+    display: flex; gap: var(--space-3); align-items: center;
+    background: var(--surface-2);
+    padding: var(--space-2) var(--space-3);
+    border-radius: var(--r-sm);
+    border: 1px solid var(--border);
+  }
+  .completion-rule label {
+    font-size: var(--fs-xs);
+    color: var(--text-faint);
+    font-weight: var(--fw-semibold);
+    font-family: var(--font-mono);
+  }
+  .completion-rule label.appearance-check { font-weight: var(--fw-regular); }
+  .completion-rule select {
+    background-color: var(--surface);
+    color: var(--text);
+    border: 1px solid var(--control-border);
+    border-radius: var(--r-sm);
+    padding: var(--space-1-5) var(--space-5) var(--space-1-5) var(--space-2);
+    background-position: right 10px center;
+    font-size: var(--fs-base);
+  }
+  .completion-rule input[type="date"] {
+    background: var(--surface);
+    color: var(--text);
+    border: 1px solid var(--control-border);
+    border-radius: var(--r-sm);
+    padding: var(--space-1-5) var(--space-2);
+    font-size: var(--fs-base);
+    font-family: inherit;
+  }
+  .completion-rule input[type="date"]:focus { border-color: var(--accent); }
+  /* Active filters pill bar — shows filters that differ from "all" */
+  .active-filters-bar {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    margin-bottom: var(--space-3);
+    flex-wrap: wrap;
+    min-height: 32px;
+  }
+  .active-filters-label {
+    font-family: var(--font-mono);
+    font-size: var(--fs-xs);
+    color: var(--text-faint);
+    font-weight: var(--fw-semibold);
+  }
+  .active-filters-empty {
+    font-size: var(--fs-base);
+    color: var(--text-faint);
+    font-style: italic;
+  }
+  .filter-pill { font-size: var(--fs-base); }
+  .filter-pill .pill-key {
+    font-family: var(--font-mono);
+    font-size: var(--fs-xs);
+    color: var(--text-faint);
+    font-weight: var(--fw-semibold);
+  }
+  .filter-pill .pill-val { font-weight: var(--fw-medium); }
+  .filter-pill .pill-x {
+    width: 18px;
+    height: 18px;
+    font-size: var(--fs-md);
+    padding: 0;
+    position: relative;
+  }
+  /* Transparent hit-slop so the 18px control clears ~34px without changing layout. */
+  .filter-pill .pill-x::before { content: ''; position: absolute; inset: calc(-1 * var(--space-2)); }
+  .filter-pill.date { border-color: rgb(var(--accent-rgb) / 0.3); }
+  /* Blue to match the pill's blue tint — was --accent-3 (the same coral as --bad),
+     which made "date" read like a warning. Semantic red is reserved for bad/waste. */
+  .filter-pill.date .pill-key { color: var(--accent-text); }
+  .filter-pill.chart-date { border-color: var(--accent); }
+  .filter-pill.chart-date .pill-key {
+    color: var(--accent-text);
+    text-transform: none;
+    letter-spacing: 0;
+  }
+  .filter-pill.chart-date .pill-x { color: var(--accent-text); }
+  /* Filters & Settings — left slide-in DRAWER (was a top <details> collapsible).
+     Non-modal: no backdrop, the dashboard stays live behind it; closes via X / Esc /
+     the header toggle. position:fixed lifts it out of #dashboardContent flow even
+     though the markup is rebuilt there by renderDashboard.
+     It starts where the sticky chrome ends, not at the top of the viewport,
+     so the view tabs and the header stay reachable while filtering. --chrome-h is
+     the chrome's measured height, published by the ResizeObserver in 25-init.js:
+     the chrome's height differs by width and by which strip actions ship, so a
+     constant here would drift. The <=560px rule below
+     makes it full width, still below the chrome. */
+  .filters-drawer {
+    position: fixed;
+    top: var(--chrome-h, 0px); left: 0;
+    height: calc(100vh - var(--chrome-h, 0px));
+    width: min(420px, 90vw);
+    background: var(--surface);
+    border-right: 1px solid var(--border);
+    box-shadow: var(--shadow-overlay);
+    z-index: var(--z-drawer);
+    transform: translateX(-100%);
+    transition: transform var(--dur-base) var(--ease);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  .filters-drawer.open { transform: translateX(0); }
+  /* At 560px and below the drawer spans the full width; it still starts below the
+     chrome, so the view tabs stay reachable. */
+  @media (max-width: 560px) { .filters-drawer { width: 100vw; } }
+  .filters-drawer-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: var(--space-2);
+    padding: var(--space-4);
+    border-bottom: 1px solid var(--border);
+    background: var(--surface-2);
+    flex-shrink: 0;
+  }
+  .controls-summary-left {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+  }
+  .filters-drawer .controls-title { font-family: var(--font-display); font-size: var(--fs-lg); font-weight: var(--fw-semibold); }
+  .controls-collapsible-body {
+    padding: var(--space-4) var(--space-4) var(--space-5);
+    overflow-y: auto;
+    flex: 1;
+  }
+  /* In the narrow drawer the delivered/abandoned selects + date inputs were styled for a
+     wide horizontal row and overflowed the right edge. Let each control wrap full-width
+     under its label instead of clipping. */
+  /* Filters drawer sections: each says which question its controls answer. Controls stack
+     with the --space-3 gap, the lead sits --space-1 under its heading, a button's note sits
+     --space-1 under the button, and a section after the first is set off by a hairline.
+     Section buttons sit left, never stretched. */
+  .drawer-section { display: flex; flex-direction: column; }
+  .drawer-section > * + * { margin-top: var(--space-3); }
+  .drawer-section + .drawer-section {
+    border-top: 1px solid var(--border);
+    padding-top: var(--space-4);
+    margin-top: var(--space-5);
+  }
+  .drawer-section > .btn { align-self: flex-start; }
+  .drawer-section__head {
+    display: flex; justify-content: space-between; align-items: baseline;
+    gap: var(--space-2);
+  }
+  .drawer-section__title {
+    margin: 0;
+    font-family: var(--font-display);
+    font-size: var(--fs-md);
+    font-weight: var(--fw-semibold);
+    color: var(--text);
+  }
+  .drawer-section > .drawer-section__title + .drawer-section__lead,
+  .drawer-section__head + .drawer-section__lead { margin-top: var(--space-1); }
+  .drawer-section > .btn + .drawer-section__note { margin-top: var(--space-1); }
+  .drawer-section__lead, .drawer-section__note {
+    margin: 0;
+    font-size: var(--fs-sm);
+    font-weight: var(--fw-regular);
+    color: var(--text-dim);
+  }
+  .filters-drawer .completion-rule { flex-wrap: wrap; }
+  .filters-drawer .completion-rule select { flex: 1 1 100%; min-width: 0; }
+  .filters-drawer .completion-rule input[type="date"] { flex: 1 1 130px; min-width: 0; }
+  /* Link-styled button — a quiet action such as the aging footnote's "Open stage
+     editor" or a filter's All / None. A real <button> for a11y/focus, but dressed
+     as a link so it doesn't out-shout the fine print it sits in. */
+  .linklike {
+    background: none;
+    border: none;
+    padding: 0;
+    font: inherit;
+    text-transform: inherit;
+    letter-spacing: inherit;
+    color: var(--accent-text);
+    text-decoration: underline;
+    cursor: pointer;
+    border-radius: var(--r-xs);
+  }

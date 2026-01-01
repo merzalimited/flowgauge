@@ -1,0 +1,5 @@
+Summary,Issue key,Issue id,Issue Type,Status,Project key,Project name,Priority,Resolution,Assignee,Reporter,Created,Updated,Resolved,Labels,Status Category,Status Category Changed,Custom field (Story Points),Flagged
+Item BSF-1,BSF-1,90001,Story,,BSF,Blank Status,Medium,,Person 1,Person 1,25/May/26 8:00 PM,25/May/26 9:33 PM,,,In Progress,25/May/26 8:00 PM,,Impediment
+Item BSF-2,BSF-2,90002,Story,In Progress,BSF,Blank Status,Medium,,Person 1,Person 1,25/May/26 3:52 PM,25/May/26 3:54 PM,,,In Progress,25/May/26 3:52 PM,,
+Item BSF-3,BSF-3,90003,Bug,Backlog,BSF,Blank Status,Low,,,Person 2,25/May/26 1:32 PM,25/May/26 1:32 PM,,,To Do,25/May/26 1:32 PM,,
+Item BSF-4,BSF-4,90004,Bug,Done,BSF,Blank Status,High,Done,Person 2,Person 2,20/May/26 1:18 PM,26/May/26 1:18 PM,26/May/26 1:18 PM,,Done,26/May/26 1:18 PM,,

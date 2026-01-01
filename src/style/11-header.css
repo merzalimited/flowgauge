@@ -1,0 +1,317 @@
+  /* Header: the sticky chrome, skip link, header bar and the view-mode strip with its lens and actions. */
+  /* Sticky chrome washes: light carries its own alpha over the --bg-rgb channel. */
+  [data-theme="light"] header { background: rgb(var(--bg-rgb) / 0.88); }
+  [data-theme="light"] .viewmode-strip { background: rgb(var(--bg-rgb) / 0.93); }
+  /* The Linux desktop app's chrome is solid, one hairline apart from the page, so WebKitGTK never composites a translucent sticky bar over a scrolling page. */
+  html[data-chrome="opaque"] header, html[data-chrome="opaque"] .viewmode-strip { background: var(--bg); backdrop-filter: none; }
+  /* First Tab stop: clipped until focused, then top centre of the sticky chrome in the primary button look. */
+  .skip-link { position: absolute; top: var(--space-2); left: 50%; transform: translateX(-50%);
+    z-index: var(--z-local); text-decoration: none; }
+  /* The badge's 30% accent fill is too close to whatever ink its button lends it, so it is solid here. */
+  [data-omarchy="on"] .snapshot-btn .count { background: var(--accent); color: var(--on-accent); }
+  /* Header + .viewmode-strip pin as ONE unit. Sticking them independently at
+     top:0 buried the strip under the header. One wrapper stacks them in document
+     order — no measured offset to drift when the header's height changes (<=700px
+     reflows .header-row onto two rows).
+
+     --z-sticky, below --z-popover: the wrapper is a stacking context, so its rung applies
+     to BOTH bars. The popovers these bars spawn (.snapshot-panel on --z-popover,
+     .live-refresh-dock on --z-dock above it) anchor 6px below their TRIGGER BUTTON —
+     not below the BAR — so a panel's top edge lands inside the bar's own box, and a
+     wrapper on or above the popover rung paints over that overlap and eats the clicks.
+     --z-sticky sits above page content (--z-local) and below the popover rung; the dock,
+     float, drawer, modal and tip rungs above are unaffected.
+     Pinned by tests/sticky-toolbar-reachable.spec.ts. */
+  .sticky-top { position: sticky; top: 0; z-index: var(--z-sticky); }
+  /* Vertical padding is var(--space-2), not var(--space-4). The header and
+     .viewmode-strip are the whole persistent chrome, and the chrome is what the
+     first-paint budget is spent on now that navigation lives in it. Horizontal
+     padding is unchanged at 40px — the phone rule overrides it to var(--space-4)
+     and tests/responsive-narrow.spec.ts pins that. */
+  header {
+    border-bottom: 1px solid var(--border);
+    padding: var(--space-2) var(--space-7);
+    background: rgb(var(--bg-rgb) / 0.8);
+    backdrop-filter: blur(var(--blur-chrome));
+  }
+  .header-row {
+    display: grid; grid-template-columns: auto minmax(0, 1fr);
+    align-items: center; gap: var(--space-5);
+    max-width: calc(var(--shell-max) - 2 * var(--space-7)); margin-inline: auto;
+  }
+  .header-row > .title-group { justify-self: start; min-width: 0; }
+  /* The upload zone fills the right track and right-aligns its content; the
+     file status truncates first when space gets tight. */
+  .header-row > .upload-zone { justify-content: flex-end; min-width: 0; }
+  /* The desktop window bar: the header drags the window and the window controls sit beside
+     .header-row; they share its centre line, and at the phone
+     breakpoint, where the row wraps, close keeps the top-right corner. The traffic-lights inset
+     clears the system buttons macOS draws over the header. */
+  header[data-window-bar] { display: flex; align-items: center; gap: var(--space-3); }
+  header[data-window-bar] .header-row { flex: 1 1 auto; min-width: 0; }
+  .window-controls { display: flex; flex: 0 0 auto; gap: var(--space-1); }
+  header[data-window-bar="traffic-lights"] { padding-left: calc(2 * var(--space-6) + var(--space-4)); }
+  /* Above the phone breakpoint the row starts on the --shell-max column, as the strip's content does, and the window
+     controls keep the header's right edge; the traffic-lights inset still holds where the column starts nearer. */
+  @media not all and (max-width: 700px) {
+    header[data-window-bar] { padding-left: max(var(--space-7), calc((100% - var(--shell-max)) / 2 + var(--space-7))); }
+    header[data-window-bar="traffic-lights"] { padding-left: max(calc(2 * var(--space-6) + var(--space-4)), calc((100% - var(--shell-max)) / 2 + var(--space-7))); }
+    header[data-window-bar] .header-row { margin-inline: 0; }
+    .window-controls { margin-left: auto; }
+  }
+  .title-group { display: flex; align-items: center; gap: var(--space-4); }
+  .upload-zone {
+    display: flex; align-items: center; gap: var(--space-3);
+  }
+  #fileInput { display: none; }
+  .file-status {
+    font-family: var(--font-mono);
+    font-size: var(--fs-sm);
+    color: var(--text-dim);
+    /* The flexible part of the right cluster, so the Upload button keeps its full width: a flex row in
+       which the name gives way first, then the stats, never the eject. 46px is the 24px eject, the 8px
+       and 4px side padding of the chip, the 8px gap before the eject and the 2px border. */
+    display: flex; align-items: center;
+    min-width: 46px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  /* Plain-text states (No file loaded / errors) have no chip — this span carries
+     the whole string. Loaded states split into the stats prefix, its separator and the chip. */
+  .file-status__stats { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .file-status__sep { flex: 0 1 auto; min-width: 0; overflow: hidden; white-space: pre; }
+  /* Eject chip: the loaded dataset's name as a pill, with an eject button that
+     clears the board. It never clips: the 46px floor
+     already holds the eject, and a rounded clip cuts the corners of the square eject target in Firefox. */
+  .file-chip {
+    flex: 0 1000 auto; min-width: 46px;
+    padding-block: 0;
+  }
+  .file-chip__name {
+    font-family: var(--font-mono);
+    font-size: var(--fs-sm);
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  .file-chip__eject { position: relative; width: 24px; height: 24px; margin: 0; flex: 0 0 auto; font-size: var(--fs-sm); }
+  /* Pre-data the header upload button competes with the storefront's amber
+     CTA pair. Hide it until renderDashboard() sets body.has-data, where it
+     returns as persistent re-upload chrome. */
+  body:not(.has-data) #headerUploadBtn { display: none; }
+  /* Brand wordmark — the Flowgauge dial-o lockup, locked top-left. The two
+     transparent variants (light-ink for the dark header, dark-ink for the light
+     header) are swapped by applyAppearance() to stay legible on the translucent
+     header bar; the favicon + apple-touch tile are handled separately. */
+  .brand-home {
+    display: inline-flex; align-items: center;
+    background: none; border: none; padding: 0; margin: 0;
+    cursor: pointer; border-radius: var(--r-sm);
+  }
+  /* 26px. The wordmark was the single tallest thing in the header and
+     therefore set the height of persistent chrome, which is what the first-paint budget
+     is spent on now that the view tabs live in that chrome. */
+  .brand-wordmark { height: 26px; width: auto; display: block; }
+  /* Local privacy pill in header */
+  .local-pill {
+    font: inherit;
+    font-family: var(--font-mono);
+    font-size: var(--fs-xs);
+    font-weight: var(--fw-semibold);
+  }
+  /* ---- View mode strip: sticky sub-header for Customer/System toggle ---- */
+  /* Navigation, lens and direct actions share the persistent chrome. Compact
+     vertical padding and gaps keep the closed strip within its fold budget. */
+  .viewmode-strip {
+    background: rgb(var(--bg-rgb) / 0.92);
+    backdrop-filter: blur(var(--blur-chrome));
+    border-bottom: 1px solid var(--border);
+    padding: var(--space-2) max(var(--space-7), calc((100% - var(--shell-max)) / 2 + var(--space-7)));
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    flex-wrap: wrap;
+  }
+  /* The lens toggle is a hair smaller inside the chrome row than the generic
+     .viewmode-toggle, so the row's height is set by the tab pill rather than by the
+     lens. Scoped to the strip; the class is used elsewhere at its normal size. */
+  .viewmode-strip .viewmode-toggle { padding: var(--space-0-5); }
+  .viewmode-strip .viewmode-toggle button { padding: var(--space-1) var(--space-2); }
+  /* Separates the navigation from the data controls that follow it. Presentational
+     only, so it is aria-hidden in the markup. */
+  .viewmode-divider {
+    width: 1px;
+    height: 22px;
+    background: var(--border);
+    flex: 0 0 auto;
+  }
+  .viewmode-label {
+    font-family: var(--font-mono);
+    font-size: var(--fs-xs);
+    color: var(--text-faint);
+    font-weight: var(--fw-semibold);
+  }
+  .viewmode-toggle {
+    display: inline-flex;
+    gap: var(--space-1);
+    padding: var(--space-1);
+  }
+  .viewmode-toggle button {
+    padding: var(--space-1) var(--space-3);
+    font-size: var(--fs-sm);
+    font-family: var(--font-mono);
+  }
+  .viewmode-toggle button.active { font-weight: var(--fw-semibold); }
+  /* The persistent raw-choice disclosure shares the global Type and Label filters. */
+  .bd-legend { position: relative; padding: 0; border: 0; font-size: var(--fs-sm); color: var(--text); }
+  .bd-legend[hidden] { display: none; }
+  .bd-menu-btn { margin: 0; min-height: 24px; white-space: nowrap; }
+  .bd-menu-btn .icon { transition: transform var(--dur-fast) var(--ease); }
+  .bd-menu-btn[aria-expanded="true"] .icon { transform: rotate(180deg); }
+  .snapshot-panel.bd-menu-panel { position: absolute; box-sizing: border-box; max-width: none; padding: var(--space-2); display: none; }
+  .snapshot-panel.bd-menu-panel.open { display: flex; }
+  .bd-menu-clip, .bd-menu-inner { display: flex; flex-direction: column; min-height: 0; width: 100%; }
+  .bd-menu-body { min-height: 0; overflow-y: auto; }
+  .bd-menu-explanation { margin: 0 0 var(--space-2); color: var(--text-dim); line-height: var(--lh-snug); }
+  .bd-menu-row, .bd-menu-other { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-1-5); min-height: 24px; padding: var(--space-0-5) var(--space-1); }
+  .bd-menu-row { cursor: pointer; font-family: var(--font-ui); font-size: var(--fs-sm); font-weight: var(--fw-regular); color: var(--text); text-transform: none; letter-spacing: 0; }
+  .bd-menu-row input { margin: 0; accent-color: var(--accent); }
+  .bd-menu-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+  .bd-menu-note { color: var(--text-dim); font-size: var(--fs-xs); }
+  .bd-menu-row .bd-legend-swatch.is-absent { background: transparent; border: 1px solid var(--text-dim); }
+  .bd-menu-other[hidden], .bd-menu-panel .bd-legend-chip[hidden] { display: none; }
+  .bd-legend-swatch {
+    display: inline-block;
+    width: 10px;
+    height: 10px;
+    border-radius: var(--r-xs);
+    flex-shrink: 0;
+  }
+  .bd-legend-chip {
+    background: rgb(var(--accent-4-rgb) / 0.1);
+    border-color: rgb(var(--accent-4-rgb) / 0.3);
+    color: var(--accent-text);
+    font-family: var(--font-mono);
+    font-size: var(--fs-xs);
+    letter-spacing: 0.04em;
+    cursor: help;
+  }
+  /* Compact strip actions collapse at the existing breakpoint; Tools stays readable. */
+  @media (max-width: 1180px) {
+    .viewmode-strip .snapshot-btn:not(.tools-btn) .sb-label { display: none; }
+    .viewmode-strip .snapshot-btn { padding: var(--space-1); margin-right: 0; }
+  }
+  /* Phone gutters: after the header's and the view-mode strip's base rules, at their specificity. */
+  @media (max-width: 700px) {
+    header { padding: var(--space-3) var(--space-4); }
+    header[data-window-bar] { align-items: flex-start; }
+    .viewmode-strip { padding: var(--space-3) var(--space-4); gap: var(--space-3); row-gap: var(--space-2); }
+    /* The divider separates two clusters that are no longer side by side here. */
+    .viewmode-strip .viewmode-divider { display: none; }
+    /* The lens moves into the Filters drawer at phone width (syncPhoneBreakdownLens).
+       Without it the strip's second line was lens + label + five actions against a 358px
+       content width, so revealing the actions this app ships wrapped a third row and put
+       the strip's height back under the control of how many actions happen to be visible —
+       the data-dependence the strip must not have. In the drawer it reads as what it is: a setting.
+       These rules style it there; at desktop widths the slot is empty. */
+    #phoneLensSlot { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); margin-bottom: var(--space-3); }
+    #phoneLensSlot:empty { display: none; }
+    #phoneLensSlot .bd-legend { flex: 1 1 100%; min-width: 0; }
+    #phoneLensSlot .snapshot-panel.bd-menu-panel {
+      position: static; display: grid; grid-template-rows: 0fr; visibility: visible;
+      width: 100%; max-height: none; padding: 0; border: 0; background: transparent; box-shadow: none;
+      opacity: 1; transform: none; overflow: visible;
+      transition-property: grid-template-rows; transition-duration: var(--dur-base);
+      transition-timing-function: var(--ease); transition-delay: 0s;
+    }
+    #phoneLensSlot .snapshot-panel.bd-menu-panel.open {
+      grid-template-rows: 1fr;
+    }
+    #phoneLensSlot .bd-menu-clip { display: block; overflow: hidden; min-height: 0; }
+    #phoneLensSlot .bd-menu-inner { margin-top: var(--space-1-5); padding: var(--space-2); border-radius: var(--r-lg); }
+    #phoneLensSlot .bd-menu-body { overflow: visible; }
+    /* Header drops its grid on phones: logo + controls share the top line and
+       wrap when they cannot. */
+    .header-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; row-gap: var(--space-3); }
+    .title-group { flex-wrap: wrap; gap: var(--space-2) var(--space-3); }
+    /* The pill keeps its own line (nowrap) rather than breaking mid-word. */
+    .local-pill { white-space: nowrap; }
+  }
+  /* Header and view-mode strip actions: .btn .btn-ghost (symbol-only ones add .btn-icon).
+     The family class carries only their spacing, the count badge and the strip rules. */
+  .snapshot-btn { margin-right: var(--space-2); }
+  .snapshot-btn .count {
+    background: rgb(var(--accent-rgb) / 0.3);
+    font-size: var(--fs-2xs);
+    margin-left: var(--space-0-5);
+  }
+  /* Filters and Notifications are symbol-only at every width so the strip holds
+     one row at 1280px. Their names come from aria-label/aria-labelledby. margin-right is
+     deliberately left to the base and 1180px rules. */
+  .viewmode-strip .snapshot-btn.icon-only .sb-label { display: none; }
+  /* The count badge's line-height is trimmed so the bell doesn't exceed the labelled
+     buttons' height. Pinned by tests/header-icon-buttons.spec.ts ("one height: ...");
+     min-width: 1181px leaves the 1180px rule deciding below. */
+  @media (min-width: 1181px) {
+    .viewmode-strip .snapshot-btn.icon-only .count { line-height: var(--lh-none); }
+  }
+  .appearance-btn { margin-right: 0; }
+  /* Tools panel: its chrome is the Snapshot panel's, which loads first. */
+  .tools-panel {
+    width: 280px;
+    max-height: calc(100vh - var(--chrome-h, 0px) - var(--space-1-5) - var(--space-4));
+    overflow-y: auto;
+    padding: var(--space-2);
+  }
+  .tools-panel .snapshot-btn, .tools-panel .inferred-badge {
+    min-height: 24px;
+    width: 100%;
+    justify-content: flex-start;
+    margin: 0;
+  }
+  .tools-panel .sb-label { display: inline; }
+  .tools-panel #inferredHeaderSlot { display: block; }
+  /* Boards switcher, desktop only: the trigger leads the header's dataset group and drops its label where
+     the strip's buttons do; its panel's chrome is the Snapshot panel's, which loads first. */
+  @media (max-width: 1180px) {
+    header .board-switcher-btn .sb-label { display: none; }
+  }
+  .board-switcher-panel {
+    width: 320px;
+    max-height: calc(100vh - var(--chrome-h, 0px) - var(--space-1-5) - var(--space-4));
+    overflow-y: auto;
+    padding: var(--space-2);
+  }
+  .board-switcher-list { display: flex; flex-direction: column; gap: var(--space-1); margin: 0; padding: 0; list-style: none; }
+  .board-switcher-list[hidden] { display: none; }
+  .board-switcher-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: var(--space-2); }
+  .board-switcher-pick, .board-switcher-current {
+    display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-0-5);
+    min-width: 0; min-height: 24px; padding: var(--space-2); border-radius: var(--r-md);
+    font-family: var(--font-ui); color: var(--text); text-align: left;
+  }
+  .board-switcher-pick {
+    border: 0; background: transparent; cursor: pointer;
+    transition: background-color var(--dur-fast) var(--ease);
+  }
+  .board-switcher-pick:hover, .board-switcher-pick:focus-visible { background: var(--accent-tint); }
+  .board-switcher-current { background: var(--accent-tint); box-shadow: var(--ring-selected); }
+  .board-switcher-name { font-size: var(--fs-sm); font-weight: var(--fw-semibold); overflow-wrap: anywhere; }
+  .board-switcher-meta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); }
+  .board-switcher-source { font-size: var(--fs-xs); }
+  .board-switcher-detail { font-size: var(--fs-xs); color: var(--text-dim); overflow-wrap: anywhere; }
+  .board-switcher-delete { min-height: 24px; margin: 0; }
+  .board-switcher-status { margin: var(--space-2) 0 0; font-size: var(--fs-sm); color: var(--text-dim); }
+  .board-switcher-status:empty { margin: 0; }
+  .board-switcher-status.is-error { color: var(--bad); }
+  /* Try again, desktop only: after #fileStatus while a saved copy can load fresh. Its caption hides where the
+     strip's do and its outcome line at the phone width, where the tip and the announcement still carry it. */
+  .board-sync { display: inline-flex; align-items: center; gap: var(--space-2); min-width: 0; }
+  .board-sync[hidden] { display: none; }
+  .board-sync .board-sync-try { margin-right: 0; min-height: 24px; }
+  .board-sync-status { font-size: var(--fs-xs); color: var(--text-dim); }
+  @media (max-width: 1180px) {
+    header .board-sync-try .sb-label { display: none; }
+  }
+  @media (max-width: 700px) {
+    header .board-sync-status { display: none; }
+    header .board-sync { flex-shrink: 0; }
+    header .board-switcher-btn .icon:last-child { display: none; }
+    header .board-switcher-btn { margin-right: 0; }
+  }
