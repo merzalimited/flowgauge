@@ -1,6 +1,7 @@
 # Every pull request runs every job on GitHub-hosted machines. The ruleset on main requires only `test`,
 # which passes when all the others did. Pull requests from forks run this code, so keep it hosted-only,
-# read-only and free of caches and secrets; scripts/lib/public-ci.test.mjs checks those rules.
+# read-only and free of caches and secrets. scripts/lib/public-ci.test.mjs fails on any edit to this file until
+# someone rechecks its rules and records the new fingerprint there.
 name: tests
 
 on:
