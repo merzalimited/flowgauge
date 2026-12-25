@@ -135,7 +135,9 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
-      - env:
+      - shell: node {0}
+        env:
           NEEDS: ${{ toJSON(needs) }}
         run: |
-          node -e 'const r = Object.values(JSON.parse(process.env.NEEDS)); process.exit(r.length === 4 && r.every((j) => j.result === "success") ? 0 : 1)'
+          const results = Object.values(JSON.parse(process.env.NEEDS));
+          process.exit(results.length === 4 && results.every((job) => job.result === 'success') ? 0 : 1);
