@@ -1,0 +1,68 @@
+// public-ci.test.mjs: .github/workflows/tests.yml is exactly the version whose safety rules were checked. Pull requests
+// from forks run that file. After any edit to it, recheck every rule below, then record the fingerprint the test prints:
+//   - it is the only workflow, and it runs on pull requests alone (never pull_request_target);
+//   - every job runs on a GitHub-hosted machine, and the Rust and desktop jobs on Linux, Windows and macOS;
+//   - the token only reads contents, checkout does not keep it, and no step reads a secret, a variable or the token;
+//   - only checkout and setup-node are used, each pinned to a full commit, with no cache;
+//   - every check stays, on every system it runs on now: page matches its source, lint, types, script tests and Rust
+//     notices; Chromium tests of the minified page; Rust format, lint and tests; desktop builds with their page,
+//     notices, bundle and clean-tree checks;
+//   - no condition can skip a test or a build, and no failure is ignored;
+//   - `test` always runs, needs every other job, and keeps that name, which the ruleset on main requires.
+//
+// Price tag: three tests that read two small files and start no process.
+//
+// Run: node --test scripts/lib/public-ci.test.mjs   (or `npm run test:scripts`)
+
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { readdirSync, readFileSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { runInNewContext } from 'node:vm';
+import yaml from 'js-yaml';
+
+const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
+const WORKFLOWS = join(REPO_ROOT, '.github/workflows');
+const CHECKED = 'dd4cd2f76754dea551af829ff017c5f3215d7e32646c356e6acf30bae3102cda';
+
+// Every test reads the workflow through this check, so none of them runs text that nobody has checked.
+const checkedWorkflow = () => {
+  const text = readFileSync(join(WORKFLOWS, 'tests.yml'), 'utf8').replaceAll('\r\n', '\n');
+  assert.equal(createHash('sha256').update(text).digest('hex'), CHECKED,
+    'tests.yml changed: recheck the rules at the top of public-ci.test.mjs, then record the new fingerprint');
+  return yaml.load(text);
+};
+
+test('public CI: tests.yml is the only workflow and is the version whose rules were checked', () => {
+  assert.deepEqual(readdirSync(WORKFLOWS), ['tests.yml']);
+  checkedWorkflow();
+});
+
+test('public CI: each page comparison pattern on the desktop machines selects one real test', () => {
+  const run = checkedWorkflow().jobs.desktop.steps.map((step) => step.run ?? '').find((line) => line.includes('concat-identity.test.mjs'));
+  const patterns = [...run.matchAll(/--test-name-pattern='([^']+)'/g)].map(([, pattern]) => new RegExp(pattern));
+  const titles = [...readFileSync(join(REPO_ROOT, 'scripts/lib/concat-identity.test.mjs'), 'utf8').matchAll(/^test\('([^']+)'/gm)]
+    .map(([, title]) => title);
+  assert.deepEqual(patterns.map((pattern) => titles.filter((title) => pattern.test(title))), [
+    ['source split: concat(src/*) matches the committed artifact'],
+    ['source split: the build CLI writes the assembled bytes to its OUTFILE'],
+  ]);
+});
+
+test('public CI: the test job passes only when every other job succeeded', () => {
+  const { test: gate, ...others } = checkedWorkflow().jobs;
+  assert.deepEqual([...gate.needs].sort(), Object.keys(others).sort());
+
+  const exitFor = (results) => {
+    let status;
+    runInNewContext(gate.steps[0].run, { process: { env: { NEEDS: JSON.stringify(results) }, exit: (code) => { status = code; } } });
+    return status;
+  };
+  const passed = Object.fromEntries(gate.needs.map((name) => [name, { result: 'success' }]));
+  const { checks: _checks, ...oneMissing } = passed;
+  assert.equal(exitFor(passed), 0);
+  for (const result of ['failure', 'cancelled', 'skipped']) assert.equal(exitFor({ ...passed, checks: { result } }), 1, result);
+  assert.equal(exitFor(oneMissing), 1);
+});

@@ -1,0 +1,147 @@
+# Every pull request runs every job on GitHub-hosted machines. The ruleset on main requires only `test`,
+# which passes when all the others did. Pull requests from forks run this code, so keep it hosted-only,
+# read-only and free of caches and secrets. scripts/lib/public-ci.test.mjs fails on any edit to this file until
+# someone rechecks its rules and records the new fingerprint there.
+name: tests
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  checks:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '26.13.1'
+          package-manager-cache: false
+      - run: npm ci
+      - run: npm run build:verify
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm run test:scripts
+      - run: npm run licenses:rust
+
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '26.13.1'
+          package-manager-cache: false
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - name: Test the minified page
+        run: |
+          node scripts/build-demo.mjs
+          cp dist/index.html index.html
+          npm test -- --reporter=list
+
+  rust:
+    name: rust (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: src-tauri
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes git ca-certificates xz-utils pkg-config libwebkit2gtk-4.1-dev build-essential curl wget file libssl-dev librsvg2-dev
+      - run: rustup toolchain install --no-self-update
+      - if: runner.os != 'macOS'
+        run: |
+          cargo fmt --check
+          cargo clippy --tests --locked -- -D warnings
+      # macOS reaches its own temporary folder through a link, and the app refuses to open its usage store through one.
+      - run: cargo test --locked
+        env:
+          TMPDIR: ${{ runner.temp }}
+
+  desktop:
+    name: desktop (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            args: --bundles deb
+            bundles: deb/*.deb
+          - os: windows-latest
+            args: ''
+            bundles: nsis/*-setup.exe
+          - os: macos-latest
+            args: ''
+            bundles: '{macos/*.app,dmg/*.dmg}'
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '26.13.1'
+          package-manager-cache: false
+      - if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes git ca-certificates xz-utils pkg-config libwebkit2gtk-4.1-dev build-essential curl wget file libssl-dev librsvg2-dev
+      - run: npm ci
+      - run: npm run build:verify
+      # The dots stand for `:`, `(`, `/` and `*`, which Git Bash on Windows or the pattern itself could reinterpret.
+      - name: The page built here equals the committed one, byte for byte
+        run: >-
+          node --test
+          --test-name-pattern='^source split. concat.src... matches the committed artifact$'
+          --test-name-pattern='^source split. the build CLI writes the assembled bytes to its OUTFILE$'
+          scripts/lib/concat-identity.test.mjs
+      - run: npm run licenses:rust
+      - run: rustup toolchain install --no-self-update
+        working-directory: src-tauri
+      - run: npm run tauri:build -- ${{ matrix.args }}
+      - name: The bundles exist and no tracked file changed
+        run: |
+          ls -ld src-tauri/target/release/bundle/${{ matrix.bundles }}
+          git diff --exit-code
+
+  # GitHub counts a skipped required job as a pass, so this one always runs.
+  test:
+    needs: [checks, browser, rust, desktop]
+    if: ${{ always() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - shell: node {0}
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          const results = Object.values(JSON.parse(process.env.NEEDS));
+          process.exit(results.length === 4 && results.every((job) => job.result === 'success') ? 0 : 1);
