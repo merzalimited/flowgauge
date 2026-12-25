@@ -1,21 +1,27 @@
 // public-ci.test.mjs: the safety rules of .github/workflows/tests.yml. Pull requests from forks run that file, so it
 // stays on GitHub-hosted machines, reads the repository only, holds no secret and reports one honest `test` result.
 //
-// Price tag: seven tests that parse one small file; the gate test starts bash and node three times.
+// Price tag: seven tests that parse one small file and start no process.
 //
 // Run: node --test scripts/lib/public-ci.test.mjs   (or `npm run test:scripts`)
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
 import { readdirSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { runInNewContext } from 'node:vm';
 import yaml from 'js-yaml';
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const WORKFLOWS = join(REPO_ROOT, '.github/workflows');
 const HOSTED = ['macos-latest', 'ubuntu-24.04', 'windows-latest'];
+
+// Every value the workflow may read. A secret, a variable or the token is not on the list, however it is spelt.
+const EXPRESSIONS = ['always()', 'github.event.pull_request.number', 'matrix.args', 'matrix.bundles', 'matrix.os', 'toJSON(needs)'];
+const GATE = `const results = Object.values(JSON.parse(process.env.NEEDS));
+process.exit(results.length === 4 && results.every((job) => job.result === 'success') ? 0 : 1);
+`;
 
 const text = () => readFileSync(join(WORKFLOWS, 'tests.yml'), 'utf8');
 const workflow = () => yaml.load(text());
@@ -23,7 +29,9 @@ const stepsOf = (jobs) => Object.values(jobs).flatMap((job) => job.steps);
 const machinesOf = (job) => {
   if (!job.strategy) return [job['runs-on']];
   assert.equal(job['runs-on'], '${{ matrix.os }}');
-  return job.strategy.matrix.os ?? job.strategy.matrix.include.map((row) => row.os);
+  const { matrix } = job.strategy;
+  assert.equal(Object.keys(matrix).length, 1, 'one plain list: a second key could add or exclude a machine');
+  return matrix.os ?? matrix.include.map((row) => row.os);
 };
 
 test('public CI: tests.yml is the only workflow and runs on pull requests alone', () => {
@@ -42,20 +50,31 @@ test('public CI: the token only reads contents, and no step keeps it or reads a 
   assert.deepEqual(permissions, { contents: 'read' });
   for (const job of Object.values(jobs)) assert.ok(!('permissions' in job));
   for (const step of stepsOf(jobs)) {
-    if (step.uses?.startsWith('actions/checkout@')) assert.equal(step.with?.['persist-credentials'], false);
+    if (step.uses?.startsWith('actions/checkout@')) assert.deepEqual(step.with, { 'persist-credentials': false });
   }
-  assert.doesNotMatch(text(), /\b(?:secrets|vars)\b\s*[.[]|github\.token/);
+  const used = [...text().matchAll(/\$\{\{(.*?)\}\}/gs)].map(([, expression]) => expression.trim());
+  assert.deepEqual([...new Set(used)].sort(), EXPRESSIONS);
 });
 
-test('public CI: only checkout and setup-node run, each pinned to a full commit', () => {
-  for (const { uses } of stepsOf(workflow().jobs)) {
-    if (uses) assert.match(uses, /^actions\/(?:checkout|setup-node)@[0-9a-f]{40}$/);
+test('public CI: only checkout and setup-node run, each pinned to a full commit, with no cache', () => {
+  for (const { uses, with: inputs } of stepsOf(workflow().jobs)) {
+    if (!uses) continue;
+    assert.match(uses, /^actions\/(?:checkout|setup-node)@[0-9a-f]{40}$/);
+    if (uses.startsWith('actions/setup-node@')) {
+      assert.deepEqual(Object.keys(inputs).sort(), ['node-version', 'package-manager-cache']);
+      assert.equal(inputs['package-manager-cache'], false);
+    }
   }
 });
 
 test('public CI: Rust tests and desktop builds cover Linux, Windows and macOS', () => {
   const { rust, desktop } = workflow().jobs;
-  for (const job of [rust, desktop]) assert.deepEqual(machinesOf(job).sort(), HOSTED);
+  for (const job of [rust, desktop]) {
+    assert.deepEqual(machinesOf(job).sort(), HOSTED);
+    for (const step of job.steps) {
+      if (step.if) assert.match(step.run, /^(?:sudo apt-get update|cargo fmt --check)\n/, 'no other step may skip a system');
+    }
+  }
 });
 
 test('public CI: each page comparison pattern on the desktop machines selects one real test', () => {
@@ -72,20 +91,19 @@ test('public CI: each page comparison pattern on the desktop machines selects on
 test('public CI: the test job passes only when every other job succeeded', () => {
   const { test: gate, ...others } = workflow().jobs;
   assert.deepEqual([...gate.needs].sort(), Object.keys(others).sort());
-  assert.equal(gate.name, undefined, 'the ruleset requires the check by the name `test`');
+  assert.equal(gate.name ?? 'test', 'test', 'the ruleset requires the check by the name `test`');
   assert.equal(gate.if, '${{ always() }}', 'GitHub counts a skipped required job as a pass');
   assert.doesNotMatch(text(), /continue-on-error/);
-  const [{ run, ...wiring }, ...rest] = gate.steps;
-  assert.deepEqual(rest, []);
-  assert.deepEqual(wiring, { env: { NEEDS: '${{ toJSON(needs) }}' } });
+  assert.deepEqual(gate.steps, [{ shell: 'node {0}', env: { NEEDS: '${{ toJSON(needs) }}' }, run: GATE }]);
 
-  const exitFor = (results) => spawnSync('bash', ['-eo', 'pipefail', '-c', run], {
-    env: { ...process.env, NEEDS: JSON.stringify(results) },
-  }).status;
-  const success = { result: 'success' };
-  const passed = Object.fromEntries(gate.needs.map((name) => [name, success]));
+  const exitFor = (results) => {
+    let status;
+    runInNewContext(GATE, { process: { env: { NEEDS: JSON.stringify(results) }, exit: (code) => { status = code; } } });
+    return status;
+  };
+  const passed = Object.fromEntries(gate.needs.map((name) => [name, { result: 'success' }]));
   const { checks: _checks, ...oneMissing } = passed;
   assert.equal(exitFor(passed), 0);
-  assert.equal(exitFor({ ...passed, checks: { result: 'skipped' } }), 1);
+  for (const result of ['failure', 'cancelled', 'skipped']) assert.equal(exitFor({ ...passed, checks: { result } }), 1, result);
   assert.equal(exitFor(oneMissing), 1);
 });
