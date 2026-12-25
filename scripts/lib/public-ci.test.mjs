@@ -4,6 +4,8 @@
 //   - every job runs on a GitHub-hosted machine, and the Rust and desktop jobs on Linux, Windows and macOS;
 //   - the token only reads contents, checkout does not keep it, and no step reads a secret, a variable or the token;
 //   - only checkout and setup-node are used, each pinned to a full commit, with no cache;
+//   - every check stays: page matches its source, lint, types, script tests and Rust notices; Chromium tests of the
+//     minified page; Rust format, lint and tests; desktop builds with their page, notices, bundle and clean-tree checks;
 //   - no condition can skip a test or a build, and no failure is ignored;
 //   - `test` always runs, needs every other job, and keeps that name, which the ruleset on main requires.
 //
