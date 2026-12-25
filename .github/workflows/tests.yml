@@ -80,7 +80,10 @@ jobs:
         run: |
           cargo fmt --check
           cargo clippy --tests --locked -- -D warnings
+      # macOS reaches its own temporary folder through a link, and the app refuses to open its usage store through one.
       - run: cargo test --locked
+        env:
+          TMPDIR: ${{ runner.temp }}
 
   desktop:
     name: desktop (${{ matrix.os }})

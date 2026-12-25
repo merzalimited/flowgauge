@@ -25,7 +25,7 @@ import yaml from 'js-yaml';
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const WORKFLOWS = join(REPO_ROOT, '.github/workflows');
-const CHECKED = '4fe63a95cb36694dc39a24fb9fb3448d3914511b25d32403551aea3061f8ba92';
+const CHECKED = 'dd4cd2f76754dea551af829ff017c5f3215d7e32646c356e6acf30bae3102cda';
 
 // Every test reads the workflow through this check, so none of them runs text that nobody has checked.
 const checkedWorkflow = () => {
