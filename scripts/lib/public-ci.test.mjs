@@ -10,7 +10,7 @@
 //   - no condition can skip a test or a build, and no failure is ignored;
 //   - `test` always runs, needs every other job, and keeps that name, which the ruleset on main requires.
 //
-// Price tag: three tests that read two small files and start no process.
+// Price tag: five tests that read two small files and start no process.
 //
 // Run: node --test scripts/lib/public-ci.test.mjs   (or `npm run test:scripts`)
 
@@ -38,6 +38,25 @@ const checkedWorkflow = () => {
 test('public CI: tests.yml is the only workflow and is the version whose rules were checked', () => {
   assert.deepEqual(readdirSync(WORKFLOWS), ['tests.yml']);
   checkedWorkflow();
+});
+
+test('public CI: the test check runs for every pull request and every merge queue group, and for no other event', () => {
+  const { on, jobs } = checkedWorkflow();
+  // An event with no filter covers every branch and path, and GitHub documents no other merge_group activity type.
+  assert.deepEqual(on, { pull_request: null, merge_group: { types: ['checks_requested'] } },
+    'tests.yml must run for every pull request and every merge queue group, and for nothing else');
+  assert.equal(jobs.test.if, '${{ always() }}');
+  assert.equal(jobs.test.name, undefined);
+});
+
+test('public CI: two pull requests, or two merge queue groups, never share a concurrency group', () => {
+  const { concurrency, jobs } = checkedWorkflow();
+  // A merge queue group has no pull request number, and GitHub documents the run ID as unique to each run.
+  assert.deepEqual(concurrency, {
+    group: 'tests-${{ github.event.pull_request.number || github.run_id }}',
+    'cancel-in-progress': true,
+  }, 'each pull request and each merge queue group needs a concurrency group of its own');
+  assert.deepEqual(Object.keys(jobs).filter((name) => jobs[name].concurrency), []);
 });
 
 test('public CI: each page comparison pattern on the desktop machines selects one real test', () => {
