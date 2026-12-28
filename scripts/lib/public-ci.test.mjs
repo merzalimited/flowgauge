@@ -1,6 +1,7 @@
 // public-ci.test.mjs: .github/workflows/tests.yml is exactly the version whose safety rules were checked. Pull requests
 // from forks run that file. After any edit to it, recheck every rule below, then record the fingerprint the test prints:
-//   - it is the only workflow, and it runs on pull requests alone (never pull_request_target);
+//   - it is the only workflow, and it runs on pull requests and merge queue groups alone (never
+//     pull_request_target);
 //   - every job runs on a GitHub-hosted machine, and the Rust and desktop jobs on Linux, Windows and macOS;
 //   - the token only reads contents, checkout does not keep it, and no step reads a secret, a variable or the token;
 //   - only checkout and setup-node are used, each pinned to a full commit, with no cache;
@@ -25,7 +26,7 @@ import yaml from 'js-yaml';
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const WORKFLOWS = join(REPO_ROOT, '.github/workflows');
-const CHECKED = 'dd4cd2f76754dea551af829ff017c5f3215d7e32646c356e6acf30bae3102cda';
+const CHECKED = '486389d57b6a7b5c98df55c66bf6ee4d7ac76c3348ee4c4afcd0c5707ab769d1';
 
 // Every test reads the workflow through this check, so none of them runs text that nobody has checked.
 const checkedWorkflow = () => {

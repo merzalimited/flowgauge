@@ -1,17 +1,19 @@
-# Every pull request runs every job on GitHub-hosted machines. The ruleset on main requires only `test`,
-# which passes when all the others did. Pull requests from forks run this code, so keep it hosted-only,
-# read-only and free of caches and secrets. scripts/lib/public-ci.test.mjs fails on any edit to this file until
-# someone rechecks its rules and records the new fingerprint there.
+# Every pull request and every merge queue group runs every job on GitHub-hosted machines. The ruleset on main
+# requires only `test`, which passes when all the others did. Pull requests from forks run this code, so keep it
+# hosted-only, read-only and free of caches and secrets. scripts/lib/public-ci.test.mjs fails on any edit to this
+# file until someone rechecks its rules and records the new fingerprint there.
 name: tests
 
 on:
   pull_request:
+  merge_group:
+    types: [checks_requested]
 
 permissions:
   contents: read
 
 concurrency:
-  group: tests-${{ github.event.pull_request.number }}
+  group: tests-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: true
 
 defaults:
