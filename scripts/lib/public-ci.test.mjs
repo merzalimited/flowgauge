@@ -48,6 +48,8 @@ test('public CI: the test check runs for every pull request and every merge queu
     'tests.yml must run for every pull request and every merge queue group, and for nothing else');
   assert.equal(jobs.test.if, '${{ always() }}');
   assert.equal(jobs.test.name, undefined);
+  // GitHub reports a matrix job once per variant, under names the ruleset on main does not require.
+  assert.equal(jobs.test.strategy, undefined);
 });
 
 test('public CI: two pull requests, or two merge queue groups, never share a concurrency group', () => {
