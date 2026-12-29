@@ -1,7 +1,6 @@
 // public-ci.test.mjs: .github/workflows/tests.yml is exactly the version whose safety rules were checked. Pull requests
 // from forks run that file. After any edit to it, recheck every rule below, then record the fingerprint the test prints:
-//   - it is the only workflow, and it runs on pull requests and merge queue groups alone (never
-//     pull_request_target);
+//   - it runs on pull requests and merge queue groups alone (never pull_request_target);
 //   - every job runs on a GitHub-hosted machine, and the Rust and desktop jobs on Linux, Windows and macOS;
 //   - the token only reads contents, checkout does not keep it, and no step reads a secret, a variable or the token;
 //   - only checkout and setup-node are used, each pinned to a full commit, with no cache;
@@ -12,7 +11,8 @@
 //   - `test` always runs, for merge queue groups as well as pull requests, needs every other job, and keeps that name:
 //     the ruleset on main requires it before a pull request joins the merge queue, and again on its group before it merges.
 //
-// Price tag: five tests that read two small files and start no process.
+// The only other workflow is pages.yml. Check its operator checklist and every deployment field below.
+// Price tag: five tests that read three small files and start no process.
 //
 // Run: node --test scripts/lib/public-ci.test.mjs   (or `npm run test:scripts`)
 
@@ -37,9 +37,82 @@ const checkedWorkflow = () => {
   return yaml.load(text);
 };
 
-test('public CI: tests.yml is the only workflow and is the version whose rules were checked', () => {
-  assert.deepEqual(readdirSync(WORKFLOWS), ['tests.yml']);
-  checkedWorkflow();
+test('public CI: only reviewed tests and protected main Pages deployment are allowed', () => {
+  const entries = readdirSync(WORKFLOWS, { withFileTypes: true });
+  assert.deepEqual(entries.map((entry) => entry.name).sort(), ['pages.yml', 'tests.yml']);
+  assert.ok(entries.every((entry) => entry.isFile()), 'both workflows must be regular files');
+  checkedWorkflow(); // The fingerprint includes the tests.yml safety checklist.
+
+  const pages = readFileSync(join(WORKFLOWS, 'pages.yml'), 'utf8').replaceAll('\r\n', '\n');
+  assert.equal(pages.match(/^#.*(?:\n#.*)*/)?.[0], [
+    '# After merge, select GitHub Actions as the Pages source and restrict the github-pages environment to main.',
+    '# Run this workflow manually on main. For a retry, rerun all jobs together.',
+    '# Check that release.txt matches the dispatched commit and the published demo loads the sample.',
+    '# Manage the custom domain separately.',
+  ].join('\n'));
+
+  const main = "github.repository == 'merzalimited/flowgauge' && github.ref == 'refs/heads/main'";
+  const artifact = 'github-pages-${{ github.run_id }}-${{ github.run_attempt }}';
+  assert.deepEqual(yaml.load(pages, { schema: yaml.JSON_SCHEMA }), {
+    name: 'pages',
+    on: { workflow_dispatch: null },
+    permissions: {},
+    concurrency: { group: 'pages', 'cancel-in-progress': false },
+    jobs: {
+      build: {
+        if: main,
+        'runs-on': 'ubuntu-24.04',
+        permissions: { contents: 'read' },
+        steps: [
+          {
+            shell: 'bash',
+            run: 'test "$GITHUB_REPOSITORY" = "merzalimited/flowgauge"\ntest "$GITHUB_REF" = "refs/heads/main"\n',
+          },
+          {
+            uses: 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1',
+            with: { ref: '${{ github.sha }}', 'persist-credentials': false },
+          },
+          {
+            uses: 'actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38',
+            with: { 'node-version': '26.13.1', 'package-manager-cache': false },
+          },
+          { run: 'npm ci' },
+          { run: 'npx playwright install --with-deps chromium' },
+          { run: 'npm run build:verify' },
+          { run: 'node scripts/build-demo.mjs' },
+          { run: 'node --test scripts/lib/vendor-integrity.test.mjs' },
+          { run: 'cp dist/index.html index.html' },
+          { run: 'npm test -- --reporter=list tests/deploy-smoke.spec.ts tests/offline-self-contained.spec.ts tests/hosted-demo-storefront.spec.ts' },
+          {
+            shell: 'bash',
+            run: [
+              'mkdir "$RUNNER_TEMP/pages"',
+              'mkdir "$RUNNER_TEMP/pages/fixtures"',
+              'cp index.html dist/LICENSE dist/NOTICE dist/THIRD-PARTY-LICENSES.txt "$RUNNER_TEMP/pages/"',
+              'cp fixtures/jira_demo_showcase.csv "$RUNNER_TEMP/pages/fixtures/"',
+              'printf "%s\\n" "$GITHUB_SHA" > "$RUNNER_TEMP/pages/release.txt"',
+              '',
+            ].join('\n'),
+          },
+          {
+            uses: 'actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf',
+            with: { name: artifact, path: '${{ runner.temp }}/pages' },
+          },
+        ],
+      },
+      deploy: {
+        if: main,
+        needs: 'build',
+        'runs-on': 'ubuntu-24.04',
+        environment: 'github-pages',
+        permissions: { pages: 'write', 'id-token': 'write' },
+        steps: [{
+          uses: 'actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346',
+          with: { artifact_name: artifact },
+        }],
+      },
+    },
+  });
 });
 
 test('public CI: the test check runs for every pull request and every merge queue group, and for no other event', () => {
