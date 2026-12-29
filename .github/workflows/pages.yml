@@ -1,0 +1,65 @@
+# After merge, select GitHub Actions as the Pages source and restrict the github-pages environment to main.
+# Run this workflow manually on main. For a retry, rerun all jobs together.
+# Check that release.txt matches the dispatched commit and the published demo loads the sample.
+# Manage the custom domain separately.
+name: pages
+
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.repository == 'merzalimited/flowgauge' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - shell: bash
+        run: |
+          test "$GITHUB_REPOSITORY" = "merzalimited/flowgauge"
+          test "$GITHUB_REF" = "refs/heads/main"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '26.13.1'
+          package-manager-cache: false
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npm run build:verify
+      - run: node scripts/build-demo.mjs
+      - run: node --test scripts/lib/vendor-integrity.test.mjs
+      - run: cp dist/index.html index.html
+      - run: npm test -- --reporter=list tests/deploy-smoke.spec.ts tests/offline-self-contained.spec.ts tests/hosted-demo-storefront.spec.ts
+      - shell: bash
+        run: |
+          mkdir "$RUNNER_TEMP/pages"
+          mkdir "$RUNNER_TEMP/pages/fixtures"
+          cp index.html dist/LICENSE dist/NOTICE dist/THIRD-PARTY-LICENSES.txt "$RUNNER_TEMP/pages/"
+          cp fixtures/jira_demo_showcase.csv "$RUNNER_TEMP/pages/fixtures/"
+          printf "%s\n" "$GITHUB_SHA" > "$RUNNER_TEMP/pages/release.txt"
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf
+        with:
+          name: github-pages-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/pages
+
+  deploy:
+    if: github.repository == 'merzalimited/flowgauge' && github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-24.04
+    environment: github-pages
+    permissions:
+      pages: write
+      id-token: write
+    steps:
+      - uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346
+        with:
+          artifact_name: github-pages-${{ github.run_id }}-${{ github.run_attempt }}
