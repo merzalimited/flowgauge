@@ -85,14 +85,10 @@
     to { opacity: 1; transform: translateY(0); }
   }
   .empty-state > * { animation: emptyStateRise var(--dur-slow) var(--ease) both; }
-  /* Children: 1 headline, 2 CTAs, 3 reload-prompt (usually empty), 4 introduction,
-     5 preview. */
-  .empty-state > :nth-child(2) { animation-delay: var(--dur-stagger); }
-  .empty-state > :nth-child(3) { animation-delay: calc(2 * var(--dur-stagger)); }
-  .empty-state > :nth-child(4) { animation-delay: calc(3 * var(--dur-stagger)); }
-  /* The preview (child 5) DELIBERATELY breaks the ascending ladder: it's the
-     largest element and rises alongside the copy rather than dead last. */
-  .empty-state > :nth-child(5) { animation-delay: calc(2 * var(--dur-stagger)); }
+  .empty-state > .empty-state-ctas { animation-delay: var(--dur-stagger); }
+  .empty-state > #reloadPrompt,
+  .empty-state > .empty-state-chart { animation-delay: calc(2 * var(--dur-stagger)); }
+  .empty-state > .empty-state-intro { animation-delay: calc(3 * var(--dur-stagger)); }
   /* Reload prompt — appears in empty state when cached CSV exists */
   .reload-prompt {
     margin-top: var(--space-4);

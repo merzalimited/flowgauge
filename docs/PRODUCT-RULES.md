@@ -23,6 +23,24 @@ Every chart and card explains why data is unavailable and gives the next action.
 [Cycle Time and Aging Work In Progress rules](METRICS.md#metric-definitions) define when Cycle Time becomes
 unavailable and the corresponding Aging reference bands disappear.
 
+### Quality on Now
+
+Keep **Open bugs now**, **Bugs closed**, **Bug rate** and **Returned** inspectable even at zero or when the chart has
+too few bugs to show a trend. The empty chart gives its reason: missing or reversed dates, a reopen, repeated or missing
+issue keys, or the need for more than three bugs. A new dataset starts in **Weekly**. When
+[Backlog](METRICS.md#quality-date-windows) cannot be reconstructed, explain why and keep the dated activity available in
+Weekly.
+
+Apply the [rate coverage rules](METRICS.md#bug-rate-and-returned-coverage) to both the figures and their lists.
+Each rate and its **Partial** button open the same evidence, including confirmed items, gaps, deliveries and the
+effect of the missing items. **Data coverage** brings both rates together, counts each partial or unavailable
+rate as one gap and includes the flow limitations. On sources without Engineering flow, it also explains why the
+GitHub pull request figures are unavailable.
+
+Give the remedy for the loaded source. Correct Jira export fields or transitions and reload the file, or fix the
+live issue and refresh the board. Reload a GitHub Project with complete Status history and check its configured
+stages. For missing or conflicting repository types, use a single recognised type label and reload.
+
 ## Jira exports
 
 A standard Jira “Export Excel CSV (all fields)” yields a useful dashboard. The
@@ -88,7 +106,7 @@ The vendor lockfile, `vendor/vendor.lock.json`,
 integrity-pins the libraries. The shell's two generated pieces come from the build inputs and are never edited by hand. The desktop
 [Content Security Policy contract](desktop-shell.md#csp-inside-the-webview-the-silent-break-traps)
 forbids widening the policy. The
-vendor integrity test, `tests/vendor-integrity.spec.ts`,
+vendor integrity test, `scripts/lib/vendor-integrity.test.mjs`,
 and the offline self-contained test, `tests/offline-self-contained.spec.ts`,
 enforce the vendor and offline invariants.
 

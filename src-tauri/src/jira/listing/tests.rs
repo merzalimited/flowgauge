@@ -159,7 +159,7 @@ fn moved_since_creation_needs_a_non_initial_category_and_a_later_category_change
 }
 
 #[test]
-// Single-source binding with the JS jiraLinksToDependencies (tests/live-connect-adapters.spec.ts):
+// Single-source binding with the JS jiraLinksToDependencies (scripts/lib/live-issue-mapping.test.mjs):
 // this half pins raw → flattened, the JS half pins flattened → dependencies, one fixture.
 fn flatten_fields_flattens_issue_links_from_the_shared_fixture() {
     let fixture: Value = serde_json::from_str(include_str!(

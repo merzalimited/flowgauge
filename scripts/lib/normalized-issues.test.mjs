@@ -1,18 +1,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
-import vm from 'node:vm';
-import { PIECES } from '../build-concat.mjs';
+import { loadPage, pageSource } from './page-source.mjs';
 
-const sources = PIECES.filter(name => [
-  'script/02c-transition-flow.js', 'script/02d-percentiles.js', 'script/02e-completion-reopen.js',
-  'script/02f-date-calculations.js', 'script/02g-workflow-classification.js', 'script/02h-normalized-issues.js',
-].includes(name))
-  .map(name => readFileSync(resolve('src', name), 'utf8')).join('\n');
-const mapping = vm.runInNewContext(`${sources}\n;({
-  mapNormalizedIssueFields, mapSnapshotRows, mapTransitionRows, collectMultiValue,
-})`);
+const sources = pageSource([
+  '02c-transition-flow', '02d-percentiles', '02e-completion-reopen', '02f-date-calculations',
+  '02g-workflow-classification', '02h-normalized-issues',
+]);
+const mapping = loadPage(sources, [
+  'mapNormalizedIssueFields', 'mapSnapshotRows', 'mapTransitionRows', 'collectMultiValue',
+]).page;
 
 function dependencies(overrides = {}) {
   return {
@@ -241,12 +237,12 @@ test('Transition mapping preserves grouping ordering and malformed history', () 
 
 
 test('Connected import paths preserve production dependency behavior', () => {
-  const connected = vm.runInNewContext(`${sources}\n;({
-    githubIssueLabelConfig, githubLabelTypeOfWithConfig, githubTypeFromLabelsWithConfig,
-    issueMappingDependencies, mapImportedIssueRows, parseJiraDateWithOrder,
-    computeFlowFromTransitions, getCompletionDate, getCompletionDateOrUpdated, computeLeadTime,
-    effectiveStatusCategoryWithConfig,
-  })`);
+  const connected = loadPage(sources, [
+    'githubIssueLabelConfig', 'githubLabelTypeOfWithConfig', 'githubTypeFromLabelsWithConfig',
+    'issueMappingDependencies', 'mapImportedIssueRows', 'parseJiraDateWithOrder',
+    'computeFlowFromTransitions', 'getCompletionDate', 'getCompletionDateOrUpdated', 'computeLeadTime',
+    'effectiveStatusCategoryWithConfig',
+  ]).page;
   const defaults = new Map([['bug', 'Bug'], ['enhancement', 'Feature'], ['task', 'Task']]);
   const legacy = new Map([['feature', 'Feature'], ['enhancement', 'Feature']]);
   const github = connected.githubIssueLabelConfig(null, null, defaults, legacy);
@@ -356,9 +352,9 @@ test('Connected import paths preserve production dependency behavior', () => {
 });
 
 test('computeLeadTime: completion before Created gives no Lead Time, never a negative one', () => {
-  const lead = vm.runInNewContext(`${sources}\n;({
-    githubIssueLabelConfig, mapImportedIssueRows, computeLeadTime,
-  })`);
+  const lead = loadPage(sources, [
+    'githubIssueLabelConfig', 'mapImportedIssueRows', 'computeLeadTime',
+  ]).page;
   const github = lead.githubIssueLabelConfig(null, null, new Map(), new Map());
   const context = { inputFormat: 'snapshot', slashDateOrder: 'mdy', github };
   const build = raw => lead.mapImportedIssueRows([raw], context)[0];

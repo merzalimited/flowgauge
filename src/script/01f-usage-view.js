@@ -1,24 +1,9 @@
 // ── USAGE VIEW — the usage file as figures for a picked range, desktop only ────────────
-// A section of <main> beside #emptyState and #dashboardContent, built the first time the desktop's
-// Usage tab is shown, so the web build, which has no Usage tab, never carries it. body.usage-open
-// hides the other two and the view strip's controls beside the tabs (04b-usage.css), and the view never
-// goes through refresh(). Every showing asks the store for its extent through usage_extent, then for the
-// selection's figures through usage_summary, and each later change of selection asks usage_summary once.
-// Leaving the tab drops the extent and summary, the branch lists, the open session and Cost trend day,
-// the selected plot point, the pull request read and table rows and the repository flow, and keeps the
-// filter choices; a scope reset (a dataset load, or the return to the start screen) also drops the
-// runtime, repository and branch filters with the Branch search, the work-item start type, the pull
-// request search and the Compare pick. state.usage always keeps the session's range, cost trend period,
-// Turns chart metric and pull request sort, the read and summary sequences and last refresh failure,
-// and the pull request load generation and active read. With Compare
-// on, a Before (comparison period) and After (picked range) table follows the tiles. A file string
-// reaches the DOM through html`` or textContent. Its charts are not in CHART_DESCRIPTORS: they
-// build eagerly through upsertChart, carry data-export-exclude so a loaded board's Export never lists
-// them, and are destroyed whenever their canvases leave. Below the figures, built once with the
-// view, sit Claude Code's telemetry settings to copy (Flowgauge never writes them) and the telemetry
-// listener's line, which polls usage_telemetry_status only while the view is open.
+// Usage is mounted only on desktop and renders independently of the board. Each opening reads the
+// extent and one summary covering all tools. Leaving drops the figures but keeps filter choices and
+// the selected repository's GitHub-confirmed list until the scope or sign-in changes.
 
-// A read answers `busy` at once while a refresh holds the file, so usageAskWhileBusy asks again every
+// A read answers `busy` at once while a refresh holds the file, so its caller asks again every
 // USAGE_WAIT_POLL_MS and gives up after USAGE_WAIT_POLLS pauses: a count, never a clock, so a suspended machine ends no wait early.
 const USAGE_WAITING = 'The usage file is still updating. The figures will load here by themselves when it finishes. You can switch to another tab and come back.';
 const USAGE_WAIT_DONE = 'The usage file finished updating.';
@@ -35,11 +20,17 @@ function usageSetViewStatus(msg, isError) {
 }
 
 // The figure areas a summary repaints; the status line beside them stays outside, so it is still announced.
-const USAGE_RESULTS = '#usageViewFigures, #usageTakeaway, #usageTokenFlow, #usageDaily, #usageAllowance, #usageCostTrend, #usageRepositoryCard, #usagePrCostCard, #usageActivityTop, #usageSessionCard, #usageViewBreakdowns';
+const USAGE_RESULTS = '#usageViewFigures, #usageTakeaway, #usageTokenFlow, #usageDaily, #usageAllowance, #usageCostTrend, #usageRepositoryCard, #usagePrCostCard, #usageActivityTop, #usageSessionCard';
 
-// Marks the figures as being replaced while a summary is on its way, and unmarks them once it lands or the figures go.
+// A pull request refresh and a local read can overlap. A cached tool switch finishes only the latter.
+function usagePaintSpinner(reading = state.usage.summary?.key !== state.usage.summaryKey) {
+  const { status } = state.usage.pullRequests;
+  /** @type {HTMLElement} */ (document.getElementById('usageSpinner')).hidden = !reading && status !== 'loading' && status !== 'updating';
+}
+
 /** @param {boolean} busy */
 function usageSetBusy(busy) {
+  usagePaintSpinner(busy);
   for (const area of document.querySelectorAll(USAGE_RESULTS)) {
     if (busy) area.setAttribute('aria-busy', 'true');
     else area.removeAttribute('aria-busy');
@@ -80,28 +71,24 @@ function usagePickSubview(name) {
 // renderUsageView does, so a focus move can wait for the paint.
 /** @param {UsageRuntimeFilter} runtime */
 function usagePickTool(runtime) {
-  state.usage.repositoryFlow = null;
   state.usage.runtime = runtime;
   const runtimes = usageRuntimeNames(/** @type {UsageExtent} */ (state.usage.extent));
   usageSyncSwitch('usageToolPills', String(runtime === USAGE_FILTER_ALL ? 0 : runtimes.indexOf(runtime) + 1), true);
   return renderUsageView();
 }
 
-// Drops every figure the view mounted, its charts and any section still waiting to paint, and hides Pause tracking and
-// Export with their status, so a notice or failure shows no stale counts and offers no export; Delete stays in reach.
+// Drops every figure the view mounted, its charts and any section still waiting to paint, and hides Export with its
+// status. Pricing stays mounted for recovery even when the file cannot be read.
 function usageClearFigures() {
   usageDropPendingSections();
   usageSetBusy(false);
-  const restorePlotFocus = usageDismissWorkItemCycleCost();
+  state.usage.branchSearch = '';
   state.usage.costDay = null;
-  state.usage.workItemCycleCostKey = null;
   usageDestroyCharts();
   /** @type {HTMLElement} */ (document.getElementById('usageView')).removeAttribute('data-subview');
-  state.usage.repositoryFlow = null;
   state.usage.tokenFlowPainted = null;
-  const flow = /** @type {HTMLElement} */ (document.getElementById('usageRepositoryFlow'));
   const tokenFlow = /** @type {HTMLElement} */ (document.getElementById('usageTokenFlow'));
-  if (state.usage.open && (flow.contains(document.activeElement) || tokenFlow.contains(document.activeElement) || document.activeElement?.id === 'usageWorkItemStartType')) {
+  if (state.usage.open && tokenFlow.contains(document.activeElement)) {
     /** @type {HTMLElement} */ (document.getElementById('usageViewTitle')).focus();
   }
   /** @type {HTMLElement} */ (document.getElementById('usageRepositoryCard')).hidden = true;
@@ -109,12 +96,14 @@ function usageClearFigures() {
   /** @type {HTMLElement} */ (document.getElementById('usagePrCostResult')).onclick = null;
   /** @type {HTMLElement} */ (document.getElementById('usageSessionCard')).hidden = true;
   /** @type {HTMLElement} */ (document.getElementById('usageDataActions')).hidden = true;
+  for (const id of ['usageSubviews', 'usageSubnavRight', 'usagePrControls']) {
+    /** @type {HTMLElement} */ (document.getElementById(id)).hidden = true;
+  }
+  usagePrScope = null;
   usageSetDataStatus('', false);
-  for (const id of ['usageViewContent', 'usageTakeaway', 'usageTokenFlow', 'usageDaily', 'usageAllowance', 'usageCostTrend', 'usageRepositoryResult', 'usageRepositoryWork', 'usageRepositoryFlow', 'usageRepositoryTables', 'usageRepositoryUnmatched', 'usagePrCostResult', 'usageSessionResult', 'usageActivityTop', 'usageViewBreakdowns', 'usageDataQuality']) {
+  for (const id of ['usageViewContent', 'usageFiguresHost', 'usageTakeaway', 'usageTokenFlow', 'usageDaily', 'usageAllowance', 'usageCostTrend', 'usageRepositoryResult', 'usageRepositoryTables', 'usagePrCostResult', 'usageSessionResult', 'usageActivityTop', 'usageDataQuality', 'usageTokenNotes']) {
     /** @type {HTMLElement} */ (document.getElementById(id)).replaceChildren();
   }
-  if (restorePlotFocus && state.usage.open) usageRestoreWorkItemCycleCostFocus();
-  return restorePlotFocus;
 }
 
 // The status line with the buttons that are its next action; `actions` are [label, onClick] pairs.
@@ -142,6 +131,13 @@ function usageShowNotice(msg, isError, actions = []) {
   content.append(row);
 }
 
+// Opening and regenerating have no mounted figures to mark busy.
+/** @param {string} message */
+function usageShowReadNotice(message) {
+  usageShowNotice(message, false);
+  usagePaintSpinner(true);
+}
+
 // The kinds whose only remedy is a Regenerate: the file is moved aside by hand first, as the wording says.
 const USAGE_UNREADABLE_KINDS = /** @type {ReadonlySet<unknown>} */ (new Set(['usage-file-corrupt', 'usage-file-schema', 'usage-store-corrupt', 'usage-store-schema', 'usage-migration-mismatch']));
 
@@ -150,24 +146,22 @@ const USAGE_UNREADABLE_KINDS = /** @type {ReadonlySet<unknown>} */ (new Set(['us
 // Rust refuses a file with one unreadable row on its next regenerate too.
 /** @param {unknown} failure @param {boolean} afterRegenerate */
 function usageShowFailure(failure, afterRegenerate) {
+  usageInterruptPullRequests();
   Object.assign(state.usage, { extent: null, summary: null, summaryKey: '', unreadable: failure });
   const kind = /** @type {LiveFailure|null|undefined} */ (failure)?.kind;
   /** @type {[string, () => unknown]} */
-  const regenerate = ['Regenerate usage file', usageViewRegenerate];
+  const regenerate = ['Regenerate usage file', () => usageViewRegenerate()];
   if (kind === 'unavailable') return usageShowNotice(USAGE_UNAVAILABLE, false);
-  if (kind === 'no-usage-file') return usageShowNotice('There is no usage file yet. Nothing is read until you press Regenerate.', false, [regenerate]);
-  const field = 'in the Claude Code or Codex folder field of the Usage panel on the start screen';
+  if (kind === 'no-usage-file') return usageShowNotice('There is no usage file. Regenerate it to read the Claude Code, Codex and Antigravity logs on this computer.', false, [regenerate]);
+  const field = 'in the Claude Code or Codex folder field under Data & privacy';
   const msg = liveFailureText(afterRegenerate ? usageErrorWording(field) : usageReadWording(field), failure);
   if (afterRegenerate || USAGE_UNREADABLE_KINDS.has(kind)) return usageShowNotice(msg, true, [regenerate]);
   return usageShowNotice(kind === 'busy' ? USAGE_WAIT_TOO_LONG : msg, true, [['Try again', usageLoad]]);
 }
 
-// A read or regenerate takes the next id; its answer is painted only while the view is open and no
-// later read or regenerate has begun. The read replaces the figures, so dropping a pull request read still under way
-// and the pages of its long lists repaints nothing; a settled pull request read stays for the new figures.
+// The new read replaces the figures, so an interrupted refresh needs no repaint.
 function usageBeginRead() {
-  const { status } = state.usage.pullRequests;
-  if (status === 'loading' || status === 'updating') usageResetPullRequests();
+  usageInterruptPullRequests();
   usageResetPages();
   return ++state.usage.readSeq;
 }
@@ -177,20 +171,26 @@ function usageReadIsCurrent(id) {
   return state.usage.open && state.usage.readSeq === id;
 }
 
-// Regenerate from the view: the panel is painted as for its own button, then the file is read again.
+// Every Regenerate button: the run, then the file is read again.
 async function usageViewRegenerate() {
   const id = usageBeginRead();
-  usageShowNotice('Regenerating the usage file…', false);
-  const outcome = await usageRegenerate(false);
+  usageShowReadNotice('Regenerating the usage file…');
+  const outcome = await usageRegenerate('press');
   if (!usageReadIsCurrent(id)) return;
   if ('unavailable' in outcome) return usageShowFailure({ kind: 'unavailable' }, true);
   if ('error' in outcome) return usageShowFailure(outcome.error, true);
-  const message = usageAllowanceSkippedMessage(outcome.status.allowanceSkipped);
-  if (!message) return usageLoad();
   const reloading = usageLoad();
   const loadId = state.usage.readSeq;
   await reloading;
-  if (!usageReadIsCurrent(loadId) || !state.usage.extent) return;
+  usageNoteAllowanceSkipped(loadId, outcome.status);
+}
+
+// Adds a run's skipped weekly allowance readings to the status of the read `id` that followed it, once that read has settled
+// on figures or an empty file.
+/** @param {number} id @param {UsageRunStatus} run */
+function usageNoteAllowanceSkipped(id, run) {
+  const message = usageAllowanceSkippedMessage(run.allowanceSkipped);
+  if (!message || !usageReadIsCurrent(id) || !state.usage.extent) return;
   const status = /** @type {HTMLElement} */ (document.getElementById('usageViewStatus'));
   usageSetViewStatus(status.textContent ? `${status.textContent} ${message}` : message, status.classList.contains('live-connect-error'));
 }
@@ -225,18 +225,74 @@ function usageSeedRepository(extent) {
   state.usage.repo = matches.length === 1 ? matches[0] : USAGE_FILTER_ALL;
 }
 
-// A filter select: the All option, which has no value, then `names`, each shown as `label(name)`. A
-// name is file text and may equal the All option's label or another name's, so the pick is set and
-// read by position.
-/** @param {HTMLSelectElement} select @param {(string|null)[]} names @param {string} allLabel @param {UsageFilter} picked @param {(name: string) => string} [label] */
-function usageFillFilter(select, names, allLabel, picked, label = (name) => name) {
-  setHtml(select, html`<option>${allLabel}</option>${names.map((name) => html`<option value="${name === null ? '' : name}">${name === null ? 'Unattributed' : label(name)}</option>`)}`);
-  select.selectedIndex = picked === USAGE_FILTER_ALL ? 0 : names.indexOf(picked) + 1;
+// The input is a draft until Enter or a pointer pick. Option ids index the displayed list, never file text.
+function usageCloseBranch() {
+  const input = /** @type {HTMLInputElement} */ (document.getElementById('usageBranch'));
+  input.value = state.usage.branch === USAGE_FILTER_ALL ? '' : String(state.usage.branch);
+  input.setAttribute('aria-expanded', 'false');
+  input.removeAttribute('aria-activedescendant');
+  /** @type {HTMLElement} */ (document.getElementById('usageBranchPanel')).hidden = true;
+  if (state.usage.branchSearch) state.usage.pages.delete('branches');
+  state.usage.branchSearch = '';
 }
 
-/** @param {HTMLSelectElement} select @param {UsageFilter[]} names @returns {UsageFilter} */
-function usageFilterPick(select, names) {
-  return select.selectedIndex === 0 ? USAGE_FILTER_ALL : names[select.selectedIndex - 1];
+/** @param {number} index */
+function usageHighlightBranch(index) {
+  const input = /** @type {HTMLInputElement} */ (document.getElementById('usageBranch'));
+  const options = /** @type {NodeListOf<HTMLElement>} */ (document.querySelectorAll('#usageBranchList [role="option"]'));
+  options.forEach((item, i) => item.setAttribute('aria-selected', String(i === index)));
+  const active = options[index];
+  if (active) {
+    input.setAttribute('aria-activedescendant', active.id);
+    active.scrollIntoView({ block: 'nearest' });
+  } else input.removeAttribute('aria-activedescendant');
+}
+
+function usageBindBranch() {
+  const input = /** @type {HTMLInputElement} */ (document.getElementById('usageBranch'));
+  const panel = /** @type {HTMLElement} */ (document.getElementById('usageBranchPanel'));
+  const active = () => Number(panel.querySelector('[aria-selected="true"]')?.getAttribute('data-index') ?? -1);
+  /** @param {number} index */
+  const pick = (index) => {
+    if (index < 0) return;
+    state.usage.branch = index ? state.usage.branchShown[index - 1] : USAGE_FILTER_ALL;
+    usageCloseBranch();
+    input.focus();
+    renderUsageView();
+  };
+  const open = () => {
+    panel.hidden = false;
+    input.setAttribute('aria-expanded', 'true');
+    usagePaintBranchOptions();
+  };
+  input.addEventListener('click', () => {
+    if (panel.hidden) {
+      input.select();
+      open();
+    }
+  });
+  input.addEventListener('input', () => {
+    state.usage.branchSearch = input.value;
+    state.usage.pages.delete('branches');
+    open();
+  });
+  input.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter' && !panel.hidden) {
+      event.preventDefault();
+      pick(active());
+    } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault();
+      if (panel.hidden) open();
+      else usageHighlightBranch(Math.max(0, Math.min(state.usage.branchShown.length, active() + (event.key === 'ArrowDown' ? 1 : -1))));
+    }
+  });
+  panel.addEventListener('mousedown', event => {
+    if (/** @type {Element} */ (event.target).closest('[role="option"]')) event.preventDefault();
+  });
+  panel.addEventListener('click', event => {
+    const option = /** @type {HTMLElement|null} */ (/** @type {Element} */ (event.target).closest('[role="option"]'));
+    if (option) pick(Number(option.dataset.index));
+  });
 }
 
 // The branch list holds the branches with usage in the picked range, Tool and repository, as the summary the
@@ -245,14 +301,12 @@ function usageFilterPick(select, names) {
 /** @param {UsageSummary['branches']} branches */
 function usageFillBranches(branches) {
   state.usage.branchChoices = branches.items;
+  const input = /** @type {HTMLInputElement} */ (document.getElementById('usageBranch'));
+  if (input.getAttribute('aria-expanded') === 'false') input.value = state.usage.branch === USAGE_FILTER_ALL ? '' : String(state.usage.branch);
   usagePaintBranchOptions();
 }
 
-// The branches the search matches, with the pick kept in whatever the search excludes. With every branch loaded the
-// search runs here; otherwise usage_page answers every match, branchSearchPage holds the answer for its search and,
-// until it arrives, only the pick is listed. A pick the selection holds no usage for is labelled so. The pick changes
-// only through the select's own change event; typing narrows the list and never moves it. `branchShown` is the list
-// the select's picks index.
+// Search locally only when every branch is loaded. A stale page cannot replace a newer search.
 function usagePaintBranchOptions() {
   const { branch, branchChoices, branchSearch, branchSearchPage } = state.usage;
   const listed = /** @type {UsageSummary} */ (state.usage.summary).branches;
@@ -265,11 +319,15 @@ function usagePaintBranchOptions() {
       : branchSearchPage?.search === search ? branchSearchPage : null;
   const matches = found?.items ?? [];
   const picked = branch !== USAGE_FILTER_ALL;
-  const shown = picked && !matches.includes(/** @type {string} */ (branch)) ? [...matches, /** @type {string} */ (branch)].sort() : matches;
+  const shown = picked && String(branch).toLowerCase().includes(query) && !matches.includes(String(branch)) ? [...matches, String(branch)].sort() : matches;
   state.usage.branchShown = shown;
-  const select = /** @type {HTMLSelectElement} */ (document.getElementById('usageBranch'));
-  usageFillFilter(select, shown, 'All branches', branch,
-    (name) => picked && name === branch && listed.pickedHasUsage === false ? `${name} (no usage in this selection)` : name);
+  const input = /** @type {HTMLInputElement} */ (document.getElementById('usageBranch'));
+  const list = /** @type {HTMLElement} */ (document.getElementById('usageBranchList'));
+  const labels = ['All branches', ...shown.map(name => name === branch && listed.pickedHasUsage === false ? name + ' (no usage in this selection)' : name)];
+  setHtml(list, html`${labels.map((label, index) => html`<div class="board-switcher-pick" role="option" id="usageBranchOption${index}" data-index="${index}">${label}</div>`)}`);
+  if (input.getAttribute('aria-expanded') === 'true') {
+    usageHighlightBranch(query ? (matches.length ? 1 : -1) : picked && input.value ? shown.indexOf(String(branch)) + 1 : 0);
+  }
   const status = /** @type {HTMLElement} */ (document.getElementById('usageBranchStatus'));
   status.textContent = !query || !found ? ''
     : found.total ? `${found.total} of ${listed.total} branches`
@@ -281,7 +339,10 @@ function usagePaintBranchOptions() {
     else if (offset) /** @type {NonNullable<UsageState['branchSearchPage']>} */ (state.usage.branchSearchPage).items.push(...items);
     else state.usage.branchSearchPage = { search, items, total: page.total };
     usagePaintBranchOptions();
-    if (focus) select.focus();
+    if (focus) {
+      input.focus();
+      if (offset) usageHighlightBranch(offset + 1);
+    }
   });
   usageMoreControl('branches', status, found && found.items.length, found ? found.total : 0, ask);
   if (!found && !state.usage.pages.has('branches')) ask(0);
@@ -301,7 +362,23 @@ function usageSyncRange() {
 
 // The custom period's two dates, shown only for Custom period in a file with Turns.
 function usageSyncCompare() {
-  const { extent, compare: { mode, from, to } } = state.usage;
+  const { extent, range, compare, compare: { mode, from, to } } = state.usage;
+  const bounds = usageFiguresBounds(range, new Date());
+  const previous = usageComparisonPeriod(range.preset, bounds, { ...compare, mode: 'previous' });
+  const select = /** @type {HTMLSelectElement} */ (document.getElementById('usageCompare'));
+  /** @param {Date} start @param {Date} end */
+  const dates = (start, end) => {
+    const year = start.getFullYear() !== new Date().getFullYear() || start.getFullYear() !== end.getFullYear();
+    const format = (/** @type {Date} */ day) => day.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: year ? 'numeric' : undefined });
+    return format(start) + ' – ' + format(end);
+  };
+  select.options[1].textContent = previous.kind === 'previous'
+    ? 'Previous ' + usageDayCount(previous.range.from, previous.range.to) + 'd (' + dates(previous.range.from, previous.range.to) + ')'
+    : 'Previous period unavailable';
+  const a = from && to ? dates(from, to) : previous.kind === 'previous' ? dates(previous.range.from, previous.range.to) : 'Choose dates';
+  select.options[2].textContent = bounds.start && range.preset !== 'all'
+    ? 'Custom · A ' + a + ' vs B ' + dates(bounds.start, bounds.end) : 'Custom period unavailable';
+  /** @type {HTMLElement} */ (document.getElementById('usageCompareValue')).textContent = select.selectedOptions[0].text;
   for (const [id, day] of /** @type {[string, Date|null][]} */ ([['usageCompareStart', from], ['usageCompareEnd', to]])) {
     const input = /** @type {HTMLInputElement} */ (document.getElementById(id));
     /** @type {HTMLElement} */ (document.getElementById(`${id}Field`)).hidden = !(/** @type {UsageExtent} */ (extent)).turns || mode !== 'between';
@@ -324,10 +401,8 @@ function usageMountFigures() {
   const extent = /** @type {UsageExtent} */ (state.usage.extent);
   const runtimes = usageRuntimeNames(extent);
   const tools = ['All tools', ...runtimes.map((name) => USAGE_RUNTIME_LABELS.get(name) ?? name)];
-  const compareHint = extent.turns
-    ? 'Adds an equivalent cost waterfall and a Before and after table. The change lines under the top figures always read the previous period.'
-    : 'Compare is unavailable until there are recorded Turns.';
   usageSetViewStatus('', false);
+  usagePaintSpinner(false);
   const content = /** @type {HTMLElement} */ (document.getElementById('usageViewContent'));
   setHtml(content, html`
     ${extent.displayName === null ? '' : html`<p class="usage-view-sub">Usage file for ${extent.displayName}</p>`}
@@ -337,15 +412,23 @@ function usageMountFigures() {
           <button type="button" class="btn btn-ghost usage-repo-trigger" id="usageRepo" aria-labelledby="usageRepoLabel usageRepoName" aria-haspopup="dialog" aria-expanded="false" aria-controls="usageRepoPanel"><span class="usage-repo-name" id="usageRepoName"></span>${icon('chevron-down', 'sm')}</button>
           <div class="usage-repo-panel" id="usageRepoPanel" role="dialog" aria-label="Repositories" hidden></div>
         </div>
-        <div class="mc-input"><label for="usageBranch">Branch</label><input type="search" id="usageBranchSearch" aria-label="Search branches" placeholder="Search branches" autocomplete="off"><select id="usageBranch"></select><div id="usageBranchStatus" class="usage-view-sub" role="status" aria-live="polite"></div></div>
-        <div class="mc-input"><label for="usageCompare">Compare</label><select id="usageCompare" aria-describedby="usageCompareHint">
-          <option value="off">Off</option><option value="previous">Previous period</option><option value="between">Custom period</option>
-        </select><div id="usageCompareHint" class="usage-view-sub">${compareHint}</div></div>
+        <div class="mc-input usage-repo-field"><label for="usageBranch">Branch</label>
+          <input type="text" id="usageBranch" role="combobox" aria-expanded="false" aria-autocomplete="list" aria-controls="usageBranchList" placeholder="All branches" autocomplete="off">
+          <div class="usage-repo-panel" id="usageBranchPanel" hidden>
+            <div id="usageBranchList" role="listbox" aria-label="Branches"></div>
+            <div id="usageBranchStatus" class="usage-view-sub" role="status"></div>
+          </div>
+        </div>
+        <div class="mc-input"><label for="usageCompare">Compare</label>
+          <div class="usage-compare-field"><select id="usageCompare">
+            <option value="off">${extent.turns ? 'Off' : 'Unavailable until Turns are recorded'}</option><option value="previous">Previous period</option><option value="between">Custom period</option>
+          </select><span aria-hidden="true" id="usageCompareValue"></span></div>
+        </div>
         <div class="mc-input" id="usageCompareStartField"><label for="usageCompareStart">Compare start</label><input id="usageCompareStart" type="date"></div>
         <div class="mc-input" id="usageCompareEndField"><label for="usageCompareEnd">Compare end</label><input id="usageCompareEnd" type="date"></div>
       </div>
       <div class="usage-scope-group">
-        ${usageSwitch('usageRangePills', 'Range', [['7d', '7d'], ['9d', '9d'], ['30d', '30d']])}
+        ${usageSwitch('usageRangePills', 'Range', [['7d', '7d'], ['14d', '14d'], ['30d', '30d']])}
         <div class="mc-input usage-range-more"><select id="usageRangeMore" aria-label="More ranges">
           <option value="">Other ranges</option><option value="all">All time</option><option value="from">From a date</option>
         </select></div>
@@ -353,29 +436,8 @@ function usageMountFigures() {
         <div class="period-toggle usage-switch" id="usageToolPills" role="group" aria-label="Tool">${tools.map((label, index) => html`<button type="button" data-usage-option="${index}" aria-pressed="false">${label}</button>`)}</div>
       </div>
     </div>
-    <div class="usage-subnav" id="usageSubnav">
-      ${usageSwitch('usageSubviews', 'Usage view', [['overview', 'Overview'], ['delivery', 'Delivery & PRs'], ['activity', 'Activity & Details']])}
-      <div class="usage-subnav-right" id="usageSubnavRight" hidden>
-        <span class="usage-pr-freshness" id="usagePrFreshness" hidden></span>
-        <button type="button" class="btn btn-ghost" id="usagePrLoad">Refresh pull requests</button>
-        <button type="button" class="btn btn-ghost" id="usagePrCancel" hidden>Cancel pull request read</button>
-        <label class="usage-pr-auto" id="usagePrAutoField" for="usagePrAuto"><input type="checkbox" id="usagePrAuto"> Refresh pull requests automatically when Usage opens</label>
-        <div class="usage-pr-auto-prompt" id="usagePrAutoPrompt" role="group" aria-label="Automatic refresh" hidden>
-          <span>Refresh pull requests automatically when Usage opens?</span>
-          <button type="button" class="btn btn-primary" id="usagePrAutoOn">Turn on</button>
-          <button type="button" class="btn btn-ghost" id="usagePrAutoOff">Not now</button>
-        </div>
-      </div>
-      <div>
-        <button type="button" class="btn btn-ghost" id="usagePricingBtn" aria-haspopup="dialog" aria-expanded="false" aria-controls="usagePricingPop">${icon('info', 'sm')}Pricing &amp; data</button>
-        <div class="usage-pricing-pop" id="usagePricingPop" role="dialog" aria-label="Pricing and data" hidden>
-          <p>${usagePriceDateLine()}</p>
-          <button type="button" class="btn btn-ghost" id="usagePricingGo">Go to Data &amp; privacy</button>
-        </div>
-      </div>
-    </div>
-    <div id="usageViewFigures"></div>
     `);
+  setHtml(/** @type {HTMLElement} */ (document.getElementById('usageFiguresHost')), html`<div id="usageViewFigures"></div>`);
   const figures = /** @type {HTMLElement} */ (document.getElementById('usageViewFigures'));
   figures.addEventListener('pointerenter', usagePlaceKpiPopOf, true);
   figures.addEventListener('focusin', usagePlaceKpiPopOf);
@@ -386,26 +448,22 @@ function usageMountFigures() {
   usageBindSwitch('usageDailyMetric', 'dailyMetric', usageRepaintDaily);
   setHtml(/** @type {HTMLElement} */ (document.getElementById('usageCostTrend')), usageCostTrendFrame());
   usageBindSwitch('usageCostPeriodSwitch', 'costPeriod', usageRepaintTrends);
-  // The sub-nav is rebuilt per mount, so its one listener is too; the held pick is shown again at once.
-  /** @type {HTMLElement} */ (document.getElementById('usageSubviews')).addEventListener('click', (event) => {
-    const option = /** @type {Element} */ (event.target).closest('button')?.dataset.usageOption;
-    if (option && option !== state.usage.subview) usagePickSubview(/** @type {UsageState['subview']} */ (option));
-  });
+  /** @type {HTMLElement} */ (document.getElementById('usageSubviews')).hidden = false;
   usagePickSubview(state.usage.subview);
   /** @type {HTMLElement} */ (document.getElementById('usageRepositoryCard')).hidden = false;
   /** @type {HTMLElement} */ (document.getElementById('usagePrCostCard')).hidden = false;
   setHtml(/** @type {HTMLElement} */ (document.getElementById('usagePrCostResult')), html`
     <div id="usagePrCostReadout"></div>
-    <div id="usagePrCostKey"><p class="usage-view-sub usage-pr-key" hidden></p>
+    <div id="usagePrCostKey"><div class="card-header"><p class="usage-view-sub usage-pr-key" hidden></p></div>
       <details class="talking-preview" id="usagePrCostList" hidden><summary>View plotted pull requests</summary><ul role="list"></ul></details>
     </div>
     <div class="usage-pr-plots">
-      <div><h4 class="card-title">By merge date</h4>
+      <div><h3 class="card-title" id="usagePrCostTitle" tabindex="-1">Cost per Merged PR</h3>
         <div class="usage-pr-plot" id="usagePrCostScatterHost" hidden><div class="chart-wrap">
           <canvas id="usagePrCostScatter" role="img" data-export-exclude></canvas>
           <div class="usage-pr-points"></div>
         </div></div></div>
-      <div><h4 class="card-title">Cycle time vs equivalent cost</h4>
+      <div><h4 class="card-title">Cycle Time vs Equivalent Cost</h4>
         <div class="usage-pr-plot" id="usagePrCycleScatterHost" hidden><div class="chart-wrap">
           <canvas id="usagePrCycleScatter" role="img" data-export-exclude></canvas>
           <div class="usage-pr-points"></div>
@@ -419,28 +477,24 @@ function usageMountFigures() {
     </div>`);
   /** @type {HTMLElement} */ (document.getElementById('usageSessionCard')).hidden = false;
   setHtml(/** @type {HTMLElement} */ (document.getElementById('usageActivityTop')), usageActivityTopFrame());
-  setHtml(/** @type {HTMLElement} */ (document.getElementById('usageViewBreakdowns')), usageBreakdownFrame());
-  usageBindSwitch('usageTurnsMetricSwitch', 'turnsMetric', usageRepaintTrends);
   const rangeMore = /** @type {HTMLSelectElement} */ (document.getElementById('usageRangeMore'));
   const from = /** @type {HTMLInputElement} */ (document.getElementById('usageFrom'));
   const repo = /** @type {HTMLButtonElement} */ (document.getElementById('usageRepo'));
   const repoPanel = /** @type {HTMLElement} */ (document.getElementById('usageRepoPanel'));
-  const branch = /** @type {HTMLSelectElement} */ (document.getElementById('usageBranch'));
-  const branchSearch = /** @type {HTMLInputElement} */ (document.getElementById('usageBranchSearch'));
   const compare = /** @type {HTMLSelectElement} */ (document.getElementById('usageCompare'));
+  usageBindBranch();
   compare.disabled = !extent.turns;
   compare.value = state.usage.compare.mode;
   usageSyncSwitch('usageToolPills', String(state.usage.runtime === USAGE_FILTER_ALL ? 0 : runtimes.indexOf(state.usage.runtime) + 1), true);
   usagePaintRepoPicker();
-  branchSearch.value = state.usage.branchSearch;
   usageSyncRange();
   usageSyncCompare();
   /** @param {string} preset */
   const pickRange = (preset) => {
-    state.usage.repositoryFlow = null;
     state.usage.range.preset = /** @type {UsageRange['preset']} */ (preset);
     if (preset === 'from' && !state.usage.range.from) state.usage.range.from = usageRangeBounds('30d', null, new Date()).start;
     usageSyncRange();
+    usageSyncCompare();
     renderUsageView();
   };
   /** @type {HTMLElement} */ (document.getElementById('usageRangePills')).addEventListener('click', (event) => {
@@ -452,8 +506,8 @@ function usageMountFigures() {
   // A cleared, future or pre-1970 date is not a range: the field goes back to the date in force.
   from.addEventListener('change', () => {
     if (!from.value || from.value > from.max || from.value < from.min) return usageSyncRange();
-    state.usage.repositoryFlow = null;
     state.usage.range.from = usageInputDay(from);
+    usageSyncCompare();
     renderUsageView();
   });
   // A first Custom period starts as the previous period, so both dates hold a day.
@@ -474,6 +528,7 @@ function usageMountFigures() {
     input.addEventListener('change', () => {
       if (!input.value || input.value > input.max || input.value < input.min) return usageSyncCompare();
       state.usage.compare[key] = usageInputDay(input);
+      usageSyncCompare();
       renderUsageView();
     });
   }
@@ -506,37 +561,11 @@ function usageMountFigures() {
     const at = rows.indexOf(/** @type {HTMLButtonElement} */ (document.activeElement)) + (event.key === 'ArrowDown' ? 1 : -1);
     rows[Math.min(rows.length - 1, Math.max(0, at))].focus();
   });
-  const pricingBtn = /** @type {HTMLElement} */ (document.getElementById('usagePricingBtn'));
-  pricingBtn.addEventListener('click', () => (/** @type {HTMLElement} */ (document.getElementById('usagePricingPop')).hidden ? usagePricingOpen() : usagePricingClose()));
-  // The link shows Activity & Details and lands on Data & privacy's heading.
-  /** @type {HTMLElement} */ (document.getElementById('usagePricingGo')).addEventListener('click', () => {
-    usagePricingClose();
-    usagePickSubview('activity');
-    /** @type {HTMLElement} */ (document.getElementById('usageDataPrivacyTitle')).focus();
-  });
-  /** @type {HTMLButtonElement} */ (document.getElementById('usagePrLoad')).addEventListener('click', () => usageLoadPullRequests());
-  /** @type {HTMLButtonElement} */ (document.getElementById('usagePrCancel')).addEventListener('click', () => usageInvalidatePullRequests('Pull request read cancelled. Retry.'));
-  const autoChoice = (/** @type {string} */ value) => { usagePrAutoRefreshSet(value); usagePaintPrStatus(); };
-  // The prompt hides once answered; the always-visible checkbox now holds the answer, so keyboard focus moves there instead of dropping to the page body.
-  /** @type {HTMLElement} */ (document.getElementById('usagePrAutoOn')).addEventListener('click', () => { autoChoice('on'); /** @type {HTMLElement} */ (document.getElementById('usagePrAuto')).focus(); });
-  /** @type {HTMLElement} */ (document.getElementById('usagePrAutoOff')).addEventListener('click', () => { autoChoice('off'); /** @type {HTMLElement} */ (document.getElementById('usagePrAuto')).focus(); });
-  /** @type {HTMLInputElement} */ (document.getElementById('usagePrAuto')).addEventListener('change', (event) => autoChoice(/** @type {HTMLInputElement} */ (event.target).checked ? 'on' : 'off'));
-  branch.addEventListener('change', () => {
-    state.usage.repositoryFlow = null;
-    state.usage.branch = usageFilterPick(branch, state.usage.branchShown);
-    renderUsageView();
-  });
-  branchSearch.addEventListener('input', () => {
-    state.usage.branchSearch = branchSearch.value;
-    // A new search is a new list: a page still on its way for the last one is dropped.
-    state.usage.pages.delete('branches');
-    usagePaintBranchOptions();
-  });
   renderUsageView();
 }
 
 // A switch option sets its `state.usage` key and runs the switch's repaint; the already-picked option does nothing.
-/** @param {string} id @param {'costPeriod'|'turnsMetric'|'dailyMetric'} key @param {() => void} repaint */
+/** @param {string} id @param {'costPeriod'|'dailyMetric'} key @param {() => void} repaint */
 function usageBindSwitch(id, key, repaint) {
   /** @type {HTMLElement} */ (document.getElementById(id)).addEventListener('click', (event) => {
     const option = /** @type {Element} */ (event.target).closest('button')?.dataset.usageOption;
@@ -558,12 +587,11 @@ function usageClearPrSearch() {
 // The selection settles first, so the change asks for one summary. Resolves as renderUsageView does.
 /** @param {UsageFilter} repository */
 function usageSelectRepository(repository) {
-  state.usage.repositoryFlow = null;
   if (state.usage.repo !== repository) usageDropPullRequests();
   state.usage.repo = repository;
   state.usage.branch = USAGE_FILTER_ALL;
   state.usage.branchSearch = '';
-  /** @type {HTMLInputElement} */ (document.getElementById('usageBranchSearch')).value = '';
+  usageCloseBranch();
   usageClearPrSearch();
   usagePaintRepoPicker();
   return renderUsageView();
@@ -600,14 +628,14 @@ function usageRepoPanelClose() {
   trigger.setAttribute('aria-expanded', 'false');
 }
 
-// The Pricing & data popover: opening focuses its link; every close hands focus back to the trigger when it was inside.
+// The Pricing & data popover: opening focuses the first disclosure; every close hands focus back to the trigger when it was inside.
 function usagePricingOpen() {
   const panel = /** @type {HTMLElement} */ (document.getElementById('usagePricingPop'));
   const trigger = /** @type {HTMLElement} */ (document.getElementById('usagePricingBtn'));
   panel.hidden = false;
   trigger.setAttribute('aria-expanded', 'true');
   setPopoverInert(panel, true, trigger);
-  /** @type {HTMLElement} */ (document.getElementById('usagePricingGo')).focus();
+  panel.querySelector('summary')?.focus();
 }
 
 function usagePricingClose() {
@@ -615,6 +643,7 @@ function usagePricingClose() {
   if (!panel || panel.hidden) return;
   const trigger = /** @type {HTMLElement} */ (document.getElementById('usagePricingBtn'));
   setPopoverInert(panel, false, trigger);
+  usageResetDelete();
   panel.hidden = true;
   trigger.setAttribute('aria-expanded', 'false');
 }
@@ -631,12 +660,15 @@ function usageSetDataStatus(msg, isError) {
 /** @param {string} [error] */
 function usageDropPullRequests(error) {
   usageResetPullRequests(error);
-  if (!state.usage.open || !document.getElementById('usageViewFigures')) return;
+  usageWithdrawRead();
+}
+
+function usageWithdrawRead() {
+  if (!state.usage.open || !document.getElementById('usageViewFigures') || !state.usage.summary) return;
   // The held figures embed the list just dropped, so its rows go now rather than when the new figures arrive.
-  if (state.usage.summary) {
-    usageWithdrawPullRequestFigures(state.usage.summary);
-    usagePaintPrStatus();
-  }
+  Object.assign(state.usage.prTable, { rows: [], total: 0 });
+  usageWithdrawPullRequestFigures(state.usage.summary);
+  usagePaintPrStatus();
 }
 
 // Drops the pull request read and repaints the mounted figures.
@@ -646,9 +678,29 @@ function usageInvalidatePullRequests(error) {
   if (state.usage.open && document.getElementById('usageViewFigures')) renderUsageView();
 }
 
+/** @param {NonNullable<UsageState['pullRequests']['activeRead']>} active */
+function usagePullRequestCurrent(active) {
+  const load = state.usage.pullRequests;
+  return load.activeRead === active && load.generation === active.usageGen
+    && usageReadIsCurrent(active.readSeq) && state.usage.repo === active.repository
+    && state.githubSignInGeneration === active.auth && state.githubLogin !== null
+    && state.githubLoad.generation === active.loadGen && state.loadGeneration === active.gen;
+}
+
+// Leaving or rebuilding the view interrupts the check. Only an automatic check can carry a
+// previously confirmed online list across that interruption. Explicit Cancel always resets it.
+function usageInterruptPullRequests() {
+  const load = state.usage.pullRequests;
+  if (load.status !== 'loading' && load.status !== 'updating') return;
+  const active = load.activeRead;
+  const confirmed = active?.retained && usagePullRequestCurrent(active) ? load.read : null;
+  usageResetPullRequests();
+  if (confirmed) Object.assign(load, { status: 'ready', repository: state.usage.repo,
+    installationId: confirmed.repository.installationId, read: confirmed });
+}
+
 function usageResetPullRequests(error = '') {
   const load = state.usage.pullRequests;
-  state.usage.repositoryFlow = null;
   state.usage.selectedPr = null;
   Object.assign(load, { generation: load.generation + 1, status: error ? 'unavailable' : 'idle', offline: false, repository: null, choices: [], installationId: null, read: null, error });
   Object.assign(state.usage.prTable, { rows: [], total: 0 });
@@ -659,9 +711,17 @@ function usageResetPullRequests(error = '') {
 }
 
 function usagePaintPrStatus() {
+  usagePaintSpinner();
   const load = state.usage.pullRequests;
   const canonical = usageGithubRepository(state.usage.repo);
-  /** @type {HTMLButtonElement} */ (document.getElementById('usagePrLoad')).disabled = canonical === null || !(state.githubLogin || githubOfflineEligible()) || load.status === 'loading' || load.status === 'updating';
+  const refresh = /** @type {HTMLButtonElement} */ (document.getElementById('usagePrLoad'));
+  const cancel = /** @type {HTMLButtonElement} */ (document.getElementById('usagePrCancel'));
+  const reading = load.status === 'loading' || load.status === 'updating';
+  const focused = document.activeElement;
+  refresh.disabled = canonical === null || !(state.githubLogin || githubOfflineEligible()) || reading;
+  cancel.hidden = !reading;
+  if (reading && focused === refresh) cancel.focus();
+  if (!reading && focused === cancel) (refresh.disabled ? document.getElementById('usageRepo') : refresh)?.focus();
   /** @type {HTMLElement} */ (document.getElementById('usagePrStatus')).textContent = canonical === null
     ? 'Pick a canonical GitHub repository to refresh pull requests. Local usage remains available.'
     : load.error || (load.status === 'loading' ? 'Reading pull requests…' : load.status === 'updating' ? 'Updating pull requests…'
@@ -673,18 +733,13 @@ function usagePaintPrStatus() {
   if (select.options.length !== load.choices.length + 1) {
     setHtml(select, html`<option>Choose an installation</option>${load.choices.map((choice, index) => html`<option value="${index}">Installation ${choice.installationId}</option>`)}`);
   }
-  /** @type {HTMLButtonElement} */ (document.getElementById('usagePrCancel')).hidden = load.status !== 'loading' && load.status !== 'updating';
   usagePaintFreshness();
   /** @type {HTMLElement} */ (document.getElementById('usagePrAutoField')).hidden = canonical === null;
-  const auto = usagePrAutoRefresh();
-  /** @type {HTMLElement} */ (document.getElementById('usagePrAutoPrompt')).hidden = !(load.status === 'ready' && auto === '');
-  /** @type {HTMLInputElement} */ (document.getElementById('usagePrAuto')).checked = auto === 'on';
+  /** @type {HTMLInputElement} */ (document.getElementById('usagePrAuto')).checked = usagePrAutoRefresh();
 }
 
-// The one-time choice to refresh pull requests when Usage opens: '' while unanswered, otherwise what was stored. Only the
-// exact value 'on' turns it on, and an unreadable store counts as off.
 function usagePrAutoRefresh() {
-  try { return localStorage.getItem(USAGE_PR_AUTO_KEY) || ''; } catch (e) { return 'off'; }
+  try { return localStorage.getItem(USAGE_PR_AUTO_KEY) === 'on'; } catch (e) { return false; }
 }
 
 /** @param {string} value */
@@ -702,7 +757,17 @@ function usagePaintFreshness() {
   if (read) pill.textContent = `${plural(read.pullRequests.length, 'PR')} ${load.offline ? 'saved, offline' : 'synced'}`;
 }
 
-async function usageLoadPullRequests(fromChoice = false) {
+/**
+ * @param {UsagePullRequestRead} read
+ * @param {UsageRepositoryChoice} choice
+ */
+function usageSameInstallation(read, choice) {
+  return read.repository.id === choice.id && read.repository.installationId === choice.installationId;
+}
+
+/** @param {'manual'|'choice'|'automatic'} [origin] */
+async function usageLoadPullRequests(origin = 'manual') {
+  const fromChoice = origin === 'choice';
   const load = state.usage.pullRequests;
   const repository = state.usage.repo;
   const name = usageGithubRepository(repository);
@@ -718,18 +783,16 @@ async function usageLoadPullRequests(fromChoice = false) {
   if (fromChoice && !chosen) return;
   await withLiveLoadGuard(async () => {
     state.githubLoad.busy = true;
+    const confirmed = origin === 'automatic' && load.status === 'ready' && !load.offline ? usageHeldRead() : null;
     /** @type {NonNullable<UsageState['pullRequests']['activeRead']>} */
     const active = { loadGen: state.githubLoad.generation, gen: state.loadGeneration, auth: state.githubSignInGeneration,
-      usageGen: ++load.generation, readSeq: state.usage.readSeq, repository,
+      usageGen: ++load.generation, readSeq: state.usage.readSeq, repository, retained: confirmed !== null,
       projectId: state.githubProject?.id, cancel: null, outstanding: false };
     load.activeRead = active;
     // A fresh listing decides the installation choices again, so a refused one leaves none to pick.
-    Object.assign(load, { status: 'loading', offline: false, error: '', read: null, choices: fromChoice ? load.choices : [] });
+    Object.assign(load, { status: confirmed ? 'updating' : 'loading', offline: false, error: '', read: confirmed, choices: fromChoice ? load.choices : [] });
     githubClearCiRetry();
-    const current = () => load.activeRead === active && load.generation === active.usageGen
-      && state.usage.open && state.usage.repo === repository && state.usage.readSeq === active.readSeq
-      && state.githubSignInGeneration === active.auth && state.githubLogin !== null
-      && state.githubLoad.generation === active.loadGen && state.loadGeneration === active.gen;
+    const current = () => usagePullRequestCurrent(active);
     /** @template {keyof DesktopAnswers} C @param {C} cmd @param {object} args */
     const request = async (cmd, args) => {
       active.outstanding = true;
@@ -745,6 +808,7 @@ async function usageLoadPullRequests(fromChoice = false) {
     };
     const started = performance.now();
     let outcome = 'not-committed';
+    usagePaintPrStatus();
     renderUsageView();
     /** @type {unknown} */
     let saved = null;
@@ -766,6 +830,13 @@ async function usageLoadPullRequests(fromChoice = false) {
         return false;
       })) throw GITHUB_MALFORMED_READ;
       choices = choices.filter(choice => choice.nameWithOwner.toLowerCase() === name.toLowerCase());
+      // A changed repository or installation invalidates the old figures before the new read
+      // starts. Even a matching disk copy cannot stand in for a different confirmed list.
+      if (confirmed && (choices.length !== 1 || !usageSameInstallation(confirmed, choices[0]))) {
+        Object.assign(load, { status: 'loading', repository: null, installationId: null, read: null });
+        usageWithdrawRead();
+        if (choices.length === 1) renderUsageView();
+      }
       if (!choices.length) {
         Object.assign(load, { status: 'unavailable', offline: false, error: 'This repository is not available to this GitHub sign-in. Check the app’s repository access.' });
         return;
@@ -773,9 +844,8 @@ async function usageLoadPullRequests(fromChoice = false) {
       load.choices = choices;
       if (!fromChoice && choices.length > 1) { Object.assign(load, { status: 'idle', offline: false }); return; }
       const choice = choices[0];
-      // With several choices the picker decides, so the saved list is never guessed for one of them. It is shown as the fresh read runs and withdrawn if that read does not land.
-      if (!fromChoice && usageSavedPullRequestsValid(saved, name)
-        && saved.read.repository.id === choice.id && saved.read.repository.installationId === choice.installationId) {
+      if (!confirmed && !fromChoice && usageSavedPullRequestsValid(saved, name)
+        && usageSameInstallation(saved.read, choice)) {
         Object.assign(load, { status: 'updating', offline: false, repository, installationId: choice.installationId, read: saved.read });
         renderUsageView();
         reportLoadTiming('github_load_report', { kind: 'usage-pull-requests-saved', outcome: 'committed',
@@ -789,23 +859,24 @@ async function usageLoadPullRequests(fromChoice = false) {
     } catch (e) {
       if (!current()) return;
       outcome = 'failed';
-      // With no connection the saved list stays, as it was last checked, once the listing confirmed it or never answered; any other failure withdraws it.
-      if (liveUnreachable(e) && !fromChoice && (!listed || load.status === 'updating') && usageSavedPullRequestsValid(saved, name)) {
+      // Offline fallback still requires an eligible saved list. Never replace confirmed data with an older copy.
+      if (liveUnreachable(e) && !fromChoice && (!listed || load.status === 'updating') && usageSavedPullRequestsValid(saved, name)
+        && (!confirmed || usageSameInstallation(saved.read, confirmed.repository))) {
         Object.assign(load, { status: 'ready', offline: true, repository, choices: [], installationId: saved.read.repository.installationId,
-          read: saved.read, error: usagePrOffline(saved.login) });
+          read: confirmed ?? saved.read, error: usagePrOffline(saved.login) });
         return;
       }
       const error = `PR matching unavailable. Retry. ${liveFailureText(GITHUB_ERRORS, e)}`;
       if (liveSignedOut(e)) githubPaintIdle();
       Object.assign(load, { status: 'unavailable', offline: false, error, read: null });
+      if (confirmed) usageWithdrawRead();
     } finally {
       // Cancellation is a native operation too. Releasing busy before its acknowledgement
       // could let that old cancel stop a resumed Project CI read instead.
       if (active.cancel) await active.cancel;
       const paint = current();
       if (load.activeRead === active) load.activeRead = null;
-      // A saved list whose update did not land is withdrawn, not left standing as if it were current.
-      if (!paint && load.generation === active.usageGen && load.status === 'updating') usageInvalidatePullRequests();
+      if (!paint && load.generation === active.usageGen) usageInvalidatePullRequests();
       if (state.githubLoad.generation === active.loadGen) {
         state.githubLoad.busy = false;
         if (state.loadGeneration === active.gen && state.githubProject?.id === active.projectId
@@ -834,6 +905,7 @@ async function usageLoadSavedPullRequests(repository, name) {
   const signIn = state.githubSignInGeneration;
   const current = () => load.generation === generation && state.githubSignInGeneration === signIn;
   Object.assign(load, { status: 'loading', offline: false, error: '', read: null });
+  usagePaintPrStatus();
   renderUsageView();
   try {
     const saved = await /** @type {TauriInvoke} */ (tauriInvoke())('github_usage_saved_pull_requests', { repository: name });
@@ -882,7 +954,7 @@ function usageTelemetryBlock() {
           <button type="button" id="usageTelemetryCopyBtn" class="btn btn-ghost btn-icon github-copy-btn" aria-label="Copy the telemetry settings" title="Copy the telemetry settings">${COPY_ICON}</button>
         </div>
         <div id="usageTelemetryCopyFeedback" class="live-connect-status" role="status" aria-live="polite"></div>
-        <p class="usage-view-sub" id="usageTelemetryNotes">Needs Claude Code 2.1.212 or newer; restart Claude Code after saving. If Claude Code already sends telemetry somewhere else, this replaces that destination. Leave OTEL_EXPORTER_OTLP_COMPRESSION unset. Claude Code’s telemetry reports carry more than token counts: your email, account ids and session id, prompt and reply lengths, which tools ran and, from Claude’s desktop app, the folders a session ran in, but not your prompt text unless you turn that on in Claude Code. Flowgauge discards all of it. Whenever Flowgauge is not listening (it is closed, its usage file is not started, Recording is paused, or another program took port 14318 first), whatever program holds port 14318 receives those reports instead.</p>
+        <p class="usage-view-sub" id="usageTelemetryNotes">Needs Claude Code 2.1.212 or newer; restart Claude Code after saving. If Claude Code already sends telemetry somewhere else, this replaces that destination. Leave OTEL_EXPORTER_OTLP_COMPRESSION unset. Claude Code’s telemetry reports carry more than token counts: your email, account ids and session id, prompt and reply lengths, which tools ran and, from Claude’s desktop app, the folders a session ran in, but not your prompt text unless you turn that on in Claude Code. Flowgauge discards all of it. Whenever Flowgauge is not listening (it is closed, its usage file is not started, Delete usage data is waiting for you to press Regenerate, Recording is paused, or another program took port 14318 first), whatever program holds port 14318 receives those reports instead.</p>
       </details>
       <p class="usage-view-sub" id="usageTelemetryLine">Telemetry listener: not checked yet.</p>
       <p class="usage-view-sub" id="usageTelemetryUnmatched" hidden></p>
@@ -991,37 +1063,67 @@ function usageViewSection() {
   setHtml(section, html`
     <div class="usage-view-head">
       <h2 id="usageViewTitle" tabindex="-1">Claude Code, Codex and Antigravity usage</h2>
+      <span id="usageSpinner" aria-hidden="true" hidden></span>
     </div>
     <div id="usageViewStatus" class="live-connect-status" role="status" aria-live="polite"></div>
     <div id="usageViewContent"></div>
+    <div class="usage-subnav" id="usageSubnav">
+      ${usageSwitch('usageSubviews', 'Usage view', [['overview', 'Overview'], ['delivery', 'Delivery & PRs'], ['activity', 'Activity & Details']])}
+      <div class="usage-subnav-right" id="usageSubnavRight" hidden>
+        <span class="usage-pr-freshness" id="usagePrFreshness" hidden></span>
+          <details class="talking-preview" id="usageGithubDetails"><summary>GitHub</summary><div id="usageGithubAuthHost"></div>
+          <p class="usage-view-sub">Reads repository and PR metadata from GitHub. Your usage stays on this machine.</p></details>
+        <button type="button" class="btn btn-ghost" id="usagePrLoad">Refresh pull requests</button>
+        <button type="button" class="btn btn-ghost" id="usagePrCancel" hidden>Cancel pull request read</button>
+        <label class="usage-pr-auto" id="usagePrAutoField" for="usagePrAuto"><input type="checkbox" id="usagePrAuto"> Refresh pull requests automatically when Usage opens</label>
+      </div>
+      <div>
+        <button type="button" class="btn btn-ghost" id="usagePricingBtn" aria-haspopup="dialog" aria-expanded="false" aria-controls="usagePricingPop">${icon('info', 'sm')}Pricing &amp; data</button>
+        <div class="usage-pricing-pop" id="usagePricingPop" role="dialog" aria-label="Pricing and data" hidden>
+          <details class="talking-preview" id="usageDataPrivacy"><summary>${icon('chevron-right', 'sm')}Data &amp; privacy</summary>
+            ${usageSettingsBlock()}
+          </details>
+          <div id="usageRepositoryResult"></div>
+          <div id="usageDataQuality"></div>
+          <details class="talking-preview"><summary>${icon('chevron-right', 'sm')}Token and pricing notes</summary><div id="usageTokenNotes" class="usage-token-notes"></div></details>
+          <p class="usage-view-sub" id="usagePriceDate"></p>
+          <details class="talking-preview" id="usagePriceSources"><summary>${icon('chevron-right', 'sm')}Price sources</summary><p class="usage-view-source" id="usageViewSource"></p></details>
+          <details class="talking-preview" id="usageDataActions"><summary>${icon('chevron-right', 'sm')}Export usage</summary>
+            <div class="usage-view-actions">
+              <button type="button" class="btn btn-ghost" id="usageExportJsonl">Export usage file (JSONL)</button>
+              <button type="button" class="btn btn-ghost" id="usageExportTurns">Export filtered Turns (CSV)</button>
+            </div>
+          </details>
+          <p class="live-connect-status" id="usageDataStatus" role="status"></p>
+          ${usageTelemetryBlock()}
+          <details class="talking-preview"><summary>${icon('chevron-right', 'sm')}Delete usage data</summary>
+            ${usageDeleteBlock()}
+          </details>
+        </div>
+      </div>
+    </div>
+        <div id="usagePrControls" hidden>
+          <div class="mc-input" id="usagePrChoiceField" hidden><label for="usagePrChoice">GitHub installation</label><select id="usagePrChoice"></select></div>
+          <div id="usagePrStatus" class="live-connect-status" role="status" aria-live="polite"></div>
+        </div>
+    <div id="usageFiguresHost"></div>
     <div id="usageTakeaway" data-usage-subview="overview"></div>
     <div id="usageTokenFlow" data-usage-subview="overview"></div>
     <div id="usageDaily" data-usage-subview="overview"></div>
     <div id="usageAllowance" data-usage-subview="overview"></div>
     <div id="usageCostTrend" data-usage-subview="overview"></div>
     <div class="card usage-breakdowns" id="usagePrCostCard" data-usage-subview="delivery" hidden>
-      <div class="card-header"><div><h3 class="card-title" id="usagePrCostTitle" tabindex="-1">Cost per merged pull request</h3><div class="card-subtitle">Each pull request merged in the picked range, at the cost of its matched Turns up to its merge</div></div></div>
       <div class="card-body" id="usagePrCostResult"></div>
     </div>
     <div class="card usage-breakdowns" id="usageRepositoryCard" data-usage-subview="delivery" hidden>
-      <div class="card-header"><div><h3 class="card-title">Recorded usage in this period</h3><div class="usage-cost-label">${USAGE_COST_LABEL}</div></div></div>
+      <div class="card-header"><div><h3 class="card-title">Merged Pull Requests</h3><div class="usage-cost-label">${USAGE_COST_LABEL}</div></div></div>
       <div class="card-body">
-        <div id="usageRepositoryResult"></div>
-        <div id="usagePrControls" hidden>
-          <details class="talking-preview" id="usageGithubDetails"><summary>GitHub sign-in details</summary><div id="usageGithubAuthHost"></div></details>
-          <p class="usage-view-sub">Reads repository and PR metadata from GitHub. Your usage stays on this machine.</p>
-          <div class="mc-input" id="usagePrChoiceField" hidden><label for="usagePrChoice">GitHub installation</label><select id="usagePrChoice"></select></div>
-          <div id="usagePrStatus" class="live-connect-status" role="status" aria-live="polite"></div>
-        </div>
-        <div id="usageRepositoryWork"></div>
-        <div id="usageRepositoryFlow"></div>
         <div class="mc-input usage-pr-search" id="usagePrSearchField" hidden>
-          <div class="usage-pr-search-controls"><input id="usagePrSearch" type="search" aria-label="Search pull requests" placeholder="Search title or number" autocomplete="off">
+          <div class="usage-pr-search-controls"><input id="usagePrSearch" type="search" aria-label="Search pull requests" placeholder="Title, number or tool" autocomplete="off">
           <button type="button" class="btn btn-ghost" id="usagePrPercentile" aria-pressed="false">Show above 85th percentile</button></div>
           <div id="usagePrSearchStatus" class="usage-view-sub" role="status" aria-live="polite"></div>
         </div>
         <div id="usageRepositoryTables"></div>
-        <div id="usageRepositoryUnmatched"></div>
       </div>
     </div>
     <div class="grid usage-breakdowns" id="usageActivityTop" data-usage-subview="activity"></div>
@@ -1030,39 +1132,29 @@ function usageViewSection() {
         <div class="card-header-controls"><button type="button" class="btn btn-ghost" id="usageBackToCostTrend" hidden>Back to Cost trend</button></div></div>
       <div class="card-body" id="usageSessionResult"></div>
     </div>
-    <div id="usageViewBreakdowns"></div>
-    <section class="usage-section" id="usageDataPrivacy" data-usage-subview="activity" aria-labelledby="usageDataPrivacyTitle">
-      <h3 class="usage-section-title" id="usageDataPrivacyTitle" tabindex="-1">Data &amp; privacy</h3>
-      <div id="usageDataQuality"></div>
-      <p class="usage-view-sub" id="usagePriceDate"></p>
-      <details class="talking-preview" id="usagePriceSources"><summary>${icon('chevron-right', 'sm')}Price sources</summary><p class="usage-view-source" id="usageViewSource"></p></details>
-      <div id="usageDataActions">
-        <div class="usage-view-actions">
-          <button type="button" class="btn btn-ghost" id="usagePauseTracking" role="switch" aria-checked="false" hidden>Pause tracking</button>
-          <button type="button" class="btn btn-ghost" id="usageExportJsonl">Export usage file (JSONL)</button>
-          <button type="button" class="btn btn-ghost" id="usageExportTurns">Export filtered Turns (CSV)</button>
-        </div>
-      </div>
-      <p class="live-connect-status" id="usageDataStatus" role="status"></p>
-      ${usageTelemetryBlock()}
-      ${usageDeleteBlock()}
-    </section>`);
+    `);
   /** @type {HTMLElement} */ (section.querySelector('#usagePriceDate')).textContent = usagePriceDateLine();
+  const pricingBtn = /** @type {HTMLElement} */ (section.querySelector('#usagePricingBtn'));
+  pricingBtn.addEventListener('click', () => (/** @type {HTMLElement} */ (section.querySelector('#usagePricingPop')).hidden ? usagePricingOpen() : usagePricingClose()));
+  /** @type {HTMLButtonElement} */ (section.querySelector('#usagePrLoad')).addEventListener('click', () => usageLoadPullRequests());
+  /** @type {HTMLButtonElement} */ (section.querySelector('#usagePrCancel')).addEventListener('click', () => usageInvalidatePullRequests('Pull request read cancelled. Retry.'));
+  const auto = /** @type {HTMLInputElement} */ (section.querySelector('#usagePrAuto'));
+  auto.addEventListener('change', () => {
+    usagePrAutoRefreshSet(auto.checked ? 'on' : 'off');
+    usagePaintPrStatus();
+  });
+  /** @type {HTMLElement} */ (section.querySelector('#usageSubviews')).addEventListener('click', (event) => {
+    const option = /** @type {Element} */ (event.target).closest('button')?.dataset.usageOption;
+    if (option && option !== state.usage.subview) usagePickSubview(/** @type {UsageState['subview']} */ (option));
+  });
   /** @type {HTMLElement} */ (section.querySelector('#usageViewSource')).textContent = usagePriceSourceText();
-  // The switch is on while Recording is paused; it and the panel's Recording buttons both repaint from the stored answer.
-  const pause = /** @type {HTMLElement} */ (section.querySelector('#usagePauseTracking'));
+  wireUsageSettings(section);
   const actions = /** @type {HTMLElement} */ (section.querySelector('#usageDataActions'));
   // A reply that lands after a notice withdrew the actions has nothing on the page left to report on.
   /** @param {string} msg @param {boolean} isError */
   const reportAction = (msg, isError) => { if (!actions.hidden) usageSetDataStatus(msg, isError); };
-  pause.addEventListener('click', async () => {
-    const failure = await usageSetRecording(pause.getAttribute('aria-checked') === 'true');
-    reportAction(failure ?? '', failure !== null);
-  });
   /** @type {HTMLElement} */ (section.querySelector('#usageExportJsonl')).addEventListener('click', async () => {
-    const outcome = await usageExport();
-    if (outcome.unavailable) reportAction(USAGE_UNAVAILABLE, true);
-    else reportAction(...usageExportMessage(outcome));
+    reportAction(...usageExportMessage(await usageExport()));
   });
   /** @type {HTMLElement} */ (section.querySelector('#usageExportTurns')).addEventListener('click', async () => {
     const held = state.usage.summary;
@@ -1070,9 +1162,7 @@ function usageViewSection() {
       reportAction('The figures are still updating. Export once they show the current filters.', false);
       return;
     }
-    const outcome = await usageExportTurns(held.query);
-    if (outcome.unavailable) reportAction(USAGE_UNAVAILABLE, true);
-    else reportAction(...usageExportMessage(outcome, 'the filtered Turns as CSV'));
+    reportAction(...usageExportMessage(await usageExportTurns(held.query), 'the filtered Turns as CSV'));
   });
   /** @type {HTMLElement} */ (section.querySelector('#usageTelemetrySnippet')).textContent = USAGE_TELEMETRY_SNIPPET;
   /** @type {HTMLButtonElement} */ (section.querySelector('#usageTelemetryCopyBtn')).addEventListener('click', () => usageCopyTelemetrySnippet());
@@ -1083,10 +1173,7 @@ function usageViewSection() {
   /** @type {HTMLElement} */ (section.querySelector('#usageDeleteStep')).addEventListener('mousedown', (event) => {
     if (/** @type {Element} */ (event.target).closest('[aria-disabled="true"]')) event.preventDefault();
   });
-  /** @type {HTMLElement} */ (section.querySelector('#usageDeleteStep')).addEventListener('keydown', (event) => {
-    if (event.key === 'Escape') usageCancelDelete();
-  });
-  /** @type {HTMLSelectElement} */ (section.querySelector('#usagePrChoice')).addEventListener('change', () => usageLoadPullRequests(true));
+  /** @type {HTMLSelectElement} */ (section.querySelector('#usagePrChoice')).addEventListener('change', () => usageLoadPullRequests('choice'));
   // Searching or sorting repaints the rows, leaving the search field and sort buttons in place.
   const prSearch = /** @type {HTMLInputElement} */ (section.querySelector('#usagePrSearch'));
   prSearch.addEventListener('input', () => {
@@ -1099,7 +1186,7 @@ function usageViewSection() {
     prPercentile.setAttribute('aria-pressed', String(state.usage.prTable.aboveP85));
     usagePaintPrRows();
   });
-  // Empty-state actions route focus to the named control or the control that unblocks it.
+  // Move focus off the inline action before a refresh can replace it.
   section.addEventListener('click', (event) => {
     const target = /** @type {HTMLElement|null} */ (/** @type {Element} */ (event.target).closest('[data-usage-focus]'));
     if (!target) return;
@@ -1109,6 +1196,7 @@ function usageViewSection() {
     if (subview) usagePickSubview(subview);
     control.scrollIntoView({ block: 'center', behavior: prefersReducedMotion() ? 'auto' : 'smooth' });
     control.focus();
+    if (control.id === 'usagePrLoad') usageLoadPullRequests();
   });
   // A sort button sorts; an Inspect button, or a click on its row outside the link, selects the row's pull request.
   /** @type {HTMLElement} */ (section.querySelector('#usageRepositoryTables')).addEventListener('click', (event) => {
@@ -1125,6 +1213,17 @@ function usageViewSection() {
     if (event.key === 'Escape' && state.usage.selectedPr !== null) usageClearPrSelection();
   });
   const authDetails = /** @type {HTMLDetailsElement} */ (section.querySelector('#usageGithubDetails'));
+  section.addEventListener('pointerover', (event) => {
+    const dot = /** @type {HTMLElement|null} */ (/** @type {Element} */ (event.target).closest('.usage-pr-dot'));
+    if (!dot) return;
+    const number = dot.dataset.usagePrDot ?? dot.dataset.usagePrCycleDot;
+    for (const button of section.querySelectorAll(`[data-usage-pr-dot="${number}"], [data-usage-pr-cycle-dot="${number}"]`)) button.classList.add('usage-pr-hover');
+  });
+  section.addEventListener('pointerout', (event) => {
+    if (/** @type {Element} */ (event.target).closest('.usage-pr-dot')) {
+      for (const button of section.querySelectorAll('.usage-pr-hover')) button.classList.remove('usage-pr-hover');
+    }
+  });
   const authSummary = /** @type {HTMLElement} */ (authDetails.querySelector('summary'));
   authSummary.addEventListener('click', () => {
     if (authDetails.open) return;
@@ -1137,7 +1236,7 @@ function usageViewSection() {
   // The Repository panel and the Pricing & data popover each close on a click outside it and its trigger, on focus
   // leaving both, and on Escape. The event's path, not the target's place now: a pick repaints the rows and detaches its
   // target.
-  const popovers = /** @type {[string, string, () => void][]} */ ([['usageRepoPanel', 'usageRepo', usageRepoPanelClose], ['usagePricingPop', 'usagePricingBtn', usagePricingClose]]);
+  const popovers = /** @type {[string, string, () => void][]} */ ([['usageBranchPanel', 'usageBranch', usageCloseBranch], ['usageRepoPanel', 'usageRepo', usageRepoPanelClose], ['usagePricingPop', 'usagePricingBtn', usagePricingClose]]);
   document.addEventListener('click', (event) => {
     const path = event.composedPath();
     for (const [panelId, triggerId, close] of popovers) {
@@ -1148,43 +1247,62 @@ function usageViewSection() {
   document.addEventListener('focusin', (event) => {
     const target = /** @type {Node|null} */ (event.target);
     for (const [panelId, triggerId, close] of popovers) {
-      if (!document.getElementById(panelId)?.contains(target) && !document.getElementById(triggerId)?.contains(target)) close();
+      if (document.getElementById(panelId)?.hidden === false && !document.getElementById(panelId)?.contains(target) && !document.getElementById(triggerId)?.contains(target)) close();
     }
   });
   document.addEventListener('keydown', (event) => {
-    if (event.key === 'Escape') for (const [, , close] of popovers) close();
+    if (event.key === 'Escape') for (const [panelId, triggerId, close] of popovers) {
+      const panel = document.getElementById(panelId);
+      if (!panel || panel.hidden) continue;
+      if (panelId === 'usagePricingPop' && !usageDeleteEl('usageDeleteStep').hidden) return usageCancelDelete();
+      if (panelId === 'usageBranchPanel') document.getElementById(triggerId)?.focus();
+      close();
+    }
   });
   /** @type {HTMLElement} */ (document.getElementById('dashboardContent')).after(section);
+  usagePaintRun();
   return section;
 }
 
-// Run by applyActiveTab when the Usage tab is shown.
-function usageActivate() {
+// Run by applyActiveTab when the Usage tab is shown; `byReader` when the reader picked it, which lets the first read start.
+/** @param {boolean} byReader */
+function usageActivate(byReader) {
   closeToolsPanel();
   const section = document.getElementById('usageView') || usageViewSection();
   state.usage.open = true;
   /** @type {HTMLElement} */ (document.getElementById('usageGithubAuthHost')).append(/** @type {HTMLElement} */ (document.getElementById('githubAuthControls')));
   document.body.classList.add('usage-open');
   usageWatchScrollStops(section);
-  const recording = usageRefreshRecording();
-  const reading = usageLoad();
-  const id = state.usage.readSeq;
-  reading.then(() => { if (usageReadIsCurrent(id) && state.usage.summary) usageAfterActivation(); });
-  // The Recording read and the load share Rust's one usage lock; a read the load turned away asks again once it settles.
-  Promise.all([recording, reading]).then(([busy]) => { if (busy) usageRefreshRecording(); });
+  usageRefreshRecording();
+  state.usage.firstRead = byReader ? 'wanted' : 'idle';
+  usageLoadOpening();
   usageTelemetryRefresh();
   if (usageTelemetryPoll.timer === null) usageTelemetryPoll.timer = setInterval(usageTelemetryRefresh, USAGE_TELEMETRY_POLL_MS);
 }
 
-// Once the opening's figures are mounted, with no GitHub sign-in that could check it, the picked repository's saved pull
-// request list shows offline, read from this device. Signed in, nothing is asked of GitHub until Refresh pull requests,
-// unless the owner turned automatic refresh on, which runs that same reload.
+// The reader picked Usage while it was already open, as a restored tab is: the first read may now start. A read still on
+// its way starts it when it answers; one that already found no usage file is asked again.
+function usageReaderOpened() {
+  if (state.usage.firstRead !== 'idle') return;
+  state.usage.firstRead = 'wanted';
+  if (/** @type {LiveFailure|null} */ (state.usage.unreadable)?.kind === 'no-usage-file') usageLoadOpening();
+}
+
+// A read that opens the view, with what follows its figures.
+/** @returns {Promise<void>} */
+function usageLoadOpening() {
+  const reading = usageLoad();
+  const id = state.usage.readSeq;
+  return reading.then(() => { if (usageReadIsCurrent(id) && state.usage.summary) usageAfterActivation(); });
+}
+
+// Only the stored opt-in permits an automatic GitHub read. Offline openings stay local.
 function usageAfterActivation() {
   const name = usageGithubRepository(state.usage.repo);
   if (!name) return;
   if (githubOfflineEligible()) {
     if (state.usage.pullRequests.read === null) usageLoadSavedPullRequests(state.usage.repo, name);
-  } else if (usagePrAutoRefresh() === 'on') usageLoadPullRequests();
+  } else if (usagePrAutoRefresh()) usageLoadPullRequests('automatic');
 }
 
 // Run by applyActiveTab when the Usage tab is left, which keeps the filter choices (resetScope
@@ -1197,16 +1315,17 @@ function usageDeactivate(resetScope) {
     if (document.getElementById('usageView')) usageClearPrSearch();
     // A held pull request list belongs to the board that is going, so it goes whether or not Usage is shown.
     usageResetPullRequests();
-    Object.assign(state.usage, { runtime: USAGE_FILTER_ALL, repo: USAGE_FILTER_ALL, repoSeeded: false, branch: USAGE_FILTER_ALL, branchSearch: '', workItemStartType: USAGE_FILTER_ALL, compare: { mode: 'off', from: null, to: null }, sankeyOtherOpen: false });
+    Object.assign(state.usage, { runtime: USAGE_FILTER_ALL, repo: USAGE_FILTER_ALL, repoSeeded: false, branch: USAGE_FILTER_ALL, branchSearch: '', compare: { mode: 'off', from: null, to: null }, sankeyOtherOpen: false });
   }
   if (!state.usage.open) return;
   const controls = document.getElementById('githubAuthControls');
-  const restoreFocus = controls?.contains(document.activeElement) || document.activeElement?.id === 'usageWorkItemStartType';
+  const restoreFocus = controls?.contains(document.activeElement);
   /** @type {HTMLElement} */ (document.getElementById('githubAuthHome')).append(/** @type {HTMLElement} */ (controls));
   // A list GitHub confirmed stays for the next opening, and any other pull request read goes. The table rows hold local
   // usage tallies, so they always go.
   const load = state.usage.pullRequests;
   if (load.status === 'ready' && !load.offline) Object.assign(state.usage.prTable, { rows: [], total: 0 });
+  else if (load.status === 'loading' || load.status === 'updating') usageInterruptPullRequests();
   else usageResetPullRequests();
   // The hidden pull request controls hold installation numbers, the offline sign-in and a search count.
   /** @type {HTMLElement} */ (document.getElementById('usagePrChoice')).replaceChildren();
@@ -1216,7 +1335,8 @@ function usageDeactivate(resetScope) {
   Object.assign(state.usage, { open: false, extent: null, summary: null, summaryKey: '', unreadable: null, branchChoices: [], branchShown: [], session: null, sessionsShown: [] });
   usageResetPages();
   usageClearMoreLists();
-  const restorePlotFocus = usageClearFigures();
+  usagePricingClose();
+  usageClearFigures();
   document.body.classList.remove('usage-open');
   liveReanchorReasonDock();
   clearInterval(/** @type {number} */ (usageTelemetryPoll.timer));
@@ -1224,7 +1344,7 @@ function usageDeactivate(resetScope) {
   usageStopWatchingScrollStops();
   usageSetViewStatus('', false);
   usageResetDelete();
-  if (restoreFocus || restorePlotFocus) {
+  if (restoreFocus) {
     const tab = document.querySelector('#tabStrip button.active');
     (tab?.getClientRects().length ? /** @type {HTMLElement} */ (tab) : document.getElementById('brandHome'))?.focus();
   }

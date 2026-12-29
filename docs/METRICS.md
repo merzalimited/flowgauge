@@ -91,25 +91,42 @@ Desktop Usage parses local Claude Code, Codex and Antigravity transcripts into c
 
 ## Quality signals
 
-**Shared selection:** All five signals use the global date window, work-item filters, and delivery-unit exclusion, ignoring Issue Type filter and per-chart overrides.
+Quality and the issue-linked Engineering flow signals below use the work-item filters and [delivery unit](#delivery-unit). They ignore Issue Type and per-chart overrides. The global dates are inclusive. [Open bugs now](#quality-date-windows) always covers all dates.
 
 | Signal | Formula / scope | Window clock |
 |---|---|---|
-| **Returned** | Delivered items with an earlier-stage move before first delivery `÷` delivered items. | Delivery date |
+| **Returned** | Delivered items with a confirmed earlier-stage move before first delivery `÷` delivered items `× 100`. | Delivery date |
 | **Bug rate** | Bug-typed items Created `÷` delivered items `× 100` (can exceed 100%). | Created / delivery |
-| **Review rounds** | Distinct merged closing PRs linked to selected issues (per-PR list, no average). | PR merge date |
+| **Review rounds** | Median and 85th percentile of measured rounds on distinct merged closing PRs linked to selected issues. The coverage count compares measured PRs with all entries. Reviewer passes and unknown counts remain in the inspector only. | PR merge date |
 | **Reverts** | Distinct merged PRs reverting a merged closing PR linked to selected issues (no rate). | Reverting PR merge |
-| **CI failures before green** | Merged PRs with ≥1 failed commit before first ready pass `÷` counted PRs. | PR merge date |
+| **CI before green** | Clean share = counted merged closing PRs with no failed commits before the first ready pass `÷` counted PRs. The accompanying count sums commits with failed checks. | PR merge date within the scan |
 
-- **Delivered-cohort coverage (Returned & Bug rate):** Never shortens cohort; zero deliveries = unavailable (not `0%`). Missing completion dates on potential in-window deliveries or missing Created dates on known deliveries block both (fix Jira dates or reload Project/history).
-- **Returned:** Workflow order defines backward; pre-window moves count once per item; same-stage moves excluded; post-delivery Done exit is **Reopened**. Missing/malformed/partial transitions or unknown stage = unavailable; observed zero = `0%`.
-- **Bug rate:** Recognises Bug, Defect, and Incident (native issue type overrides GitHub label fallback). Pre-window items delivered in-window enter only denominator. Distinct from failure-demand intake share (denominator: all Created items). Needs known type on potential intake and Created date on known bugs; zero bugs with sound denominator = `0%`.
+### Bug rate and Returned coverage
+
+Both rates divide by **all deliveries in the window**. Neither has a value with zero deliveries, a possible in-window delivery without a completion date, or a delivery in the window without a Created date. Restore missing dates or widen an empty selection.
+
+| Rate | What counts | What can be missing |
+|---|---|---|
+| **Bug rate** | Count Bug, Defect and Incident by Created, even if delivered later. A native GitHub type takes precedence over label mapping. A bug created earlier and delivered here contributes only to deliveries. | Coverage counts typed items among all items created in the window. A missing Created date on a bug or an untyped item blocks the rate, as does nonempty intake with no known types. Empty intake or fully typed intake with no bugs gives `0.0%`. |
+| **Returned** | Count a delivery once if it moved back in the configured stage order before first delivery, including moves before the window. Initial GitHub Project placement, same-stage moves and moves into an abandoned stage do not count. Leaving Done after delivery is **Reopened**. | Coverage counts deliveries with complete history. Missing, malformed or discontinuous transitions, an unrecorded status, an unknown stage or a missing required move into Done leave the item unclassified, even with an apparent return. A snapshot export without transitions, a repository read without stages or a cohort with no usable histories gives no rate. |
+
+With complete evidence, show the percentage to one decimal. With mixed coverage, keep the full delivery count `D`, the confirmed count `K` and the missing count `M` from the relevant coverage group. Show **≥** and the lower bound, with **Partial** opening both bounds.
+
+- Round the lower bound down to a tenth of a percent, `floor(1000 × K ÷ D) ÷ 10`.
+- If every missing item qualifies, round the upper bound up, `ceil(1000 × (K + M) ÷ D) ÷ 10`.
+
+One confirmed return and one incomplete history among three deliveries give **≥ 33.3%** and an upper bound of **66.7%**. Bug rate can exceed 100% because intake and deliveries are separate groups. Bug intake share instead divides by all items created.
+
+### Issue-linked pull requests
+
 - **Review rounds:**
   - *GitHub count:* Each non-author human change request counts once (two reviewers on one version = `2`; approved with none = `0`). Bots, author's own, pending, deleted-account, and dismissed change requests (`DISMISSED` hides prior state) excluded.
   - *Description override:* Valid `Review:` line wins—either `Review: rounds=<n>` (`n ≥ 0`, rounds sent back) or a structured pass-summary `Review:` line (`rounds ≥ 1`, reviewer passes). Invalid lines are ignored with a note beside GitHub's count if present, else unavailable.
   - *Unavailable (never zero/commit proxy):* Missing/capped/unreadable closing references block the whole list; per-PR unavailability covers unloaded repos (or Project repos with no items), absent/unavailable review reads, PRs beyond newest 200 or absent, `>30` reviews, unknown author, or pre-feature Snapshots. Empty selection prompts clearing filters; zero merges prompts widening window.
 - **Reverts:** Merged cross-referencing PRs with `Reverts <owner>/<repo>#<n>` (or `Reverts #<n>` in same repo), or titled `Revert "` without a `Reverts` line naming another target—regardless of target merge date. Refused/capped references or pre-revert Snapshots = unavailable. Never needs Checks, Actions, or Commit statuses permissions.
 - **CI failures before green** (CI: continuous integration; not the DevOps Research and Assessment (DORA) change failure rate; failing without passing while ready counts as failure):
+  - *30-day scan on load:* A new load reads continuous integration (CI) only for merges from 30 days before the merged read through the read instant, inclusive. The selected date range narrows that evidence. If all selected merges fall outside the scan, CI is unavailable. Older saved copies may cover more. The scan leaves review and revert history intact.
+  - *Inspector:* The failure share divides affected PRs by counted PRs. A PR with three failed commits contributes one affected PR and three commits with failed checks.
   - *Reporters:* All check runs, commit statuses, and Actions runs count. Fallback checks every commit/reporter; Actions route checks merged commit first, expanding only if a non-Actions reporter posted by merge. Status `failure`/`error` = red, `success` = pass, `pending` = unfinished, other = unreadable; multiple red reporters on one commit count once.
   - *Merge bound:* Post-merge check runs/statuses add neither red nor green, except post-merge re-run jobs placed in the merge-time attempt by [GitHub Project read](ARCHITECTURE.md#the-desktop-github-project-read). A `pending` status at merge takes its first later result (unfinished without one).
   - *Commit order:* Without another reporter, ordered by earliest run time then run ID (never commit time); with one, PR commit list with run-only commits (force-pushed/pre-PR) inserted by earliest run. Re-runs on one commit count once; force-pushed commits count via branch runs; pre-PR runs count only if in PR commit list or followed by a later run.
@@ -119,9 +136,13 @@ Desktop Usage parses local Claude Code, Codex and Antigravity transcripts into c
 
 ## Engineering flow
 
-Measures loaded repositories or repositories holding a GitHub Project's items (read after merged PRs), counting all observed repo activity whether linked to Project items or not.
+On GitHub, **Engineering flow** groups Review rounds, CI before green and Reverts from [Quality signals](#quality-signals). Review response time appears first when a non-author human response was recorded, even outside the selected dates. Without one, Review coverage opens any waiting, untimed or incomplete evidence.
 
-- **Scope & selector:** Combined repo loads pool **Review response time** and **Change lead time**; **Deployment frequency** never pools. Projects show one repo at a time across all three cards via a shared selector (hidden for one repo).
+**Production delivery (DORA)** activates independently on any recorded production deployment, including failed deployments and those outside the selected dates. Confirmed absence shows “Inactive on this repo”. Incomplete coverage gives a reason and next action. **What turns DORA on** opens coverage and setup guidance. Change failure rate and Failed deployment recovery are unmeasured.
+
+The following repository measures include activity unrelated to Project items. Each summary opens its records, charts or coverage explanation. The bars show up to 12 recent timed samples, days with reverts or weeks of successes. Review rounds groups PRs into 0, 1, 2 and 3 or more rounds.
+
+- **Scope & selector:** Combined repo loads pool **Review response time** and **Change lead time**; **Deployment frequency** never pools. Projects show one repo at a time across these three measures via a shared selector (hidden for one repo). The selector leaves issue-linked signals unchanged.
 - **Shared budget:** 300 API requests per read shared across review and deployment reads.
 - **Headline & comparison (Review response time & Change lead time):** Headline is **p85**. Comparisons bucket samples daily from first timed sample to cutoff day (earlier of read instant and range end; cutoff day dropped as partial, empty days = `0`) and compare p85 of last `N` complete days vs prior `N` (`N` = 14 or 28). Null comparisons keep the distribution and state the cause in strict order: `periods` (`<2N` complete days) → `samples` (`<8` samples in either window) → `zero-baseline` (earlier p85 = `0`).
 - **Unavailable (never zero):** Pre-feature Snapshots, in-progress reads, and failed repo reads (missing Deployments permission, access error, read failure, request cap, spent budget with reset) contribute no records and give next actions; multi-repo cards footnote unread repos.
@@ -154,7 +175,7 @@ DORA deployment frequency per service: successful production deployments per loc
 
 ## Weekly figures are counted per day
 
-Every weekly/daily figure is a daily rate × period length (`7` in week mode, `1` in day mode); weeks group days for display only.
+Daily and weekly averages use a daily rate × period length (`7` in week mode, `1` in day mode). [Weekly bug counts and balances](#quality-date-windows) use the events on the covered dates.
 
 | Rule | Behavior |
 |---|---|
@@ -162,7 +183,7 @@ Every weekly/daily figure is a daily rate × period length (`7` in week mode, `1
 | **Comparisons** | Last `N` complete days vs prior `N` (`N` = `14` or `28`, default `14`); needs `2N` days plus metric floors. Covers Lead/Cycle/Wait Time, Flow Efficiency, Work In Progress (WIP) arrows; Throughput rates; failure-demand and SLE breach detectors; Review response time and Change lead time. |
 | **Throughput tile** | Average completions over covered days per period; `<1` period shows dash and reason. |
 | **Demand vs capability** | Arrivals and deliveries per day over the comparison window clamped at first covered day (quiet days = `0` both sides; copy names window in days). |
-| **Partial periods** | Throughput, Bug cadence, Abandoned, and Monte Carlo weekly strip fade partial end weeks with counted-day tooltips; Throughput median excludes them (Monte Carlo sampling unchanged). |
+| **Partial periods** | Throughput, Weekly bug flow, Abandoned, and the Monte Carlo weekly strip fade partial end weeks with counted-day tooltips. The Throughput median excludes them. Monte Carlo sampling stays unchanged. |
 | **Moving average** | Optional Throughput line (off by default): completions in `N` whole days ending at each bar's last covered day, scaled per period (`N` = `7`, `14`, `21`, or `28`, default `14`; no point until `N` days covered). Under the Type breakdown it counts only the shown types. |
 
 ## Metric-affecting rules
@@ -185,7 +206,18 @@ A per-chart date override changes only that chart. Headline KPIs, Quality signal
 
 ### Quality date windows
 
-Bug flow uses the global date window. Open backlog snapshot and "Open now" count current stock independently of the date window.
+**Open bugs now** counts known bugs still open across all dates. It excludes deliveries, cancellations and any GitHub issue whose state is not open. Its status breakdown uses the same items. The **Backlog** line instead shows how many known bugs remained open at each covered week’s end.
+
+**Weekly** groups events by local weeks starting on Monday, even when Throughput shows days. Coverage starts at the later of the selected start and the first observed bug creation or delivery day. It ends at the earlier of the selected end and the observation cutoff. For these bug figures, the Resolved date of any cancelled bug in the loaded file counts toward how far the data reaches, up to now, even when a filter hides that bug. Other figures keep their own reach. Include quiet weeks and mark partial weeks with their covered dates. The chart and week lists show the latest 1,000 weeks at most. The chart reports how many earlier weeks it omits. Full-window totals and peaks include omitted weeks, and their balances carry forward.
+
+| Reading | How to calculate it |
+|---|---|
+| Opened, closed and net | Count openings by Created and **Bugs closed** by delivery date. A bug may enter both lists. Net is opened minus closed. |
+| Other exits | Date a cancellation by the recorded transition into an abandoned stage. If that transition is missing, use Resolved. Use Resolved for other non-delivery GitHub closures too. Neither counts as a delivery. Never infer an exit from Updated. |
+| Backlog | Start with bugs opened before the window and still open at its start. Each week ends with its opening balance plus openings minus deliveries and other exits. Peak is the highest of the starting and week-end balances. |
+| Bugs closed per week | Multiply closures on complete covered local days by seven and divide by the number of those days. Fewer than seven complete days gives no average. The tile count and weekly peak include partial weeks. |
+
+Flow counts known bug types only and discloses untyped items across all dates. A missing opening date, a closed bug without an exit date, a reopen or a move from an abandoned stage back to a non-abandoned stage makes the balance unsafe. An exit before opening also makes it unsafe, even when the opening falls after the cutoff. A known bug with a blank issue key, or a key another known bug shares, on any date under the current filters, also makes it unsafe, because one bug could count twice. A status-history bug row with no issue key is not counted anywhere, and makes it unsafe under any filters. Weekly counts and the Quality tiles still count every other row. **Open bugs now**, **Bugs closed** and **Bug rate** each say so when rows they count have blank or repeated keys. When a status-history file has bug rows with no key, the backlog reads unavailable and says how many. Only **Open bugs now** says such rows are not counted, and only for bugs still open: **Bugs closed**, **Bug rate** and the weekly counts do not say they leave them out. **Weekly** still shows dated activity. Check issue keys, dates and status history before reloading.
 
 ### Breakdown
 

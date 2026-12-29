@@ -1,8 +1,7 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
-import vm from 'node:vm';
+import { loadPage, pageSource } from './page-source.mjs';
+import { closeTo } from './test-numbers.mjs';
 
 process.env.TZ = 'Europe/London';
 
@@ -10,13 +9,19 @@ process.env.TZ = 'Europe/London';
 // default arguments read and 07 the clustering. 03 also reads IS_DESKTOP, which 01-live-connect supplies; the sandbox stands in
 // for the web build, where it is false. 05 supplies flaggedWipRows, which the detector spec stubs to
 // identity (the items passed in ARE the flagged-WIP cohort), so it is stubbed the same way here.
-const source = ['01e-usage-model', '02c-transition-flow', '02d-percentiles', '02f-date-calculations', '02g-workflow-classification', '02h-normalized-issues', '03b-settings-restoration',
-  '00a-live-issue-mapping', '03-state', '07-breakdown'].map(name => readFileSync(resolve(`src/script/${name}.js`), 'utf8')).join('\n');
+const source = pageSource([
+  '01e-usage-model', '02c-transition-flow', '02d-percentiles', '02f-date-calculations',
+  '02g-workflow-classification', '02h-normalized-issues', '03b-settings-restoration', '00a-live-issue-mapping',
+  '03-state', '07-breakdown',
+]);
 const sandbox = { window: {}, structuredClone, IS_DESKTOP: false };
-const { clusterBlockedEpisodes, computeBlockerClustering, computeBlockerClusteringCost, computeBlockerClusters, latestBlockedEventMs } = vm.runInNewContext(
-  `${source}\nfunction flaggedWipRows(rows) { return rows; }\n;({ clusterBlockedEpisodes, computeBlockerClustering, computeBlockerClusteringCost, computeBlockerClusters, latestBlockedEventMs })`,
+const {
+  clusterBlockedEpisodes, computeBlockerClustering, computeBlockerClusteringCost, computeBlockerClusters, latestBlockedEventMs,
+} = loadPage(
+  `${source}\nfunction flaggedWipRows(rows) { return rows; }`,
+  ['clusterBlockedEpisodes', 'computeBlockerClustering', 'computeBlockerClusteringCost', 'computeBlockerClusters', 'latestBlockedEventMs'],
   sandbox,
-);
+).page;
 
 const DAY = 86_400_000;
 // Fixed epoch base (2025-01-01T00:00:00Z); every date below is an offset in days from it.
@@ -55,14 +60,6 @@ function cost(rows, win) {
   return stripRows(computeBlockerClusteringCost(rows, toWindow(win)));
 }
 
-// Same tolerance as toBeCloseTo(expected, digits): half a unit in the last digit.
-function closeTo(actual, expected, digits) {
-  assert.equal(typeof actual, 'number');
-  assert.ok(Math.abs(actual - expected) < 0.5 * 10 ** -digits, `${actual} should be close to ${expected}`);
-}
-
-// Browser wiring: tests/blocker-clustering-episodes.spec.ts keeps its own copies of the golden master and the cost
-// detector's 14-day line, so the same literals run in the browser as well as here.
 describe('clusterBlockedEpisodes — the Blocker Clustering core', () => {
   test('open is read from the interval mark, with the last-interval fallback only for unmarked snapshots', () => {
     const rows = [
@@ -439,7 +436,6 @@ describe('computeBlockerClusteringCost — the coach detector', () => {
     assert.equal(only.top.key, 'late-cause');
   });
 
-  // The browser keeps its copy of this test (tests/blocker-clustering-episodes.spec.ts) with the same literals.
   test('cost detector: null when unavailable, null with no cluster, null at 13.9 days, fires at 14 with top equal to clusters[0]', () => {
     const win = { from: d(0), to: d(30) };
     assert.strictEqual(cost([row('csv', { noHistory: true })], win), null);
@@ -460,7 +456,7 @@ describe('computeBlockerClusteringCost — the coach detector', () => {
   });
 });
 
-// Browser wiring: tests/blocker-clusters-detector.spec.ts keeps the days-blocked ranking test and the by-age
+// Browser wiring: tests/blocked-time.spec.ts keeps the by-age
 // reconciliation; the rest of the detector's cases are here.
 // created is set ageDays before now; the detector computes age = (now - created)/day internally.
 // The browser stubs getBlockedTime per page (r.__blocked || null); the stub is restored after each call so the

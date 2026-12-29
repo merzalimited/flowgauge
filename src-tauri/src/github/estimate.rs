@@ -185,6 +185,8 @@ fn load_stages(sizes: &[RepositorySize], inventory_pages: u64, end: End) -> [Sta
         .iter()
         .map(|size| pages(size.merged, PAGE).min(u64::from(REPOSITORY_MERGED_PAGES)))
         .sum();
+    // The inventory has no merge dates. The upper estimate allows every closing pull request
+    // to fall within the 30-day CI window.
     let ci = closing
         .saturating_mul(CI_REQUESTS_PER_PULL_HUNDREDTHS.at(end))
         .div_ceil(100);

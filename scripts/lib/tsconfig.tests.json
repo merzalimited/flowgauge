@@ -5,8 +5,24 @@
       "node"
     ],
     "skipLibCheck": true,
-    "checkJs": false
+    "checkJs": false,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "noFallthroughCasesInSwitch": true,
+    "allowUnreachableCode": false,
+    "allowUnusedLabels": false
   },
+  "files": [
+    "forecast-browser.d.ts",
+    "live-connect.d.ts",
+    "snapshot-store.d.ts",
+    "metric-results.d.ts",
+    "usage-browser.d.ts",
+    "aging-results.d.ts",
+    "cfd-results.d.ts",
+    "chart-payloads.d.ts",
+    "advisory-registry.d.ts"
+  ],
   "include": [
     "../../src/script/*.js",
     "../../src-tauri/src/smoke/*.js",

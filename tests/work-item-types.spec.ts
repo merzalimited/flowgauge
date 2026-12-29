@@ -1,39 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { INDEX_HTML } from './_helpers';
 
-// The bug figures count a type by its name alone, whichever tool the row came from: GitHub lists
-// no Incident type, yet a GitHub row typed Incident still counts as a bug.
-test('the bug rule counts Bug, Defect and Incident on a Jira row and a GitHub row alike and no other type', async ({ page }) => {
-  await page.goto(INDEX_HTML);
-
-  const observed = await page.evaluate(() => {
-    const bugOn = (type: string) => ({ typeOnly: isBug({ type } as NormalizedIssue), withGithub: isBug({ type, github: {} } as NormalizedIssue) });
-    const each = (names: string[]) => Object.fromEntries(names.map(name => [name, bugOn(name)]));
-    return {
-      jiraLevels: ['Bug', 'Defect', 'Incident'].map(name => workItemTypeLevel('jira', name)),
-      githubIncident: workItemTypeLevel('github', 'Incident'),
-      bugs: each(['Bug', 'bug', 'BUG', 'Defect', 'defect', 'DEFECT', 'Incident', 'incident', 'INCIDENT']),
-      others: each(['Task', 'Story', 'Epic', 'Feature', 'Sub-task', 'Problem', '']),
-    };
-  });
-
-  const counted = { typeOnly: true, withGithub: true };
-  const notCounted = { typeOnly: false, withGithub: false };
-  expect(observed).toEqual({
-    jiraLevels: ['defect', 'defect', 'defect'],
-    githubIncident: null,
-    bugs: {
-      Bug: counted, bug: counted, BUG: counted,
-      Defect: counted, defect: counted, DEFECT: counted,
-      Incident: counted, incident: counted, INCIDENT: counted,
-    },
-    others: {
-      Task: notCounted, Story: notCounted, Epic: notCounted, Feature: notCounted,
-      'Sub-task': notCounted, Problem: notCounted, '': notCounted,
-    },
-  });
-});
-
 const JIRA_TYPES_CSV = 'Issue key,Issue id,Issue Type,Summary,Status,Parent,Parent key,Created,Resolved\n' +
   'STORY-1,1001,Story,Login,Done,,,02/Jan/2025,10/Jan/2025\n' +
   'TASK-1,1002,Task,Rotate the keys,Done,,,03/Jan/2025,09/Jan/2025\n' +

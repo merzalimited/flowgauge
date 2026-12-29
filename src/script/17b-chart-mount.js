@@ -8,8 +8,9 @@
 // what an on-screen chart shows (Days/Weeks, a date window, a what-if pace),
 // upsertChart() mutates the live Chart.js instance and chart.update() morphs
 // bars/lines/markers from the old values to the new — continuity you can
-// follow, instead of a teardown snap. The KPI-cluster and storefront CSS rises
-// are separate and deliberately kept.
+// follow, instead of a teardown snap. The one other chart motion is the Forecast
+// evidence fold, whose bars rise when the reader opens it. The KPI-cluster and
+// storefront CSS rises are separate and deliberately kept.
 
 // True when the OS "reduce motion" accessibility setting is on. Read live (cheap)
 // so a mid-session change is respected. Gates both the CSS animations (the @media
@@ -24,6 +25,35 @@ function prefersReducedMotion() {
 const CHART_MORPH_ANIM = { duration: 450, easing: 'easeOutCubic' };
 function morphAnim() {
   return prefersReducedMotion() ? false : CHART_MORPH_ANIM;
+}
+
+// Bars start left to right across 120ms, whatever their number.
+const CHART_RISE_TRANSITION = {
+  animation: {
+    duration: 200,
+    easing: 'easeOutQuart',
+    delay: (/** @type {ChartAnimationContext} */ ctx) =>
+      (ctx.dataIndex || 0) / Math.max(1, ctx.chart.data.datasets[ctx.datasetIndex || 0].data.length - 1) * 120,
+  },
+};
+/** @param {string} name */
+function playChartRise(name) {
+  const chart = /** @type {MountedChart|undefined} */ (state.charts[name]);
+  if (!chart) return;
+  // A chart mounted under reduced motion holds `animation: false`, which Chart.js lets suppress every transition.
+  chart.options.animation = morphAnim();
+  // Chart.js postpones a resize while a chart animates (fold closed mid-rise), and
+  // a resize from zero width itself starts the morph, which stretches sideways.
+  chart.stop();
+  chart.resize();
+  chart.stop();
+  if (prefersReducedMotion()) {
+    chart.update('none');
+    return;
+  }
+  Chart.defaults.transitions.rise ??= CHART_RISE_TRANSITION;
+  chart.reset();
+  chart.update('rise');
 }
 
 // ── CHART_DESCRIPTORS — the ONE chart-identity table ────────────────────────
@@ -218,7 +248,7 @@ function deferChartBuild(name, bindArg) {
 // deferChartBuild keeps load cheap, but its scroll-triggered build puts Chart.js
 // construction inside the first scroll. The fix is scheduling, not speed: drain the
 // deferred charts ONE PER IDLE SLICE while the user reads the KPI overview.
-// Builds are silent by design (charts have no entrance animation), so an
+// Builds are silent by design (a build has no entrance animation), so an
 // idle-built chart is simply there, complete, when the user scrolls to it. A
 // user who outruns the queue gets the observer's build-on-intersect (worst
 // case = a just-in-time build). Scheduling prefers

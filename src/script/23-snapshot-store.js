@@ -259,9 +259,11 @@ let boardCopiesReads = 0;
 async function refreshBoardCopies() {
   const read = ++boardCopiesReads;
   const listing = await listBoardCopies();
-  if (read !== boardCopiesReads) return;
-  state.boardCopies = listing;
-  renderBoardSwitcher();
+  if (read === boardCopiesReads) {
+    state.boardCopies = listing;
+    renderBoardSwitcher();
+  }
+  return listing;
 }
 
 /** @typedef {{kind: 'valid', record: LiveSavedPullRecord, payload: PreparedLivePayload}} LiveSavedPullValid
@@ -290,33 +292,13 @@ async function loadBoardCopy(id, acceptRecord) {
     return invalid(`could not be read (${savedPullErrorName(e)}).`);
   }
   if (!githubHasExactKeys(data, ['id', 'live'])) return invalid('its data is missing.');
-  const prepared = prepareStoredLivePayload(/** @type {Record<string, unknown>} */ (data).live);
+  const live = /** @type {Record<string, unknown>} */ (data).live;
+  const { rawRows } = Object(live);
+  if (!Array.isArray(rawRows) || !rawRows.length) return invalid('its data has no saved rows.');
+  const prepared = prepareStoredLivePayload(live);
   if (!prepared.ok) return invalid(prepared.refusal);
   if (prepared.payload.kind !== BOARD_COPY_PAYLOAD_KINDS[record.source]) return invalid('its data is from another source.');
   return { kind: 'valid', record, payload: prepared.payload };
-}
-
-// The newest readable copy from a source, by when it was pulled. Copies that exist but none of which can be read are
-// invalid. Never rejects.
-/** @param {LiveSavedPullKey} key @returns {Promise<LiveSavedPullLookup>} */
-async function loadLatestBoardCopy(key) {
-  /** @type {unknown[]} */
-  let stored;
-  try {
-    stored = await snapshotsDB.boardCopies.where('source').equals(key).toArray();
-  } catch (e) {
-    const reason = `could not be read (${savedPullErrorName(e)}).`;
-    console.warn(`Saved ${key} copies: ${reason}`);
-    return { kind: 'invalid', reason };
-  }
-  if (!stored.length) return { kind: 'absent' };
-  const latest = liveLatestSavedPull(stored.map(boardCopySummaryFrom).filter(record => record !== null));
-  if (!latest) {
-    const reason = 'none of them is in the saved format.';
-    console.warn(`Saved ${key} copies: ${reason}`);
-    return { kind: 'invalid', reason };
-  }
-  return loadBoardCopy(latest.id);
 }
 
 // Every delete is one transaction over both tables, so a copy is never left half deleted, and a copy saved meanwhile

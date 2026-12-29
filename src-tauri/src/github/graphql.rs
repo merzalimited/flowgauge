@@ -11,8 +11,9 @@ use serde_json::{json, Value};
 
 // What a tolerated refusal leaves in the answer, in place of the null GitHub sent: the parser
 // then tells it apart from the same null arriving with no error beside it, which stays a failed
-// read. The four shapes are a timeline event recorded against a Project this sign-in cannot see
-// (FORBIDDEN at `…/timelineItems/nodes/<j>/project`), closing pull requests it cannot read
+// read, except that a null or missing entry in a closing pull request list is unreadable without
+// an error too. The four shapes are a timeline event recorded against a Project this sign-in
+// cannot see (FORBIDDEN at `…/timelineItems/nodes/<j>/project`), closing pull requests it cannot read
 // (FORBIDDEN or NOT_FOUND anywhere under `closedByPullRequestsReferences`), a pull request
 // referencing a merged closing one that it cannot read (FORBIDDEN or NOT_FOUND at
 // `nodes/<i>/crossRefs/nodes/<j>/source`), and a merged closing pull request's head repository it

@@ -2,7 +2,7 @@
 
 /**
  * @typedef {ReturnType<typeof usageReceiveFigures>} UsageAggregate
- * @typedef {NonNullable<UsageSummary['workItems']>} UsageJoined
+
  * @typedef {{lead: string, rest: string}} UsageEmptyMessage
  * @typedef {{maxWidth: number, ctx: CanvasRenderingContext2D, getLabelForValue: (value: number) => string,
  *   options: {ticks: {padding: number}, grid: {tickLength: number}}}} UsageCategoryScale
@@ -12,17 +12,13 @@
  */
 
 const USAGE_COST_LABEL = 'Equivalent list-price API cost, not what you pay';
-/** @type {Record<UsageStartType, string>} */
-const USAGE_START_TYPE_LABELS = { 'desktop-app': 'Desktop app', launcher: 'Launcher', terminal: 'Terminal', unattributed: 'Unattributed' };
-const USAGE_START_TYPES = /** @type {UsageStartType[]} */ (Object.keys(USAGE_START_TYPE_LABELS));
+
 const USAGE_NEEDS_PROJECT = 'Needs a GitHub Project with Status history. Connect one from the start screen, then open Usage.';
-const USAGE_NEEDS_BOARD = 'To see usage per work item and parent item, upload a Jira CSV, connect Jira or load a GitHub Project from the start screen, then open Usage.';
-const USAGE_WORK_ITEM_CYCLE_COST_CHART = 'usageWorkItemCycleCostChart';
-const USAGE_WORK_ITEM_CYCLE_COST_TITLE = 'Cycle Time vs. equivalent AI cost';
+
 const USAGE_ALLOWANCE_CHART = 'usageAllowanceChart';
 const USAGE_ALLOWANCE_LIMIT = 100;
 const USAGE_ALLOWANCE_REGENERATE = 'Regenerate the usage file from available logs.';
-const USAGE_CHARTS = [USAGE_ALLOWANCE_CHART, 'usageDailyChart', 'usageCostTrendChart', 'usagePrCostScatter', 'usagePrCycleScatter', 'usageTurnsByDay', 'usageCostByModel', USAGE_WORK_ITEM_CYCLE_COST_CHART];
+const USAGE_CHARTS = [USAGE_ALLOWANCE_CHART, 'usageDailyChart', 'usageCostTrendChart', 'usagePrCostScatter', 'usagePrCycleScatter', 'usageCostByModel'];
 // A top figure of this size or more reads rounded, its exact value on hover, on focus and in its accessible name.
 const USAGE_COMPACT_FROM = 1000;
 /** @type {Record<'cost'|'count', Intl.NumberFormatOptions>} */
@@ -45,7 +41,7 @@ const USAGE_UNPRICED_COPY = {
 // Why an amount is a lower bound, as a table's disclosure words it; `actions` are the next steps for its unpriced Turns.
 /** @type {Record<UsageLowerBoundReason, {why(actions: string): SafeHtml, line(tally: UsageCostSummary): string}>} */
 const USAGE_LOWER_BOUND_COPY = {
-  output: { why: () => html`Output not recorded on some Turns: Claude Code wrote their transcripts without the reply's final output count, so their output tokens and output cost are missing. To record future Turns exactly, turn on Claude Code telemetry; the settings are in Data & privacy at the foot of Activity & Details.`, line: (tally) => `Lower bound: output not recorded on ${usageTurnCount(tally.outputUnrecorded)}` },
+  output: { why: () => html`Output not recorded on some Turns: Claude Code wrote their transcripts without the reply's final output count, so their output tokens and output cost are missing. To record future Turns exactly, turn on Claude Code telemetry; open Pricing & data for the settings.`, line: (tally) => `Lower bound: output not recorded on ${usageTurnCount(tally.outputUnrecorded)}` },
   cache: { why: () => html`Cache fields not reported on some Turns: their cost leaves out those classes.`, line: (tally) => `Lower bound: cache fields not reported on ${usageTurnCount(tally.unreportedCache)}` },
   unlogged: { why: () => html`Antigravity charges not fully logged on some Turns: Antigravity's logs do not say whether their output count includes thinking tokens, which Google and Anthropic bill as output, and never log Gemini 3.8 Flash cache storage, so their cost may leave those charges out.`, line: (tally) => `Lower bound: Antigravity charges not fully logged on ${usageTurnCount(tally.chargesUnlogged)}` },
   unpriced: { why: (actions) => html`Unpriced Turns: costs leave them out, and a cost with no priced Turn reads Unpriced. To price them, ${actions}.`, line: (tally) => `Lower bound: ${tally.unpriced.count.toLocaleString()} of ${usageTurnCount(tally.turns)} unpriced` },
@@ -90,11 +86,7 @@ const USAGE_COST_GRANULARITY = {
   month: { label: 'Month', caption: 'Per month', noun: 'months', axis: 'Equivalent cost per month (USD)', description: 'Equivalent cost per month; the View data table below lists the same figures.',
     name: (start) => start.toLocaleDateString(undefined, { year: 'numeric', month: 'long' }), tick: { month: 'short', year: 'numeric' } },
 };
-// The Turns chart's metrics, one at a time: the switch option, the bar label, the value axis and the canvas name.
-/** @type {Record<'turns'|'sessions', string>} */
-const USAGE_TURNS_METRICS = { turns: 'Turns', sessions: 'Sessions' };
-/** @param {'turns'|'sessions'} metric */
-const usageTurnsDescription = (metric) => `${USAGE_TURNS_METRICS[metric]} per day. The View data table under the cost trend lists Turns and sessions for the chosen period.`;
+
 // Words of a week or month only partly inside the range: the key under the chart, and the lines drawn into the copied image.
 const USAGE_PARTIAL_KEY = 'Partial: only days in the range, not a drop';
 const USAGE_PARTIAL_LINES = ['Faded (partial) bars count only days in the range', 'A shorter partial bar is not a drop in spending'];
@@ -130,6 +122,14 @@ function usagePaintFrameMs(scriptEnd) {
   });
 }
 
+// Pauses one poll and counts it, with the wait since `since`, in the open's timing.
+/** @param {{busyWaitMs: number, busyPolls: number}} timing @param {number} since */
+async function usagePauseWhileBusy(timing, since) {
+  await new Promise((resolve) => setTimeout(resolve, USAGE_WAIT_POLL_MS));
+  timing.busyWaitMs = performance.now() - since;
+  timing.busyPolls++;
+}
+
 // Asks `cmd` until it answers anything but `busy`. A busy answer means a refresh holds the store, so the call is asked again
 // every USAGE_WAIT_POLL_MS until it answers, the refresh is seen to have failed, or USAGE_WAIT_POLLS pauses have passed;
 // `waiting` runs on the first pause. A failure goes to `fail`, with whether it is the refresh's; by default the view shows
@@ -143,7 +143,7 @@ function usagePaintFrameMs(scriptEnd) {
  */
 async function usageAskWhileBusy(cmd, args, timing, current, waiting, fail = (failure, refresh) => usageShowFailure(failure, refresh)) {
   const firstAttempt = performance.now() - timing.busyWaitMs;
-  for (;;) {
+  for (let paused = false; ; paused = true) {
     const attemptStart = performance.now();
     try {
       // Opening the desktop-only view establishes the bridge; a missing bridge still fails in this catch.
@@ -156,10 +156,8 @@ async function usageAskWhileBusy(cmd, args, timing, current, waiting, fail = (fa
         fail(failure, false);
         return null;
       }
-      if (!timing.busyPolls) waiting();
-      await new Promise((resolve) => setTimeout(resolve, USAGE_WAIT_POLL_MS));
-      timing.busyWaitMs = performance.now() - firstAttempt;
-      timing.busyPolls++;
+      if (!paused) waiting();
+      await usagePauseWhileBusy(timing, firstAttempt);
       if (!current()) return null;
       if (state.usage.refreshFailure) {
         fail(state.usage.refreshFailure.failure, true);
@@ -174,7 +172,7 @@ async function usageAskWhileBusy(cmd, args, timing, current, waiting, fail = (fa
 
 /** @type {Record<UsagePageKey, string>} */
 const USAGE_PAGE_NOUNS = {
-  branches: 'branches', paths: 'paths', unlinked: 'rows', daySessions: 'sessions', sessionTurns: 'Turns',
+  branches: 'branches', paths: 'paths', daySessions: 'sessions', sessionTurns: 'Turns',
   allowanceReadings: 'readings', get periods() { return USAGE_COST_GRANULARITY[state.usage.costPeriod].noun; },
 };
 // Each list's Show more block, kept across repaints so its status line stays mounted while its text changes, and the list
@@ -186,10 +184,12 @@ const usageMoreLists = new Map();
 
 // Pages belong to the summary they were asked against: a new summary, a read, a delete and a close drop them, so a page
 // still on its way no longer matches its list's seq.
-function usageResetPages() {
+/** @param {boolean} [switchingTool] */
+function usageResetPages(switchingTool = false) {
+  if (!switchingTool) state.usage.summary?.toolSummaries.clear();
   state.usage.pages.clear();
   state.usage.branchSearchPage = null;
-  state.usage.unlinkedFlowPage = null;
+
 }
 
 // Leaving the Usage tab lets go of every list's Show more, whose ask holds the summary's rows.
@@ -336,10 +336,15 @@ async function usageLoad() {
 async function usageReadAndMount(id, timing) {
   // The cast keeps the type wide: usageRegenerate sets refreshFailure while this read is awaited.
   state.usage.refreshFailure = /** @type {{ failure: unknown }|null} */ (null);
-  usageShowNotice('Reading the usage file…', false);
+  usageShowReadNotice('Reading the usage file…');
   const current = () => usageReadIsCurrent(id);
-  const waiting = () => usageShowNotice(USAGE_WAITING, false);
-  const read = await usageAskWhileBusy('usage_extent', { open: id }, timing, current, waiting);
+  const waiting = () => usageShowReadNotice(USAGE_WAITING);
+  let firstReadDue = false;
+  const read = await usageAskWhileBusy('usage_extent', { open: id }, timing, current, waiting, (failure, refresh) => {
+    firstReadDue = !refresh && state.usage.firstRead === 'wanted' && /** @type {LiveFailure|null|undefined} */ (failure)?.kind === 'no-usage-file';
+    if (!firstReadDue) usageShowFailure(failure, refresh);
+  });
+  if (firstReadDue) return usageFirstRead(id, timing);
   if (!read) return;
   timing.roundTripMs = read.ms;
   if (!current()) return;
@@ -349,6 +354,7 @@ async function usageReadAndMount(id, timing) {
   if (extent == null) return usageShowFailure({ kind: 'unavailable' }, false);
   state.usage.extent = extent;
   state.usage.unreadable = null;
+  state.usage.firstRead = 'asked';
   timing.rows = extent.turns;
   usageKeepFilters(extent);
   if (!state.usage.repoSeeded) usageSeedRepository(extent);
@@ -356,11 +362,7 @@ async function usageReadAndMount(id, timing) {
   timing.parseMs = performance.now() - checkStart;
   const allowance = /** @type {HTMLElement} */ (document.getElementById('usageAllowance'));
   if (empty) {
-    usageShowNotice('The usage file has no Turns yet. Use Claude Code or Codex, then Regenerate.', false, [['Regenerate usage file', usageViewRegenerate]]);
-    // Recording's switch stays in reach of a started file; there is no usage to export yet.
-    /** @type {HTMLElement} */ (document.getElementById('usageDataActions')).hidden = false;
-    /** @type {HTMLElement} */ (document.getElementById('usageExportJsonl')).hidden = true;
-    /** @type {HTMLElement} */ (document.getElementById('usageExportTurns')).hidden = true;
+    usageShowNotice('The usage file has no Turns yet. Use Claude Code or Codex, then Regenerate.', false, [['Regenerate usage file', () => usageViewRegenerate()]]);
     setHtml(allowance, usageAllowanceFrame());
     timing.outcome = 'empty';
     return usageRenderAllowance(usageEmptyAllowance(new Date()));
@@ -379,7 +381,7 @@ async function usageReadAndMount(id, timing) {
   if (reply.answer == null) return usageShowFailure({ kind: 'unavailable' }, false);
   const decodeStart = performance.now();
   usageResetPages();
-  state.usage.summary = { ...usageReceiveSummary(reply.answer, request.inventory), key: request.key, query: request.query, inventory: request.inventory };
+  state.usage.summary = usageReceiveToolSummaries(reply.answer, request);
   timing.parseMs += performance.now() - decodeStart;
   const mountStart = performance.now();
   setHtml(allowance, usageAllowanceFrame());
@@ -389,6 +391,35 @@ async function usageReadAndMount(id, timing) {
   timing.outcome = 'complete';
   if (timing.busyPolls) usageSetViewStatus(USAGE_WAIT_DONE, false);
   timing.paintFrameMs = await usagePaintFrameMs(scriptEnd);
+}
+
+// The reader opened Usage onto no usage file: Rust reads the logs unless a delete is recorded, then the same open reads
+// the new file. `busy` says another usage call held the native lock, so the open waits and reads again, which asks again
+// if there is still no file. A first read that answers after the view moved on acts on nothing.
+/** @param {number} id @param {UsageOpenTiming} timing @returns {Promise<void>} */
+async function usageFirstRead(id, timing) {
+  state.usage.firstRead = 'asked';
+  usageShowReadNotice('Regenerating the usage file…');
+  const outcome = await usageRegenerate('open');
+  if (!usageReadIsCurrent(id)) return;
+  if ('unavailable' in outcome) return usageShowFailure({ kind: 'unavailable' }, true);
+  if ('error' in outcome) {
+    const kind = /** @type {LiveFailure|null|undefined} */ (outcome.error)?.kind;
+    if (kind === 'busy' && timing.busyPolls < USAGE_WAIT_POLLS) {
+      usageShowReadNotice(USAGE_WAITING);
+      usageSetRun({ message: '', isError: false });
+      state.usage.firstRead = 'wanted';
+      await usagePauseWhileBusy(timing, performance.now() - timing.busyWaitMs);
+      if (!usageReadIsCurrent(id)) return;
+      return usageReadAndMount(id, timing);
+    }
+    return kind === 'not-started'
+      ? usageShowFailure({ kind: 'no-usage-file' }, false)
+      : usageShowFailure(outcome.error, true);
+  }
+  usageTelemetryRefresh();
+  await usageReadAndMount(id, timing);
+  usageNoteAllowanceSkipped(id, outcome.status);
 }
 
 // The first and last day the figures span: the picked range, or for All time the days of the store's first and last Turn.
@@ -438,12 +469,30 @@ function usageSummaryRequest(now) {
   const load = usage.pullRequests;
   const { query, inventory } = usageSummaryQuery({
     range: usage.range, runtime: usage.runtime, repo: usage.repo, branch: usage.branch, compare: usage.compare,
-    costDay: day && day.day, session: day ? day.session : usage.session, workItemStartType: usage.workItemStartType,
+    costDay: day && day.day, session: day ? day.session : usage.session, workItemStartType: USAGE_FILTER_ALL,
   }, /** @type {UsageExtent} */ (usage.extent), now, {
     workItems: source === null ? null : { source, items: usageLoadedWorkItems() },
     pullRequests: load.repository === usage.repo ? load.read : null,
   });
-  return { query, inventory, key: JSON.stringify([query, usageReadIdentity(inventory.read)]) };
+  return { query, inventory, key: usageSummaryKey(query, inventory) };
+}
+
+/** @param {UsageSummaryQuery} query @param {UsageSummaryInventory} inventory */
+function usageSummaryKey(query, inventory) {
+  return JSON.stringify([query, usageReadIdentity(inventory.read)]);
+}
+
+// Each tool shares the captured inventory but needs its own full query for paging and export.
+/** @param {DesktopAnswers['usage_summary']} answer @param {ReturnType<typeof usageSummaryRequest>} request */
+function usageReceiveToolSummaries(answer, request) {
+  const { inventory } = request;
+  /** @type {Map<string|null, UsageSummary>} */
+  const toolSummaries = new Map();
+  for (const [runtime, variant] of answer.toolSummaries) {
+    const query = { ...request.query, runtime };
+    toolSummaries.set(runtime, { ...usageReceiveSummary(variant, inventory), query, inventory, key: usageSummaryKey(query, inventory) });
+  }
+  return { ...usageReceiveSummary(answer, inventory), ...request, toolSummaries };
 }
 
 const USAGE_UPDATING = 'Updating the figures…';
@@ -455,11 +504,19 @@ const USAGE_UPDATING = 'Updating the figures…';
 function renderUsageView() {
   const request = usageSummaryRequest(new Date());
   const { summary, summaryKey } = state.usage;
-  if (request.key !== summary?.key) return request.key === summaryKey ? Promise.resolve(false) : usageRequestSummary(request);
-  if (summaryKey !== summary.key) {
-    // Back to the held selection: the reply still on its way is dropped.
+  if (request.key !== summary?.key) {
+    const next = summary?.toolSummaries.get(request.query.runtime);
+    if (!summary || next?.key !== request.key) return request.key === summaryKey ? Promise.resolve(false) : usageRequestSummary(request);
+    const { toolSummaries, ...previous } = summary;
+    toolSummaries.delete(request.query.runtime);
+    toolSummaries.set(previous.query.runtime, previous);
+    usageResetPages(true);
+    state.usage.summary = { ...next, toolSummaries };
+  }
+  if (summaryKey !== request.key) {
+    // An answer already held supersedes any reply still on its way.
     state.usage.summarySeq++;
-    state.usage.summaryKey = summary.key;
+    state.usage.summaryKey = request.key;
     usageSetViewStatus('', false);
     usageSetBusy(false);
   }
@@ -469,7 +526,9 @@ function renderUsageView() {
 // Asks for the summary of a changed selection. The held figures stay, marked busy, until the reply paints; a reply that a
 // later request, read, regenerate or close superseded is dropped.
 /** @param {ReturnType<typeof usageSummaryRequest>} request @returns {Promise<boolean>} */
-async function usageRequestSummary({ query, inventory, key }) {
+async function usageRequestSummary(request) {
+  const { query, inventory, key } = request;
+  state.usage.summary?.toolSummaries.clear();
   const readId = state.usage.readSeq;
   const seq = ++state.usage.summarySeq;
   state.usage.summaryKey = key;
@@ -486,10 +545,10 @@ async function usageRequestSummary({ query, inventory, key }) {
   }
   usageResetPages();
   const held = state.usage.summary;
-  const next = { ...usageReceiveSummary(reply.answer, inventory), key, query, inventory };
+  const next = usageReceiveToolSummaries(reply.answer, request);
   // Opening or closing a session leaves a day's list as it was, so the rows Show more appended to it stay.
   /** @param {UsageSummaryQuery} asked @param {UsageSummaryInventory} against */
-  const listKey = (asked, against) => JSON.stringify([{ ...asked, session: null }, usageReadIdentity(against.read)]);
+  const listKey = (asked, against) => usageSummaryKey({ ...asked, session: null }, against);
   if (held?.costDay && next.costDay && listKey(held.query, held.inventory) === listKey(query, inventory)) next.costDay.sessions.ranked = held.costDay.sessions.ranked;
   state.usage.summary = next;
   usageSetViewStatus('', false);
@@ -497,7 +556,7 @@ async function usageRequestSummary({ query, inventory, key }) {
   return usagePaintSummary();
 }
 
-// The date each vendor's price list was retrieved, for Data & privacy and the Pricing & data popover.
+// The date each vendor's price list was retrieved, for the Pricing & data popover.
 function usagePriceDateLine() {
   const { 'claude-code': anthropic, codex: openai, antigravity: google } = USAGE_PRICE_SOURCES;
   return `Price lists retrieved: ${anthropic.vendor} ${anthropic.retrievedOn}, ${openai.vendor} ${openai.retrievedOn}, ${google.vendor} ${google.retrievedOn}.`;
@@ -549,22 +608,10 @@ function usageTurnCount(n) {
   return `${n.toLocaleString()} ${n === 1 ? 'Turn' : 'Turns'}`;
 }
 
-/** @param {Pick<UsageTally, 'unreportedCache'>} tally */
-function usageUnreportedCacheNote(tally) {
-  return `Cache fields not reported on ${usageTurnCount(tally.unreportedCache)}; their cost omits those classes.`;
-}
-
 // '' when every Turn of the tally recorded its output count.
 /** @param {Pick<UsageTally, 'outputUnrecorded'>} tally */
 function usageOutputCostNote(tally) {
   return tally.outputUnrecorded ? `Output not recorded on ${usageTurnCount(tally.outputUnrecorded)}; this cost is a lower bound.` : '';
-}
-
-// What a tally's cost leaves out besides its unpriced Turns, which each cost figure words its own way.
-/** @param {Pick<UsageTally, 'unreportedCache'|'outputUnrecorded'|'chargesUnlogged'>} tally */
-function usageCostNotes(tally) {
-  const unlogged = tally.chargesUnlogged ? `Antigravity charges not fully logged on ${usageTurnCount(tally.chargesUnlogged)}; this cost is a lower bound.` : '';
-  return [tally.unreportedCache ? usageUnreportedCacheNote(tally) : '', unlogged, usageOutputCostNote(tally)].filter(Boolean);
 }
 
 // A token figure's note as a block under it, or '' when every Turn of the tally recorded its output count.
@@ -628,13 +675,6 @@ function usageReasonsDisclosure(tallies, costs = true, lines = []) {
   return html`<details class="usage-reasons"><summary>Why some figures are incomplete</summary>${lines.map((line) => html`<p>${line}</p>`)}<p>A figure marked ≥ is a lower bound: the full amount is at least that.</p>${reasons.map((reason) => html`<p>${USAGE_LOWER_BOUND_COPY[reason].why(actions)}</p>`)}</details>`;
 }
 
-// A cost total behind its marker, with the cost label of a card that has no header for it and what the total leaves out.
-/** @param {number} usd @param {UsageCostSummary} tally */
-function usageCostFigure(usd, tally) {
-  const notes = [tally.unpriced.count ? `${tally.unpriced.count.toLocaleString()} of ${usageTurnCount(tally.turns)} unpriced` : '', ...usageCostNotes(tally)].filter(Boolean);
-  return html`<span class="usage-cost-figure" data-usage-cost>${usageCostAmount(usd, tally)}<span class="usage-cost-label">${USAGE_COST_LABEL}</span>${notes.map((note) => html`<span class="usage-cost-note">${note}</span>`)}</span>`;
-}
-
 // A cost chart's tooltip footer: the group's unpriced and output notes, never the cache note.
 /** @param {UsageSummaryTally} tally */
 function usageCostFooter(tally) {
@@ -675,10 +715,10 @@ function usageOutputDisclosure(tally) {
   const sentences = [];
   if (unrecorded) {
     sentences.push(html`Output not recorded on ${unrecorded.toLocaleString()} of ${usageTurnCount(turns)}: Claude Code wrote these transcripts without the reply's final output count, so their output tokens and output cost are missing.`,
-      'Equivalent cost, average cost per day, Recorded tokens and the per-item token figures for this range are lower bounds.');
+      'Equivalent cost, average cost per day and Recorded tokens for this range are lower bounds.');
   }
   if (recovered) sentences.push(`${usageTurnCount(recovered)} ${recovered === 1 ? 'was' : 'were'} recovered from Claude Code telemetry.`);
-  if (unrecorded) sentences.push('To record future Turns exactly, turn on Claude Code telemetry; the settings are in Data & privacy at the foot of Activity & Details.');
+  if (unrecorded) sentences.push('To record future Turns exactly, turn on Claude Code telemetry; open Pricing & data for the settings.');
   if (unchecked) {
     sentences.push(unchecked === 1
       ? '1 Turn was read before Flowgauge checked output counts and its transcript is no longer on this machine; its output may be under-counted.'
@@ -999,13 +1039,6 @@ function usageChartCard(name, title, subtitle, ariaLabel, full, headingTag, extr
     <div class="card-body"><div class="chart-wrap"><canvas id="${name}" data-export-exclude role="img" aria-label="${ariaLabel}"></canvas></div>${extra}</div></div>`;
 }
 
-// The cost label shows only when `costLabel`; `extra` is markup under the tables.
-/** @param {string} title @param {string} subtitle @param {string[]} ids @param {boolean} full @param {boolean} [costLabel] @param {SafeHtml|string} [extra] */
-function usageTableCard(title, subtitle, ids, full, costLabel = true, extra = '') {
-  return html`<div class="card${full ? ' grid-full' : ''}"><div class="card-header"><div><h4 class="card-title">${title}</h4><div class="card-subtitle">${subtitle}</div>${costLabel ? html`<div class="usage-cost-label">${USAGE_COST_LABEL}</div>` : ''}</div></div>
-    <div class="card-body"><div class="usage-tables usage-tables-stack">${ids.map((id) => html`<div class="usage-table-wrap" id="${id}"></div>`)}</div>${extra}</div></div>`;
-}
-
 // A group of options with one selected, `[value, label]` each; usageSyncSwitch paints the pick and usageBindSwitch
 // listens. Its buttons carry data-usage-option, never data-period, which the Throughput period listeners select.
 /** @param {string} id @param {string} label @param {[string, string][]} options */
@@ -1159,50 +1192,13 @@ function usageCostTrendFrame() {
   </div>`;
 }
 
-// The Work section's body for the work-item source: the next step with no board, else the two cards.
-/** @param {UsageWorkItemSource|null} source @returns {SafeHtml} */
-function usageWorkBody(source) {
-  if (source === null) return html`<p class="card-empty" id="usageNoBoard">${USAGE_NEEDS_BOARD}</p>`;
-  const workItemSubtitle = source === 'jira'
-    ? 'Usage matched to loaded work items by one uppercase Jira key in the branch name.'
-    : html`Codex uses the recorded job worktree or, on the first Turn, its job/&lt;number&gt; branch in this Project’s repository. Older records use the job branch or worktree name.`;
-  return html`<div class="grid">
-      <div class="card grid-full"><div class="card-header"><div><h4 class="card-title">Per delivered work item</h4><div class="card-subtitle">${workItemSubtitle}</div>${source === 'jira' ? html`<div class="usage-view-sub">For Codex, the log must also tie that Turn to its recorded checkout.</div>` : ''}</div>
-        <div class="card-header-controls"><div class="mc-input"><label for="usageWorkItemStartType">Start type</label><select id="usageWorkItemStartType">
-          <option value="">All start types</option>${USAGE_START_TYPES.map((type) => html`<option value="${type}">${USAGE_START_TYPE_LABELS[type]}</option>`)}
-        </select></div></div>
-        </div>
-        <div class="card-body">
-          <div class="usage-view-sub" id="usageWorkItemRangeNote"></div>
-          <div class="usage-view-sub" id="usageWorkItemStartTypeCoverage" role="status"></div>
-          <div id="usageWorkItems"></div>
-        </div>
-        <section class="usage-cycle-cost" id="usageWorkItemCycleCost" aria-labelledby="usageWorkItemCycleCostTitle">
-          <div class="usage-cycle-cost-head">
-            <h5 class="card-title" id="usageWorkItemCycleCostTitle" tabindex="-1">${USAGE_WORK_ITEM_CYCLE_COST_TITLE}</h5>
-            <button type="button" class="btn btn-ghost chart-list-btn" id="usageWorkItemCycleCostList"
-              aria-label="List items in ${USAGE_WORK_ITEM_CYCLE_COST_TITLE}" hidden>List items</button>
-          </div>
-          <p class="usage-view-sub" id="usageWorkItemCycleCostRange">The date range selects delivered items. Matched usage can come from any date.</p>
-          <p class="usage-view-sub" id="usageWorkItemCycleCostCoverage"></p>
-          <div class="chart-wrap"><canvas id="${USAGE_WORK_ITEM_CYCLE_COST_CHART}" data-export-exclude role="img"
-            aria-label="Scatterplot of Cycle Time in calendar days and equivalent cost in US dollars. Use List items to inspect every plotted item."></canvas></div>
-          <p class="usage-view-sub" id="usageWorkItemCycleCostKey" hidden>Hollow dots mark costs that are lower bounds.</p>
-          <div class="usage-cycle-cost-detail" id="usageWorkItemCycleCostDetail" aria-live="polite" aria-atomic="true"></div>
-        </section>
-      </div>
-      <div class="card grid-full"><div class="card-header"><div><h4 class="card-title">Per parent item</h4><div class="card-subtitle">Matched child usage inside the selected range, across all child statuses.</div><div class="usage-cost-label">${USAGE_COST_LABEL}</div></div></div>
-        <div class="card-body" id="usageParents"></div></div>
-    </div>`;
-}
-
 // The row above Largest sessions: the heatmap and Cost by model, side by side. No section heading sits over it, so
 // each card's title is an h3. The heatmap scrolls inside its own region when its cells outgrow the card.
 /** @returns {SafeHtml} */
 function usageActivityTopFrame() {
   const ramp = [0, 1, 2, 3, 4].map((step) => html`<span class="usage-heat-key usage-heat-${step}"></span>`);
   return html`<div class="card" id="usageHeatmapCard">
-      <div class="card-header"><div><h3 class="card-title" id="usageHeatmapTitle">When Turns happen</h3><div class="card-subtitle">Turns by weekday and hour, local time</div></div>
+      <div class="card-header"><div><h3 class="card-title" id="usageHeatmapTitle">Weekday × Hour Activity</h3><div class="card-subtitle">Turns by weekday and hour, local time</div></div>
         <div class="card-header-controls"><div class="usage-heat-legend" aria-hidden="true">Quiet${ramp}Peak</div></div></div>
       <div class="card-body">
         <div class="flow-bar-viewport" role="region" aria-labelledby="usageHeatmapTitle" aria-describedby="usageHeatmapHint" tabindex="0"><div id="usageHeatmap"></div></div>
@@ -1212,34 +1208,6 @@ function usageActivityTopFrame() {
     </div>
     ${usageChartCard('usageCostByModel', 'Cost by model', 'Split by token class', USAGE_CHART_DESCRIPTIONS.usageCostByModel, false, 'h3',
       html`<details class="talking-preview" id="usageCostByModelData"><summary>${icon('chevron-right', 'sm')}View data</summary><div class="usage-table-wrap" id="usageCostByModelTable" role="region" aria-label="Cost by model data"></div></details>`)}`;
-}
-
-// The Breakdowns and Work sections every other figure paints into, mounted once per read so a chart
-// morphs across a change of range or filter. A cost chart draws the cost label in its canvas, and each
-// card holds it once. The Work body is filled by the first render, which keys it to the source.
-/** @returns {SafeHtml} */
-function usageBreakdownFrame() {
-  return html`<section class="usage-section" id="usageBreakdownsSection" data-usage-subview="activity">
-    <h3 class="usage-section-title" id="usageBreakdownsTitle">Breakdowns</h3>
-    <div class="grid">
-      <div class="card grid-full"><div class="card-header"><div>
-        <h4 class="card-title">Cost with a named work item</h4>
-        <div class="usage-cost-label">${USAGE_COST_LABEL}</div>
-      </div></div><div class="card-body"><div class="usage-table-wrap" id="usageNamedCost"></div></div></div>
-      <div class="card grid-full"><div class="card-header"><div>
-        <h4 class="card-title" id="usageStartTypeRankingName">How sessions were started</h4>
-        <div class="usage-cost-label">${USAGE_COST_LABEL}</div>
-        <div class="usage-view-sub">Launcher includes non-interactive runs. Unattributed means the log did not identify a start type.</div>
-      </div></div><div class="card-body"><div class="usage-table-wrap" id="usageStartTypeRanking" aria-labelledby="usageStartTypeRankingName"></div></div></div>
-      ${usageChartCard('usageTurnsByDay', 'Turns and sessions by day', 'Every day of the range · a session counts on each day it has a Turn', usageTurnsDescription(state.usage.turnsMetric), true, 'h4', '', usageSwitch('usageTurnsMetricSwitch', 'Turns chart metric', Object.entries(USAGE_TURNS_METRICS)))}
-      ${usageTableCard('Tokens by class', 'The four billed classes', ['usageTokenClassTable'], false, false, html`<div class="usage-token-notes" id="usageTokenNotes"></div>`)}
-      ${usageTableCard('Main thread and subagents', 'Agent types count subagent Turns', ['usageThreadRanking', 'usageAgentTypeRanking'], false)}
-    </div>
-  </section>
-  <section class="usage-section" id="usageWorkSection" data-usage-subview="delivery">
-    <h3 class="usage-section-title" id="usageWorkTitle">Work</h3>
-    <div id="usageWorkBody"></div>
-  </section>`;
 }
 
 // A table body: `rows` are row markup; a `message` stands in their place across `columns` columns.
@@ -1273,28 +1241,6 @@ function usagePeriodRow(label, tally) {
   return html`<tr tabindex="-1"><th scope="row">${label}</th><td class="usage-num">${tally.turns.toLocaleString()}</td><td class="usage-num">${tally.sessions.toLocaleString()}</td>${usageCostCell(tally)}</tr>`;
 }
 
-/** @param {UsageSummaryTally} tally @param {number} scale */
-function usageRankBar(tally, scale) {
-  return usageAllUnpriced(tally) ? '' : html`<span class="usage-rank-track" aria-hidden="true"><span class="usage-rank-fill" style="width: ${scale ? 100 * tally.cost / scale : 0}%"></span></span>`;
-}
-
-/**
- * @typedef {{label: SafeHtml, tally: UsageSummaryTally, figures?: SafeHtml}} UsageRankRow
- */
-// A ranking with `rows` in the caller's order, each its label and Turn count, its exact cost on the right,
-// then a bar of its cost over `scale`. A wholly unpriced row draws no bar, since Unpriced is not zero.
-// An empty `name` uses the heading with ID `${id}Name`. A `message` stands in for the rows.
-/** @param {string} id @param {string} name @param {UsageRankRow[]} rows @param {number} scale @param {string} message */
-function usageRanking(id, name, rows, scale, message) {
-  const disclosure = usageReasonsDisclosure(rows.map(({ tally }) => tally));
-  const caption = html`<div class="usage-rank-caption">${name ? html`<span class="usage-table-name" id="${id}Name">${name}</span>` : ''}${disclosure}</div>`;
-  if (message) return html`${caption}<p class="usage-view-empty usage-rank-empty">${message}</p>`;
-  /** @param {UsageRankRow} row */
-  const item = ({ label, tally, figures = html`` }) =>
-    html`<li class="usage-rank-row"><span class="usage-rank-head">${label}<span class="usage-view-sub usage-rank-figures">${usageTurnCount(tally.turns)}${figures}</span></span><span class="usage-rank-amount">${usageCostAmount(tally.cost, tally)}</span>${usageRankBar(tally, scale)}</li>`;
-  return html`${caption}<ol class="usage-rank" aria-labelledby="${id}Name">${rows.map(item)}</ol>`;
-}
-
 const USAGE_UNATTRIBUTED_LABEL = 'Unattributed';
 
 // A grouping's buckets, costliest first; the null key is the Unattributed bucket.
@@ -1314,21 +1260,20 @@ function usageGroupLabel(key) {
 // by number ascending whatever the direction, and a pull request whose Turns are all unpriced sorts last by cost in
 // both directions, since Unpriced is not zero.
 /**
- * @typedef {'number'|'state'|'merged'|'turns'|'tokens'|'cost'|'share'} UsagePrSortKey
- * @typedef {{pr: UsagePullRequest, tally: UsageSummaryTally, stateLabel: string, share: number|null, aboveP85: boolean, markup: SafeHtml, searchText: string}} UsagePrRow
+ * @typedef {'number'|'merged'|'tool'|'cycle'|'turns'|'rate'|'cost'} UsagePrSortKey
+ * @typedef {UsagePrFact & {names: string, aboveP85: boolean, markup: SafeHtml, searchText: string}} UsagePrRow
  */
-/** @type {Record<UsagePrSortKey, {label: string, first: 'ascending'|'descending', value: (row: UsagePrRow) => string|number}>} */
+/** @type {Record<UsagePrSortKey, {label: string, first: 'ascending'|'descending', value: (row: UsagePrRow) => string|number|null}>} */
 const USAGE_PR_SORTS = {
   number: { label: 'Pull request', first: 'ascending', value: row => row.pr.number },
-  state: { label: 'State', first: 'ascending', value: row => row.stateLabel },
-  merged: { label: 'Merged', first: 'descending', value: row => row.pr.mergedAt === null ? 0 : Date.parse(row.pr.mergedAt) },
+  merged: { label: 'Merged', first: 'descending', value: row => Date.parse(/** @type {string} */ (row.pr.mergedAt)) },
+  tool: { label: 'Tools', first: 'ascending', value: row => row.names },
+  cycle: { label: 'Cycle time', first: 'descending', value: row => row.cycleHours },
   turns: { label: 'Turns', first: 'descending', value: row => row.tally.turns },
-  tokens: { label: 'Recorded tokens', first: 'descending', value: row => usageTokensProcessed(row.tally.tokens) },
-  cost: { label: 'Equivalent cost', first: 'descending', value: row => row.tally.cost },
-  share: { label: 'Share of PR cost', first: 'descending', value: row => row.share ?? 0 },
+  rate: { label: 'Cost per hour', first: 'descending', value: row => row.costPerHour },
+  cost: { label: 'Equivalent cost', first: 'descending', value: row => row.cost },
 };
-const USAGE_PR_SORT_KEYS = /** @type {UsagePrSortKey[]} */ (Object.keys(USAGE_PR_SORTS));
-const USAGE_PR_COLUMNS = [...USAGE_PR_SORT_KEYS.slice(0, 3), 'tool', ...USAGE_PR_SORT_KEYS.slice(3)];
+const USAGE_PR_COLUMNS = /** @type {UsagePrSortKey[]} */ (Object.keys(USAGE_PR_SORTS));
 
 // The one paint path of the pull request table: it rewrites the body, the sort marks and the status and leaves the head,
 // the caption and an opened disclosure alone, so a focused sort button keeps its focus.
@@ -1339,11 +1284,9 @@ function usagePaintPrRows() {
   const sign = sortDirection === 'ascending' ? 1 : -1;
   const { value } = USAGE_PR_SORTS[sortKey];
   const shown = rows.filter(row => row.searchText.includes(query) && (!aboveP85 || row.aboveP85)).sort((a, b) => {
-    const unpricedLast = sortKey === 'cost' ? Number(usageAllUnpriced(a.tally)) - Number(usageAllUnpriced(b.tally))
-      : sortKey === 'share' ? Number(a.share === null) - Number(b.share === null) : 0;
-    const unmergedLast = sortKey === 'merged' ? Number(a.pr.mergedAt === null) - Number(b.pr.mergedAt === null) : 0;
     const [x, y] = [value(a), value(b)];
-    return unpricedLast || unmergedLast || sign * (typeof x === 'string' ? x.localeCompare(String(y)) : x - Number(y)) || a.pr.number - b.pr.number;
+    if (x === null || y === null) return Number(x === null) - Number(y === null) || a.pr.number - b.pr.number;
+    return sign * (typeof x === 'string' ? x.localeCompare(String(y)) : x - Number(y)) || a.pr.number - b.pr.number;
   });
   const table = /** @type {HTMLElement} */ (document.getElementById('usagePullRequestTable'));
   for (const head of /** @type {NodeListOf<HTMLElement>} */ (table.querySelectorAll('thead th:has([data-usage-sort])'))) {
@@ -1388,7 +1331,7 @@ function usagePrCostReadout(usage, read, analysis) {
   const unavailable = (/** @type {SafeHtml} */ readout) => ({ readout, notes: html`` });
   if (repo === USAGE_FILTER_ALL) return unavailable(empty('Cost per merged pull request needs one GitHub repository. Pick a repository above, then load its pull requests.', 'Pick a repository', 'usageRepo'));
   if (usageGithubRepository(repo) === null) return unavailable(empty('Pull requests are read only for a GitHub repository. Pick a repository recorded as github.com/owner/name.', 'Pick a repository', 'usageRepo'));
-  if (!read || !analysis) return unavailable(empty("Pull requests not loaded. Refresh pull requests to check this repository's access.", 'Go to Refresh pull requests', 'usagePrLoad'));
+  if (!read || !analysis) return unavailable(empty("Pull requests not loaded. Refresh pull requests to check this repository's access.", 'Refresh pull requests now', 'usagePrLoad'));
   const { scoped, cohort: { merged, withUsage, unpriced, costs, priced: plotted, partial, summary } } = analysis;
   const checked = usagePrCheckedText(read, state.usage.pullRequests.status === 'updating');
   const filtered = branch !== USAGE_FILTER_ALL ? ' for this branch' : runtime !== USAGE_FILTER_ALL ? ' for this tool' : '';
@@ -1396,7 +1339,7 @@ function usagePrCostReadout(usage, read, analysis) {
   const coverage = merged === 0
     ? html`<p class="usage-view-empty" id="usagePrCostCoverage">${range.preset === 'all'
       ? 'No pull request in the loaded list has merged since the first recorded Turn. Refresh pull requests again once one has merged.'
-      : 'No pull request was merged in the picked range. Widen the range or pick All time.'} ${checked}</p>${range.preset === 'all' ? focusButton('Go to Refresh pull requests', 'usagePrLoad') : focusButton('Go to More ranges', 'usageRangeMore')}`
+      : 'No pull request was merged in the picked range. Widen the range or pick All time.'} ${checked}</p>${range.preset === 'all' ? focusButton('Refresh pull requests now', 'usagePrLoad') : focusButton('Go to More ranges', 'usageRangeMore')}`
     : html`<p id="usagePrCostCoverage">${withUsage} of ${plural(merged, 'merged pull request')} ${merged === 1 ? 'has' : 'have'} recorded usage${filtered}. ${checked}${unpriced && !plotted.length ? ` ${exclusion}.` : ''}</p>`;
   /** @param {number} usd */
   const amount = (usd) => usagePrCostAmount(usd, partial);
@@ -1414,12 +1357,12 @@ function usagePrCostReadout(usage, read, analysis) {
   </dl>${partial && summary.topThreeShare !== null ? html`<p class="usage-view-sub">Top three share uses recorded equivalent cost. Missing costs can change it.</p>` : ''}`
     : plotted.length ? html`<p id="usagePrCostSummaryEmpty" class="usage-view-empty">Only ${plotted.length.toLocaleString()} merged pull request${plotted.length === 1 ? ' has' : 's have'} priced usage. ${action}${exclusion ? ` ${exclusion}.` : ''}</p>` : html``;
   const body = plotted.length
-    ? html`<p class="usage-view-sub">A dot can include Turns from before the picked range. The pull request table counts only Turns inside it.</p>
+    ? html`<p class="usage-view-sub">The plots and table include matched Turns from before the picked range, up to each merge.</p>
       ${unpriced ? html`<p id="usagePrCostUnpriced">${unpriced === 1 ? '1 of them has only unpriced Turns, so no dot: its cost is unknown, not zero.' : `${unpriced.toLocaleString()} of them have only unpriced Turns, so no dot: their cost is unknown, not zero.`}</p>` : ''}
       ${usageReasonsDisclosure(costs.map(({ tally }) => tally))}`
     : merged === 0 ? html`` : withUsage
       ? html`<p class="usage-view-empty" id="usagePrCostEmpty">Each merged pull request with usage has only unpriced Turns, so there is no cost to plot. Why some figures are incomplete, below, says how to price them.</p>${usageReasonsDisclosure(costs.map(({ tally }) => tally))}`
-      : html`<p class="usage-view-empty" id="usagePrCostEmpty">No merged pull request in the picked range has matched usage, so there is nothing to plot. Unlinked work under Recorded usage in this period shows where the Turns went.</p>`;
+      : html`<p class="usage-view-empty" id="usagePrCostEmpty">No merged pull request in the picked range has matched usage, so there is nothing to plot. Check the repository and branch filters or widen the range.</p>`;
   const reasons = usageRanked(scoped.unlinkedByReason);
   const unmatched = usage.total.turns ? html`<p id="usagePrCostUnmatched">In the picked range, ${(usage.total.turns - scoped.matched).toLocaleString()} of ${usageTurnCount(usage.total.turns)} matched no pull request.</p>` : '';
   const why = reasons.length ? html`<details class="talking-preview" id="usagePrCostUnmatchedReasons"><summary>Why Turns matched no pull request</summary><ul>${reasons.map(([reason, tally]) => html`<li>${reason}: ${usageTurnCount(tally.turns)}, ${usageCostAmount(tally.cost, tally)}</li>`)}</ul></details>` : '';
@@ -1434,16 +1377,16 @@ const USAGE_PR_TOOL_KEY = [
   { shape: 'multi', label: 'Multi-tool', imageLabel: 'Halo: Multi-tool' },
 ];
 const USAGE_PR_LOWER_BOUND_KEY = 'At least this cost: some of its Turns are unpriced, lack output or cache counts, or have Antigravity charges not fully logged';
-// The side of the square each plot mark and its button own, in CSS pixels: the button's 24px box (`--space-5`).
-const USAGE_PR_CELL = 24;
+// Corner labels clear the button's 24px box (`--space-5`).
+const USAGE_PR_TARGET = 24;
 
 /** @param {UsagePrFact} fact */
 function usagePrCostPoint({ pr, cost, lowerBound, tools, primaryTool, cycleHours }) {
   const shape = primaryTool === 'claude-code' ? 'circle' : primaryTool === 'antigravity' ? 'triangle' : 'rect';
-  const color = shape === 'circle' ? chartTheme.usageFlowClaude : shape === 'triangle' ? chartTheme.usageFlowAntigravity : chartTheme.usageFlowCodex;
+  const color = usageDailyColor(/** @type {string} */ (primaryTool));
   const usd = /** @type {number} */ (cost);
   const label = `#${pr.number} ${pr.title}: ${lowerBound ? 'at least ' : ''}${usageFormatCost(usd, lowerBound)}`;
-  return { x: Date.parse(/** @type {string} */ (pr.mergedAt)), y: usd, pr, label, lowerBound, shape, color, multi: tools.size > 1, cycleHours,
+  return { x: Date.parse(/** @type {string} */ (pr.mergedAt)), y: usd, pr, label, lowerBound, shape, color, halo: [...tools].sort().map(usageDailyColor), cycleHours,
     tools: [...tools].sort().map(usageFlowTool).join(', ') };
 }
 /** @typedef {ReturnType<typeof usagePrCostPoint>} UsagePrPoint */
@@ -1454,80 +1397,11 @@ function usagePrImageLines(partial) {
   return [USAGE_COST_LABEL, ...USAGE_PR_TOOL_KEY.flatMap(({ imageLabel }) => (imageLabel ? [imageLabel] : [])), ...(partial ? ['Hollow dots mark lower-bound costs'] : [])];
 }
 
-// The whole 24px cells a chart area side holds; a side within half a pixel of a whole count holds that count, as Chart.js
-// lays a grown plot out a fraction of a pixel short.
-/** @param {number} size */
-function usagePrCells(size) {
-  return Math.max(0, Math.floor((size + 0.5) / USAGE_PR_CELL));
-}
-
-// Each mark's display centre, by data index. Marks are taken in pull request number order: each stays at its true point
-// when its 24px box lies inside the chart area and meets no box already placed, and otherwise takes the free 24px cell of
-// the chart area nearest that point, the first counter-clockwise from +x on a tie. When a mark finds no free cell, every
-// mark is placed again in a free cell, none kept at its true point, so a plot with a cell per mark separates them all; a
-// mark that still finds none stays put.
-/** @param {MountedChart<UsagePrPoint>} chart */
-function usagePrSpread(chart) {
-  const { chartArea: { left, top, right, bottom }, scales } = chart;
-  const points = chart.data.datasets[0].data;
-  const half = USAGE_PR_CELL / 2;
-  const columns = usagePrCells(right - left);
-  const rows = usagePrCells(bottom - top);
-  const truths = points.map(({ x, y }) => ({ x: scales.x.getPixelForValue(x), y: scales.y.getPixelForValue(y) }));
-  /** @param {number} x @param {number} y */
-  const cellsMet = (x, y) => {
-    const column = (x - half - left) / USAGE_PR_CELL, row = (y - half - top) / USAGE_PR_CELL;
-    const cells = [];
-    for (let r = Math.max(0, Math.floor(row)); r < Math.min(rows, Math.ceil(row + 1)); r++) {
-      for (let c = Math.max(0, Math.floor(column)); c < Math.min(columns, Math.ceil(column + 1)); c++) cells.push(r * columns + c);
-    }
-    return cells;
-  };
-  const centres = Array.from({ length: columns * rows }, (_, cell) => ({ cell,
-    x: left + (cell % columns) * USAGE_PR_CELL + half, y: top + Math.floor(cell / columns) * USAGE_PR_CELL + half }));
-  const order = points.map((_, index) => index).sort((a, b) => points[a].pr.number - points[b].pr.number);
-  /** @param {boolean} keepTruth */
-  const place = (keepTruth) => {
-    const display = [...truths];
-    let stuck = false;
-    // A cell holding a mark, and every cell a mark left at its true point meets.
-    const occupied = new Set(), blocked = new Set();
-    /** @type {{x: number, y: number}[]} */
-    const atTruth = [];
-    for (const index of order) {
-      const { x, y } = truths[index];
-      const inside = x - half >= left && x + half <= right && y - half >= top && y + half <= bottom;
-      if (keepTruth && inside && !cellsMet(x, y).some((cell) => occupied.has(cell))
-        && !atTruth.some((box) => Math.abs(box.x - x) < USAGE_PR_CELL && Math.abs(box.y - y) < USAGE_PR_CELL)) {
-        atTruth.push({ x, y });
-        for (const cell of cellsMet(x, y)) blocked.add(cell);
-        continue;
-      }
-      let best = null;
-      for (const centre of centres) {
-        if (blocked.has(centre.cell)) continue;
-        const distance = Math.hypot(centre.x - x, centre.y - y);
-        const angle = (Math.atan2(y - centre.y, centre.x - x) + 2 * Math.PI) % (2 * Math.PI);
-        if (!best || distance < best.distance || (distance === best.distance && angle < best.angle)) best = { ...centre, distance, angle };
-      }
-      if (!best) {
-        stuck = true;
-        continue;
-      }
-      occupied.add(best.cell);
-      blocked.add(best.cell);
-      display[index] = { x: best.x, y: best.y };
-    }
-    return { display, stuck };
-  };
-  const kept = place(true);
-  return kept.stuck ? place(false).display : kept.display;
-}
-
 /** @param {MountedChart<UsagePrPoint>} chart @param {readonly {x: number, y: number}[]} display */
 function usagePositionPrDots(chart, display) {
   // The layer stays in place, but a repaint replaces its buttons.
   const buttons = /** @type {NodeListOf<HTMLButtonElement>} */ (chart.canvas.nextElementSibling?.querySelectorAll('.usage-pr-dot'));
+  if (buttons.length !== display.length) return;
   display.forEach(({ x, y }, index) => {
     const { style } = buttons[index];
     const left = `${x}px`, top = `${y}px`;
@@ -1536,52 +1410,37 @@ function usagePositionPrDots(chart, display) {
   });
 }
 
-// The plot plugins both scatters share, each reading the live payload: display centres worked out after each update,
-// marks drawn at them with the data left true, a halo ring on each multi-tool pull request, and buttons kept on them.
+// The live Chart.js centres also anchor each button and split tool halo, including during a resize.
 /** @param {UsagePrPlot} name @returns {MountPlugin<UsagePrPoint>[]} */
 function usagePrMarkPlugins(name) {
-  const display = () => /** @type {NonNullable<ChartRenderPayload[UsagePrPlot]>} */ (chartRenderPayload[name]).display;
-  /** @type {{x: number, y: number}[]} */
-  let truth = [];
   return [{
-    id: `${name}Spread`,
-    // A chart area holding fewer rows of 24px cells than its marks need raises the plot's inline height by the
-    // shortfall; Chart.js's resize observer lays it out again and this repeats until the area fits. One measured step
-    // undershoots, as Chart.js defers a resize during its update animation and caps the x-axis box in a squeezed chart.
-    // The step counts from the height the chart was laid out at, so a layout repeated before the resize lands adds
-    // nothing, and the plot never shrinks within a render.
-    afterLayout: (chart) => {
-      const { left, top, right, bottom } = chart.chartArea;
-      const columns = usagePrCells(right - left);
-      const needed = Math.ceil(chart.data.datasets[0].data.length / columns);
-      if (columns <= 0 || usagePrCells(bottom - top) >= needed) return;
-      const shortfall = USAGE_PR_CELL * needed - (bottom - top);
-      const wrap = /** @type {HTMLElement} */ (chart.canvas.parentElement);
-      const height = chart.height + shortfall;
-      if (height > wrap.getBoundingClientRect().height) wrap.style.height = `${height}px`;
-    },
-    afterUpdate: (chart) => { /** @type {NonNullable<ChartRenderPayload[UsagePrPlot]>} */ (chartRenderPayload[name]).display = usagePrSpread(chart); },
-    beforeDatasetsDraw: (chart) => {
+    id: `${name}DotPositions`,
+    afterDraw: (chart) => {
       const marks = chart.getDatasetMeta(0).data;
-      truth = marks.map(({ x, y }) => ({ x, y }));
-      marks.forEach((mark, index) => Object.assign(mark, display()[index]));
-    },
-    afterDatasetsDraw: (chart) => {
-      chart.getDatasetMeta(0).data.forEach((mark, index) => Object.assign(mark, truth[index]));
+      const display = marks.map(({ x, y }) => ({ x, y }));
+      /** @type {NonNullable<ChartRenderPayload[UsagePrPlot]>} */ (chartRenderPayload[name]).display = display;
+      usagePositionPrDots(chart, display);
       const { ctx } = chart;
+      // Shared percentile lines draw after datasets. Keep the same native marks above them.
+      for (const mark of marks) {
+        /** @type {typeof mark & {draw(ctx: CanvasRenderingContext2D): void}} */ (mark).draw(ctx);
+      }
       ctx.save();
-      ctx.strokeStyle = chartTheme.usageFlowMuted;
-      ctx.lineWidth = 1.3;
-      chart.data.datasets[0].data.forEach(({ multi }, index) => {
-        if (!multi) return;
-        const { x, y } = display()[index];
-        ctx.beginPath();
-        ctx.arc(x, y, 8.5, 0, 2 * Math.PI);
-        ctx.stroke();
+      ctx.lineWidth = 2;
+      chart.data.datasets[0].data.forEach(({ halo }, index) => {
+        if (halo.length < 2) return;
+        const { x, y } = display[index];
+        const arc = 2 * Math.PI / halo.length;
+        halo.forEach((color, i) => {
+          ctx.strokeStyle = color;
+          ctx.beginPath();
+          ctx.arc(x, y, 8.5, i * arc, (i + 1) * arc);
+          ctx.stroke();
+        });
       });
       ctx.restore();
     },
-  }, { id: `${name}DotPositions`, afterDraw: (chart) => usagePositionPrDots(chart, display()) }];
+  }];
 }
 
 /** @param {readonly UsagePrPoint[]} points */
@@ -1672,7 +1531,7 @@ function usagePlacePrCorners(chart) {
   if (!medians || !corners.length) return;
   const { chartArea: { left, top, right, bottom }, scales } = chart;
   const hours = scales.x.getPixelForValue(medians.hours), cost = scales.y.getPixelForValue(medians.cost);
-  const half = USAGE_PR_CELL / 2;
+  const half = USAGE_PR_TARGET / 2;
   /** @typedef {{left: number, top: number, right: number, bottom: number}} UsagePrBox */
   /** @param {UsagePrBox} a @param {UsagePrBox} b */
   const meets = (a, b) => Math.min(a.right, b.right) > Math.max(a.left, b.left) && Math.min(a.bottom, b.bottom) > Math.max(a.top, b.top);
@@ -1713,8 +1572,7 @@ function usageRenderPrCosts(usage, read, analysis) {
   const cycleCanvas = /** @type {HTMLCanvasElement} */ (document.getElementById('usagePrCycleScatter'));
   const layer = /** @type {HTMLElement} */ (canvas.nextElementSibling);
   const cycleLayer = /** @type {HTMLElement} */ (cycleCanvas.nextElementSibling);
-  // Each render starts the plots at their CSS height; a crowded range grows them again as they lay out.
-  for (const plot of [canvas, cycleCanvas]) /** @type {HTMLElement} */ (plot.parentElement).style.height = '';
+
   const disclosures = ['.usage-reasons', '#usagePrCostUnmatchedReasons', '#usagePrCostList'];
   const opened = disclosures.filter(selector => result.querySelector(selector)?.hasAttribute('open'));
   const active = document.activeElement;
@@ -1798,27 +1656,10 @@ function usageRenderPrCosts(usage, read, analysis) {
 /**
  * @typedef {NonNullable<UsageSummary['pullRequests']>} UsagePullRequestAnalysis
  * @typedef {UsagePullRequestAnalysis['scoped']} UsageRepositoryWork
- * @typedef {{runtime: string, outcome: UsageRepositoryFlowOutcome, groups: Map<string, UsageSummaryTally>, tokens: number, outputUnrecorded: number}} UsageRepositoryFlow
  * @typedef {{runtime: string, outcome: string, tokens: number, outputUnrecorded: number}} UsageFlowEdge
- * @typedef {{labels: Map<string, string>, clip: string, minimum: number, sources?: Map<string, string>}} UsageFlowPlotOptions
+ * @typedef {{labels: Map<string, string>, clip: string, minimum: number, sources: Map<string, string>}} UsageFlowPlotOptions
  */
-/** @type {Record<UsageRepositoryFlowOutcome, string>} */
-const USAGE_FLOW_LABELS = {
-  matched: 'Matched pull requests',
-  'default-branch': 'Main and default-branch work',
-  'unlinked-branch': 'Unlinked branch work',
-  'other-unlinked': 'Other unlinked work',
-};
-/** @type {UsageRepositoryFlowOutcome[]} */
-const USAGE_FLOW_OUTCOMES = ['matched', 'unlinked-branch', 'other-unlinked', 'default-branch'];
-// Delivery's plot destinations, in plot order.
-/** @type {Map<string, string>} */
-const USAGE_FLOW_PLOT_LABELS = new Map([
-  ['matched', 'Matched to a PR'],
-  ['unlinked-branch', 'Unlinked branches'],
-  ['other-unlinked', 'Other unlinked'],
-  ['default-branch', 'Default branch'],
-]);
+
 const USAGE_INEXACT_RECORDED_TOKENS = 'Recorded token total is too large to show exactly';
 
 /** @param {string} runtime */
@@ -1830,14 +1671,6 @@ function usageFlowTool(runtime) {
 /** @param {UsageRepositoryWork['flows']} partition */
 function usageFlowRuntimes(partition) {
   return ['codex', 'claude-code', 'antigravity', ...[...partition.keys()].filter(runtime => !USAGE_RUNTIME_LABELS.has(runtime)).sort()];
-}
-
-/** @param {UsageRepositoryWork['flows']} partition @returns {UsageRepositoryFlow[]} */
-function usageRepositoryFlows(partition) {
-  return usageFlowRuntimes(partition).flatMap(runtime => USAGE_FLOW_OUTCOMES.flatMap(outcome => {
-    const flow = partition.get(runtime)?.get(outcome);
-    return flow ? [{ runtime, outcome, groups: flow.groups, tokens: usageTokensProcessed(flow.tally.tokens), outputUnrecorded: flow.tally.outputUnrecorded }] : [];
-  }));
 }
 
 /** @typedef {{key: string, tokens: number, outputUnrecorded: number, start: number, slot: number, next: number}} UsageFlowNode */
@@ -1929,7 +1762,7 @@ function usageRepositoryFlowPlot(flows, host, recordedTokens, plot) {
 
   /** @param {UsageFlowNode} node @param {'source'|'destination'} side @param {string} label @param {boolean} count */
   const endpoint = (node, side, label, count) => {
-    const after = side === 'source' ? plot.sources?.get(node.key) : undefined;
+    const after = side === 'source' ? plot.sources.get(node.key) : undefined;
     return html`<div class="usage-flow-endpoint usage-flow-${side}" data-usage-node="${node.key}" style="top: ${node.start}px; height: ${node.slot}px;">
     <span class="usage-flow-node" style="height: ${node.tokens * scale}px;"></span>
     <span class="usage-flow-label"><span>${label}</span>${count ? html`<span class="usage-flow-node-count">${usageTokenAmount(usageFlowCount(node.tokens), node)}${after ? `, ${after}` : ''}</span>` : ''}</span>
@@ -1960,8 +1793,8 @@ function usageDismissFlowReadout(event) {
   }
 }
 
-/** @param {HTMLElement} plot @param {HTMLButtonElement[]} controls @param {ReturnType<typeof usageRepositoryFlowPlot>} layout @param {UsageFlowEdge|null} selected */
-function usageBindFlowPlot(plot, controls, layout, selected) {
+/** @param {HTMLElement} plot @param {HTMLButtonElement[]} controls @param {ReturnType<typeof usageRepositoryFlowPlot>} layout */
+function usageBindFlowPlot(plot, controls, layout) {
   const { edges, shares, labels } = layout;
   const stage = /** @type {HTMLElement} */ (plot.parentElement);
   const readout = /** @type {HTMLElement} */ (plot.querySelector('.usage-flow-readout'));
@@ -1974,7 +1807,7 @@ function usageBindFlowPlot(plot, controls, layout, selected) {
 
   function sync() {
     const inspected = dismissed ? -1 : pointer?.index ?? focused;
-    const active = edges[inspected]?.flow ?? selected;
+    const active = edges[inspected]?.flow ?? null;
     const routeNodes = nodes.filter(node => node.dataset.usageNode === (node.classList.contains('usage-flow-source') ? active?.runtime : active?.outcome));
     plot.toggleAttribute('data-inspecting', active !== null);
     for (const ribbon of ribbons) ribbon.classList.toggle('usage-flow-active', edges[Number(ribbon.getAttribute('data-usage-ribbon'))].flow === active);
@@ -2085,7 +1918,7 @@ function usageFlowAvailability(usage, read, recordedTokens, message) {
   const load = state.usage.pullRequests;
   const github = usageGithubRepository(state.usage.repo) !== null;
   const recovery = read ? '' : github
-    ? html`<button type="button" class="btn btn-ghost" data-usage-focus="usagePrLoad">Go to Refresh pull requests</button>`
+    ? html`<button type="button" class="btn btn-ghost" data-usage-focus="usagePrLoad">Refresh pull requests now</button>`
     : html`<button type="button" class="btn btn-ghost" data-usage-focus="usageRepo">Pick a repository</button>`;
   const matching = read ? html`<p class="usage-view-sub">${usagePrCheckedText(read, load.status === 'updating')} ${load.error}</p>` : html`
     <p class="usage-view-empty">${!github ? 'Pick a GitHub repository to show where these tokens went.'
@@ -2097,83 +1930,7 @@ function usageFlowAvailability(usage, read, recordedTokens, message) {
   return html`${matching}${availability}${recovery}`;
 }
 
-/**
- * @param {UsageAggregate} usage @param {UsagePullRequestRead|null} read @param {UsageRepositoryWork} scoped @param {number|null} recordedTokens
- * @param {string} message @param {UsagePullRequestAnalysis['cohort']} cohort
- */
-function usageRenderRepositoryFlow(usage, read, scoped, recordedTokens, message, cohort) {
-  const host = /** @type {HTMLElement} */ (document.getElementById('usageRepositoryFlow'));
-  const availability = usageFlowAvailability(usage, read, recordedTokens, message);
-  const flows = read && recordedTokens ? usageRepositoryFlows(scoped.flows) : [];
-  const layout = flows.length ? usageRepositoryFlowPlot(flows, host, /** @type {number} */ (recordedTokens),
-    { labels: USAGE_FLOW_PLOT_LABELS, clip: 'usageFlowClip', minimum: parseFloat(getComputedStyle(host).getPropertyValue('--space-3')) }) : null;
-  let expanded = host.querySelector('#usageFlowListToggle')?.getAttribute('aria-expanded') === 'true';
-  const picked = state.usage.repositoryFlow;
-  let selected = flows.find(({runtime, outcome}) => runtime === picked?.runtime && outcome === picked.outcome) ?? null;
-  if (!selected) state.usage.repositoryFlow = null;
-
-  function paint(restoreFocus = true) {
-    const active = document.activeElement;
-    const held = restoreFocus && active instanceof HTMLElement && host.contains(active) ? active : null;
-    const heldFlow = held instanceof HTMLButtonElement && held.hasAttribute('data-usage-flow') ? held.value : null;
-    const buttons = flows.map((flow, index) => {
-      const label = `${usageFlowTool(flow.runtime)}, ${USAGE_FLOW_LABELS[flow.outcome]}`;
-      const count = flow.tokens.toLocaleString();
-      const name = `${label}, ${usageTokensLowerBound(flow) ? 'At least ' : ''}${count} recorded tokens`;
-      return html`<li><button type="button" class="btn btn-ghost usage-flow-button" data-usage-flow="${index}" data-outcome="${flow.outcome}" value="${JSON.stringify([flow.runtime, flow.outcome])}" aria-label="${name}" aria-description="Share of source: ${layout?.shares[index]}" aria-pressed="${flow === selected}"${layout?.edges[index].clip ? html` style="clip-path: url('#usageFlowClip${index}');"` : ''}>
-        <span class="usage-flow-swatch" aria-hidden="true"></span><span class="usage-flow-name">${label}</span><span class="usage-flow-count">${usageTokenAmount(count, flow)}</span>
-        <progress class="usage-flow-track" aria-hidden="true" max="${recordedTokens}" value="${flow.tokens}"></progress>
-      </button></li>`;
-    });
-    setHtml(host, html`<div class="usage-flow-heading">
-      <h4 class="card-title" id="usageFlowTitle" tabindex="-1">Where the recorded tokens went</h4>
-      ${layout && !layout.forceList ? html`<button type="button" class="btn btn-ghost" id="usageFlowListToggle" aria-controls="usageFlowControls" aria-expanded="${expanded}">${expanded ? 'Hide flow list' : 'Show flow list'}</button>` : ''}
-      </div>
-      ${availability}
-      ${flows.length ? html`<p class="usage-view-sub">Flow size shows recorded tokens. Select a flow to see its work.</p>
-        <div class="usage-flow-stage"${expanded || layout?.forceList ? html` data-list` : ''}>
-          ${layout?.markup}<ul class="usage-flow-controls" id="usageFlowControls" role="list">${buttons}</ul>
-        </div>` : ''}
-      ${selected ? html`<h5 class="card-title" id="usageFlowSelection" tabindex="-1">${usageFlowTool(selected.runtime)}, ${USAGE_FLOW_LABELS[selected.outcome]}</h5>
-        <button type="button" class="btn btn-ghost" id="usageFlowClear">Clear flow selection</button>` : ''}`);
-    const controls = /** @type {HTMLButtonElement[]} */ ([...host.querySelectorAll('[data-usage-flow]')]);
-    const plot = /** @type {HTMLElement|null} */ (host.querySelector('.usage-flow-plot'));
-    if (plot && layout) usageBindFlowPlot(plot, controls, layout, selected);
-    const listToggle = host.querySelector('#usageFlowListToggle');
-    listToggle?.addEventListener('click', () => {
-      expanded = !expanded;
-      listToggle.setAttribute('aria-expanded', String(expanded));
-      listToggle.textContent = expanded ? 'Hide flow list' : 'Show flow list';
-      host.querySelector('.usage-flow-stage')?.toggleAttribute('data-list', expanded);
-    });
-    /** @param {UsageRepositoryFlow} flow */
-    const toggle = flow => {
-      selected = selected === flow ? null : flow;
-      state.usage.repositoryFlow = selected ? { runtime: selected.runtime, outcome: selected.outcome } : null;
-      // Another flow is another list of unlinked rows: a page still on its way for the last one is dropped.
-      state.usage.pages.delete('unlinked');
-      state.usage.unlinkedFlowPage = null;
-      const replacements = paint(false);
-      usageRenderRepositoryTables(read, scoped, message, selected, cohort);
-      if (selected) document.getElementById('usageFlowSelection')?.focus();
-      else replacements[flows.indexOf(flow)].focus();
-    };
-    for (const [index, control] of controls.entries()) control.addEventListener('click', () => toggle(flows[index]));
-    document.getElementById('usageFlowClear')?.addEventListener('click', () => {
-      if (selected) toggle(selected);
-    });
-    if (held) {
-      const replacement = heldFlow !== null ? controls.find(control => control.value === heldFlow)
-        : held.id ? document.getElementById(held.id) : host.querySelector('[data-usage-focus]');
-      /** @type {HTMLElement} */ (replacement ?? document.getElementById('usageFlowTitle')).focus();
-    }
-    return controls;
-  }
-  paint();
-  return selected;
-}
-
-// The loaded repository paths as one block per repository, in the ranking's order, then the paths' Show more block.
+// The loaded repository paths as one block per repository, in descending cost order, then the paths' Show more block.
 /** @param {HTMLDetailsElement} details @param {(string|null)[]} repositories */
 function usageFillPaths(details, repositories) {
   const paths = /** @type {UsageSummary} */ (state.usage.summary).paths;
@@ -2217,22 +1974,20 @@ function usageAskPaths(repositories, offset) {
   });
 }
 
-// Empties every host that shows pull request data, so none outlives the list it came from; the takeaway and Token flow
-// are repainted without the read, so what they stated from it goes at once.
+// No figure may outlive the pull request list it came from, even while a new summary is pending.
 /** @param {UsageSummary} summary */
 function usageWithdrawPullRequestFigures(summary) {
-  const work = /** @type {HTMLElement} */ (document.getElementById('usageRepositoryWork'));
-  const unmatched = /** @type {HTMLElement} */ (document.getElementById('usageRepositoryUnmatched'));
-  work.replaceChildren();
-  const flow = /** @type {HTMLElement} */ (document.getElementById('usageRepositoryFlow'));
-  if (flow.contains(document.activeElement)) document.getElementById('usageRepo')?.focus();
-  flow.replaceChildren();
-  state.usage.repositoryFlow = null;
   const held = usagePrTableFocus();
-  document.getElementById('usageRepositoryTables')?.replaceChildren();
+  const { repo } = state.usage;
+  const message = repo === USAGE_FILTER_ALL
+    ? 'Merged pull requests need one GitHub repository. Pick a repository above.'
+    : usageGithubRepository(repo) === null
+      ? 'This selection has no GitHub repository. Pick a repository recorded as github.com/owner/name.'
+      : 'Pull requests not loaded. Refresh pull requests to check this repository.';
+  document.getElementById('usageRepositoryTables')?.replaceChildren(message);
   usagePrScope = null;
   usageRestorePrTableFocus(held);
-  unmatched.replaceChildren();
+
   /** @type {HTMLElement} */ (document.getElementById('usagePrSearchField')).hidden = true;
   usageRenderPrCosts(summary.figures, null, null);
   if (summary.figures.total.turns > 0) {
@@ -2419,7 +2174,7 @@ function usageRenderTokenFlow(summary, message, read) {
     /** @type {HTMLElement} */ (document.getElementById('usageSankeyOther')).focus();
   });
   const plot = /** @type {HTMLElement|null} */ (host.querySelector('.usage-flow-plot'));
-  if (plot && layout) usageBindFlowPlot(plot, controls, layout, null);
+  if (plot && layout) usageBindFlowPlot(plot, controls, layout);
   usageTokenFlowRefocused = held && ((held.id ? document.getElementById(held.id)
     : [...host.querySelectorAll('button')].find(button => button.getAttribute('aria-label') === heldName)) ?? title);
   usageTokenFlowRefocused?.focus();
@@ -2547,21 +2302,16 @@ function usageRenderRepository(summary, message) {
   const { figures: usage } = summary;
   const repository = state.usage.repo;
   const result = /** @type {HTMLElement} */ (document.getElementById('usageRepositoryResult'));
-  const work = /** @type {HTMLElement} */ (document.getElementById('usageRepositoryWork'));
-  const unmatched = /** @type {HTMLElement} */ (document.getElementById('usageRepositoryUnmatched'));
+
   const previousPaths = /** @type {HTMLDetailsElement|null} */ (result.querySelector('#usageRepositoryPaths'));
   const pathsOpen = previousPaths?.open ?? false;
   const pathsFocused = previousPaths?.contains(document.activeElement) ?? false;
   /** @type {HTMLElement} */ (document.getElementById('usagePrControls')).hidden = repository === USAGE_FILTER_ALL;
   /** @type {HTMLElement} */ (document.getElementById('usageSubnavRight')).hidden = repository === USAGE_FILTER_ALL;
+  result.replaceChildren();
   if (repository === USAGE_FILTER_ALL) {
     const ranked = usageRanked(usage.byRepository);
-    const rows = ranked.map(([key, tally], index) => {
-      const tokens = usageTokensProcessed(tally.tokens);
-      return { label: html`<button type="button" class="btn btn-ghost usage-rank-label" data-icon-tip="View usage for this repository. Full paths are in Repository paths below." data-usage-repository="${index}">${usageGroupLabel(key)}</button>`, tally,
-        figures: html`; ${usageTokenAmount(tokens.toLocaleString(), tally)} recorded ${tokens === 1 ? 'token' : 'tokens'}` };
-    });
-    setHtml(result, html`<div class="usage-table-wrap" id="usageRepositoryRanking">${usageRanking('usageRepositoryRanking', 'Repositories', rows, Math.max(0, ...ranked.map(([, tally]) => tally.cost)), message)}</div>`);
+
     if (!message) {
       insertHtml(result, 'beforeend', html`<details class="talking-preview" id="usageRepositoryPaths"><summary>${icon('chevron-right', 'sm')}Repository paths</summary></details>`);
       const details = /** @type {HTMLDetailsElement} */ (result.querySelector('#usageRepositoryPaths'));
@@ -2574,63 +2324,23 @@ function usageRenderRepository(summary, message) {
       });
       details.addEventListener('keydown', (event) => {
         if (event.key === 'Escape' && details.open) {
+          event.stopPropagation();
           details.open = false;
           summary.focus();
         }
       });
       if (pathsFocused) summary.focus();
     } else if (pathsFocused) {
+      usagePricingClose();
       /** @type {HTMLElement} */ (document.getElementById('usageRepo')).focus();
     }
-    for (const button of /** @type {NodeListOf<HTMLButtonElement>} */ (result.querySelectorAll('[data-usage-repository]'))) button.addEventListener('click', () => {
-      usageSelectRepository(ranked[Number(button.dataset.usageRepository)][0])
-        .then((painted) => painted && /** @type {HTMLElement} */ (document.getElementById('usageAllRepositories')).focus());
-    });
     usageWithdrawPullRequestFigures(summary);
     return;
   }
-  setHtml(result, html`<div class="usage-view-actions"><button type="button" class="btn btn-ghost" id="usageAllRepositories">All repositories</button><h4>${usageGroupLabel(repository)}</h4></div>`);
-  /** @type {HTMLElement} */ (document.getElementById('usageAllRepositories')).addEventListener('click', () => {
-    usageSelectRepository(USAGE_FILTER_ALL);
-    /** @type {HTMLElement} */ (document.getElementById('usageRepo')).focus();
-  });
   usagePaintPrStatus();
-  const load = state.usage.pullRequests;
   const read = usageHeldRead();
-  const recordedTokens = usageTokensProcessed(usage.total.tokens);
-  const exact = Number.isSafeInteger(recordedTokens);
   const analysis = /** @type {UsagePullRequestAnalysis} */ (summary.pullRequests);
-  const { scoped } = analysis;
-  const previousReasons = work.querySelector('.usage-reasons');
-  const reasonsFocused = previousReasons?.contains(document.activeElement);
-  const matchingDetails = work.querySelector('#usageMatchingDetails');
-  const matchingFocus = matchingDetails?.contains(document.activeElement) ? /** @type {HTMLElement} */ (document.activeElement) : null;
-  const tokenTotal = exact ? html`${usageTokenAmount(recordedTokens.toLocaleString(), usage.total)} recorded tokens` : USAGE_INEXACT_RECORDED_TOKENS;
-  setHtml(work, html`<p id="usageRepositoryTotal">${usageTurnCount(usage.total.turns)}; ${tokenTotal}; ${usageCostAmount(usage.total.cost, usage.total)}</p>
-    ${usageReasonsDisclosure([usage.total])}
-    <p id="usagePrSummary">${read ? `Matched ${scoped.matched} of ${usage.total.turns} recorded Turns; ${usage.total.turns - scoped.matched} unlinked. ${usagePrCheckedText(read, load.status === 'updating')}` : 'Pull requests not checked. Refresh pull requests to match these Turns.'}</p>
-    <p class="usage-view-sub">Matched by repository and branch; capture may be incomplete.</p>
-    <details class="talking-preview" id="usageMatchingDetails"><summary>How matching works</summary><p>Work before the PR was opened is included. Work after its final close or merge is unlinked. Reused branches are ambiguous across all returned history. Main and default-branch work, fork heads and missing head identities stay unlinked. A completed read is not a transactional snapshot of GitHub history or proof that all work was captured.</p></details>`);
-  if (matchingDetails) /** @type {HTMLElement} */ (work.querySelector('#usageMatchingDetails')).replaceWith(matchingDetails);
-  matchingFocus?.focus();
-  const reasons = work.querySelector('.usage-reasons');
-  if (previousReasons?.hasAttribute('open')) reasons?.setAttribute('open', '');
-  if (reasonsFocused) /** @type {HTMLElement|null} */ (reasons?.querySelector('summary') ?? work.querySelector('#usageMatchingDetails > summary'))?.focus();
-
-  const previousUnmatched = /** @type {HTMLDetailsElement|null} */ (unmatched.firstElementChild);
-  const active = document.activeElement;
-  const unmatchedFocused = previousUnmatched?.contains(active);
-  const focusedLink = unmatchedFocused && active instanceof HTMLAnchorElement ? active.href : null;
-  setHtml(unmatched, scoped.unmatched.length ? html`<details class="talking-preview" id="usageUnmatchedPrs"><summary>PRs without matched usage (${scoped.unmatched.length})</summary><ul>${scoped.unmatched.map(({ pr, reason }) => html`<li>${usageRepositoryPrLink(read, pr)}: No recorded matching usage${reason === 'No recorded matching usage' ? '' : `. ${reason}`}</li>`)}</ul></details>` : html``);
-  const nextUnmatched = /** @type {HTMLDetailsElement|null} */ (unmatched.firstElementChild);
-  if (previousUnmatched?.open && nextUnmatched) nextUnmatched.open = true;
-  if (unmatchedFocused) {
-    const replacement = focusedLink && [...unmatched.querySelectorAll('a')].find(link => link.href === focusedLink);
-    (replacement || nextUnmatched?.querySelector('summary') || document.getElementById('usagePrLoad'))?.focus();
-  }
-
-  const selected = usageRenderRepositoryFlow(usage, read, scoped, exact ? recordedTokens : null, message, analysis.cohort);
-  usageRenderRepositoryTables(read, scoped, message, selected, analysis.cohort);
+  usageRenderRepositoryTables(read, analysis.cohort, message);
   usageRenderPrCosts(usage, read, analysis);
 }
 
@@ -2641,7 +2351,7 @@ function usageRepositoryPrLink(read, pr) {
 }
 
 // What the pull request tables, the selection and the Inspector last painted from; null without a held read.
-/** @type {{read: UsagePullRequestRead, scoped: UsageRepositoryWork, cohort: UsagePullRequestAnalysis['cohort']}|null} */
+/** @type {{read: UsagePullRequestRead, cohort: UsagePullRequestAnalysis['cohort']}|null} */
 let usagePrScope = null;
 // The control that made the selection, as a selector by route and number, so a clear can hand focus back to it.
 /** @type {string|null} */
@@ -2732,16 +2442,12 @@ function usageApplyPrSelection() {
     control.setAttribute('aria-pressed', String((usagePrDot ?? usagePrCycleDot ?? usagePick ?? usagePrInspect) === number));
   }
   for (const row of /** @type {NodeListOf<HTMLElement>} */ (document.querySelectorAll('[data-usage-pr-row]'))) row.classList.toggle('usage-pr-selected', row.dataset.usagePrRow === number);
-  document.querySelector('#usagePrCostContextTable, [data-usage-pr-cost-context-body]')?.remove();
+  document.querySelector('[data-usage-pr-cost-context-body]')?.remove();
   if (!usagePrScope || !selected || document.querySelector(`[data-usage-pr-row="${number}"]`)) return;
-  const { read, scoped } = usagePrScope;
+  const { read } = usagePrScope;
   const matched = state.usage.prTable.rows.find(item => item.pr.number === selected.number);
-  const reason = !scoped.pullRequests.has(selected.id)
-    ? 'No matching Turns in the picked range. The chart includes Turns recorded before it.'
-    : !matched
-      ? 'This pull request is outside the selected flow.'
-      : state.usage.prTable.aboveP85 && !matched.aboveP85
-        ? 'This pull request is hidden by the percentile filter.' : 'This pull request is hidden by the current search.';
+  const reason = state.usage.prTable.aboveP85 && !matched?.aboveP85
+    ? 'This pull request is hidden by the percentile filter.' : 'This pull request is hidden by the current search.';
   const context = html`<tr data-usage-pr-cost-context="${selected.number}" tabindex="-1" aria-describedby="usagePrCostContextReason">
     <th scope="row" colspan="${USAGE_PR_COLUMNS.length}">
       <div class="usage-pr-context-content">
@@ -2750,51 +2456,37 @@ function usageApplyPrSelection() {
       </div>
     </th>
   </tr>`;
-  const ordinary = document.querySelector('#usagePullRequestTable tbody');
-  if (ordinary) {
-    insertHtml(ordinary, 'beforebegin', html`<tbody data-usage-pr-cost-context-body>${context}</tbody>`);
-  } else {
-    const heads = USAGE_PR_COLUMNS.map(key => key === 'tool' ? 'Tool' : USAGE_PR_SORTS[/** @type {UsagePrSortKey} */ (key)].label);
-    insertHtml(/** @type {HTMLElement} */ (document.getElementById('usageRepositoryTables')), 'afterbegin', html`
-      <div class="usage-table-wrap" id="usagePrCostContextTable" role="region" aria-label="Pull requests">${usageTable('Pull requests', heads, [context], '')}</div>`);
-  }
+  const ordinary = /** @type {HTMLElement} */ (document.querySelector('#usagePullRequestTable tbody'));
+  insertHtml(ordinary, 'beforebegin', html`<tbody data-usage-pr-cost-context-body>${context}</tbody>`);
 }
 
-/**
- * @param {UsagePullRequestRead|null} read @param {UsageRepositoryWork} scoped @param {string} message @param {UsageRepositoryFlow|null} selected
- * @param {UsagePullRequestAnalysis['cohort']} cohort
- */
-function usageRenderRepositoryTables(read, scoped, message, selected, cohort) {
+/** @param {UsagePullRequestRead|null} read @param {UsagePullRequestAnalysis['cohort']} cohort @param {string} message */
+function usageRenderRepositoryTables(read, cohort, message) {
   const held = usagePrTableFocus();
-  usagePrScope = read ? { read, scoped, cohort } : null;
-  // A merged pull request with usage can be inspected from its row.
-  const inspectable = new Set(read ? cohort.costs.map(({ pr }) => pr.id) : []);
+  usagePrScope = read ? { read, cohort } : null;
   const tables = /** @type {HTMLElement} */ (document.getElementById('usageRepositoryTables'));
   const searchField = /** @type {HTMLElement} */ (document.getElementById('usagePrSearchField'));
-  const showPrs = !selected || selected.outcome === 'matched';
-  const showUnlinked = !selected || selected.outcome !== 'matched';
-  // The comparison basis is the whole selected scope, before search.
-  const entries = showPrs ? [...scoped.pullRequests].flatMap(([key, entry]) => {
-    const tally = selected ? selected.groups.get(key) : entry.tally;
-    return tally ? [{ ...entry, tally, tools: selected ? new Set([selected.runtime]) : entry.tools }] : [];
-  }) : [];
-  const priced = entries.filter(({ tally }) => !usageAllUnpriced(tally));
+  const entries = read ? usagePrFacts(cohort) : [];
+  const priced = entries.filter(row => row.priced);
   // Compare at the billionths-of-a-dollar scale the summary's exact amounts use, so split Turns stay tied.
   /** @param {number} cost */
   const costBillionths = (cost) => Math.round(cost * 1e9);
   const threshold = priced.length ? percentile(priced.map(({ tally }) => costBillionths(tally.cost)), 85) : null;
-  const totalCost = priced.reduce((sum, { tally }) => sum + tally.cost, 0);
-  const maxCost = Math.max(0, ...priced.map(({ tally }) => tally.cost));
+
   /** @type {UsagePrRow[]} */
-  const prs = entries.map(({ pr, tally, tools }) => {
-    const stateLabel = pr.state === 'OPEN' && pr.isDraft ? 'Draft' : pr.state === 'OPEN' ? 'Open' : pr.state === 'MERGED' ? 'Merged' : 'Closed';
-    const unpriced = usageAllUnpriced(tally);
-    const aboveP85 = !unpriced && threshold !== null && costBillionths(tally.cost) > threshold;
-    const share = unpriced || totalCost === 0 ? null : tally.cost / totalCost;
-    const unavailable = unpriced ? 'Unpriced Turns' : 'Zero total recorded equivalent cost';
-    const bar = usageRankBar(tally, maxCost);
-    return { pr, tally, stateLabel, share, aboveP85, searchText: `#${pr.number} ${pr.title}`.toLowerCase(),
-      markup: html`<tr data-usage-pr-row="${pr.number}" tabindex="-1"><th scope="row">${usageRepositoryPrLink(read, pr)}${inspectable.has(pr.id) ? html` <button type="button" class="linklike usage-pr-inspect" data-usage-pr-inspect="${pr.number}" aria-pressed="false">Inspect<span class="visually-hidden"> #${pr.number}</span></button>` : ''}</th><td>${stateLabel}</td><td>${pr.mergedAt === null ? 'Unmerged' : html`<time datetime="${pr.mergedAt}">${fmtFullDate(new Date(pr.mergedAt))}</time>`}</td><td>${[...tools].sort().map(usageFlowTool).join(', ')}</td><td class="usage-num">${tally.turns.toLocaleString()}</td><td class="usage-num">${usageTokenAmount(usageTokensProcessed(tally.tokens).toLocaleString(), tally)}</td>${usageCostCell(tally, tally.cost, html`${bar}${aboveP85 ? html`<span class="usage-pr-percentile">Above 85th percentile</span>` : ''}`)}<td class="usage-num"${share === null ? html` aria-label="Unavailable" aria-description="${unavailable}"` : ''}>${share === null ? 'Unavailable' : usageShareText(share)}</td></tr>` };
+  const prs = entries.map(fact => {
+    const { pr, tally, tools, cycleHours, costPerHour, lowerBound, priced, cost } = fact;
+    const sortedTools = [...tools].sort();
+    const names = sortedTools.map(usageFlowTool).join(', ');
+    const aboveP85 = priced && threshold !== null && costBillionths(tally.cost) > threshold;
+    const merged = /** @type {string} */ (pr.mergedAt);
+    return { ...fact, names, aboveP85, searchText: `#${pr.number} ${pr.title} ${names}`.toLowerCase(),
+      markup: html`<tr data-usage-pr-row="${pr.number}" tabindex="-1">
+        <th scope="row">${usageRepositoryPrLink(read, pr)} <button type="button" class="linklike usage-pr-inspect" data-usage-pr-inspect="${pr.number}" aria-pressed="false">Inspect<span class="visually-hidden"> #${pr.number}</span></button>${aboveP85 ? html`<span class="usage-pr-percentile">Above 85th percentile</span>` : ''} </th>
+        <td><time datetime="${merged}">${fmtFullDate(new Date(merged))}</time></td><td>${sortedTools.map((tool, index) => html`${index ? ', ' : ''}${usageKpiToolName(tool)}`)}</td>
+        <td class="usage-num">${cycleHours.toFixed(1)}h</td><td class="usage-num">${tally.turns.toLocaleString()}</td>
+        <td class="usage-num">${!priced ? 'No priced cost' : costPerHour === null ? 'No elapsed time' : usagePrCostAmount(costPerHour, lowerBound)}</td>
+        <td class="usage-num">${cost === null ? 'Unpriced' : usageCostLine(usageFormatCost(cost, lowerBound), lowerBound)}</td></tr>` };
   });
   Object.assign(state.usage.prTable, { rows: prs, total: prs.length });
   if (!prs.length && state.usage.pullRequests.status === 'unavailable' && searchField.contains(document.activeElement)) {
@@ -2802,43 +2494,25 @@ function usageRenderRepositoryTables(read, scoped, message, selected, cohort) {
     if (!retry.disabled) retry.focus();
   }
   searchField.hidden = !prs.length;
-  // The whole scope's rows come with the summary, by branch; a picked unlinked flow's own rows, with the flow's tallies, are
-  // asked for when it is picked, and none is listed until they arrive.
-  const flowPage = state.usage.unlinkedFlowPage;
-  const flow = selected && { runtime: selected.runtime, outcome: selected.outcome };
-  const listed = !showUnlinked ? null : !flow ? scoped.unlinked
-    : flowPage?.runtime === flow.runtime && flowPage.outcome === flow.outcome ? flowPage : null;
-  const unlinked = listed?.items ?? [];
-  const reasons = selected ? [] : usageRanked(scoped.unlinkedByReason);
+
   /** @param {string} label @param {number} column */
   const sortHead = (label, column) => {
     const key = USAGE_PR_COLUMNS[column];
-    const content = prs.length && key !== 'tool'
+    const content = prs.length
       ? html`<button type="button" class="linklike usage-sort" data-usage-sort="${key}">${label}${icon('arrow-up', 'sm')}</button>`
       : label;
-    return html`<th scope="col"${column > 3 ? html` class="usage-num"` : ''}>${content}</th>`;
+    return html`<th scope="col"${column > 2 ? html` class="usage-num"` : ''}>${content}</th>`;
   };
-  setHtml(tables, html`${showPrs ? html`<div class="usage-table-wrap" id="usagePullRequestTable" role="region" aria-label="Pull requests">${usageTable('Pull requests', USAGE_PR_COLUMNS.map(key => key === 'tool' ? 'Tool' : USAGE_PR_SORTS[/** @type {UsagePrSortKey} */ (key)].label), [], prs.length ? '' : message || 'No recorded matching usage. Refresh pull requests or inspect unlinked work below.', { note: `Shares use recorded equivalent cost. Missing costs can move shares either way.${priced.length && totalCost === 0 ? ' Shares are unavailable when total recorded equivalent cost is zero.' : ''}`, tallies: prs.map(({ tally }) => tally), headCell: sortHead })}</div>` : ''}
-    ${reasons.length ? html`<div class="usage-table-wrap" id="usageUnlinkedSummary" role="region" aria-label="Unlinked work by reason">${usageTable('Unlinked work by reason', ['Reason', 'Branches', 'Turns', 'Recorded tokens', 'Equivalent cost'], reasons.map(([reason, tally]) => {
-      const named = scoped.unlinkedBranches.get(reason) ?? 0;
-      return html`<tr><th scope="row">${reason}</th><td class="usage-num">${named ? named.toLocaleString() : 'Not recorded'}</td>${usageQuantityCells(tally)}</tr>`;
-    }), '', { tallies: reasons.map(([, tally]) => tally) })}</div>` : ''}
-    ${showUnlinked ? html`<div class="usage-table-wrap" id="usageUnlinkedTable" role="region" aria-label="Unlinked work">${usageTable('Unlinked work', ['Branch', 'Reason', 'Turns', 'Recorded tokens', 'Equivalent cost'], unlinked.map(({ branch, reason, tally }) => html`<tr tabindex="-1"><th scope="row">${usageGroupLabel(branch)}</th><td>${reason}</td>${usageQuantityCells(tally)}</tr>`), unlinked.length || !listed ? '' : message || 'No unlinked Turns in this selection.', { tallies: unlinked.map(({ tally }) => tally), headCell: (label, column) => html`<th scope="col"${column > 1 ? html` class="usage-num"` : ''}>${label}</th>` })}</div>` : ''}`);
+  setHtml(tables, html`<div class="usage-table-wrap" id="usagePullRequestTable" role="region" aria-label="Pull requests">${usageTable('Merged pull requests',
+    USAGE_PR_COLUMNS.map(key => USAGE_PR_SORTS[key].label), [], prs.length ? '' : message || (read
+      ? 'No merged pull requests with matched usage. Check the range and filters above.'
+      : 'Pull requests not checked. Refresh pull requests to match these Turns.'),
+    { tallies: prs.map(({ tally }) => tally), headCell: sortHead })}</div>`);
+  tables.querySelector('.usage-table-name')?.classList.add('visually-hidden');
   if (prs.length) usagePaintPrRows();
   else usageApplyPrSelection();
   usageRestorePrTableFocus(held);
-  if (!showUnlinked) return;
-  /** @param {number} offset */
-  const ask = (offset) => usageAskPage('unlinked', { kind: 'unlinked', flow }, offset, (page, focus) => {
-    const items = /** @type {UsageAnswerUnlinked[]} */ (page.items);
-    if (!flow) scoped.unlinked.items.push(...items);
-    else if (offset) /** @type {NonNullable<UsageState['unlinkedFlowPage']>} */ (state.usage.unlinkedFlowPage).items.push(...items);
-    else state.usage.unlinkedFlowPage = { ...flow, items, total: page.total };
-    usageRenderRepositoryTables(read, scoped, message, selected, cohort);
-    if (focus) /** @type {HTMLElement|null} */ (document.querySelectorAll('#usageUnlinkedTable tbody tr')[offset])?.focus();
-  });
-  usageMoreControl('unlinked', /** @type {HTMLElement} */ (document.getElementById('usageUnlinkedTable')), listed && listed.items.length, listed?.total ?? 0, ask);
-  if (!listed && !state.usage.pages.has('unlinked')) ask(0);
+
 }
 
 /** @param {number} ms */
@@ -3064,7 +2738,7 @@ function usageRenderSessions(summary, message) {
     const row = html`<tr tabindex="-1"><th scope="row"><button type="button" class="btn btn-ghost usage-session-toggle" data-usage-session="${index}" aria-expanded="${String(expanded)}"${expanded ? html` aria-controls="usageSessionDetail"` : ''}>${icon('chevron-right', 'sm')}${usageSessionStart(first)}</button></th><td><span class="usage-session-tags">${chips}</span></td><td><span class="usage-session-tags">${pills}</span></td><td>${labels.join(', ')}</td>${usageQuantityCells(tally)}</tr>`;
     return expanded ? [row, html`<tr class="usage-session-detail" id="usageSessionDetail"><td colspan="${head.length}">${opened}</td></tr>`] : [row];
   });
-  setHtml(result, html`${goneNote}<div class="usage-table-wrap" id="usageSessionTable">${usageTable('Sessions', head, rows, message, { note, tallies: shown.map(({ tally }) => tally), headCell: (label, column) => html`<th scope="col"${column > 3 ? html` class="usage-num"` : ''}>${label}</th>` })}</div>`);
+  setHtml(result, html`${goneNote}<div class="usage-table-wrap" id="usageSessionTable">${usageTable('Sessions', head, rows, message, { note, tallies: shown.map(({ tally }) => tally), headCell: (label, column) => html`<th scope="col"${column > 2 ? html` class="usage-num"` : ''}>${label}</th>` })}</div>`);
   /** @param {string|null} picked */
   const pick = (picked) => {
     if (costDay) costDay.session = picked;
@@ -3138,64 +2812,6 @@ function usageRenderPeriodTable(usage, dayMessage) {
   wire(0);
   // A message's table shows no periods, so it has no Show more.
   usageMoreRows('periods', table, rows, dayMessage ? 0 : rows.length, wire);
-}
-
-// `dayMessage` stands in for the period table's rows, `message` for every other table's.
-/** @param {UsageAggregate} usage @param {string} message @param {string} dayMessage */
-function usageRenderTables(usage, message, dayMessage) {
-  /** @param {string} id @param {SafeHtml} markup */
-  const put = (id, markup) => setHtml(/** @type {HTMLElement} */ (document.getElementById(id)), markup);
-  usageRenderPeriodTable(usage, dayMessage);
-  const namedCostRows = [...usage.byToolWorkItemCost].sort(([a], [b]) => a.localeCompare(b)).map(([tool, cost]) => {
-    const share = !cost.pricedTurns ? 'Unpriced' : cost.totalCost === 0 ? 'Zero recorded equivalent cost' : usageShareText(cost.namedCost / cost.totalCost);
-    return html`<tr><th scope="row">${usageFlowTool(tool)}</th><td class="usage-num">${share}</td></tr>`;
-  });
-  put('usageNamedCost', usageTable('Cost with a named work item', ['Tool', 'Share of recorded cost'], namedCostRows, message,
-    { note: 'Unpriced Turns are excluded. Missing prices or token counts can move the share either way.' }));
-  // Written only here, never by a switch press, so an opened disclosure stays open across one.
-  put('usageCostReasons', usageReasonsDisclosure(usage.days ? [usage.total] : [], true, usageLowerBoundReasons(usage.total).map((reason) => USAGE_LOWER_BOUND_COPY[reason].line(usage.total))));
-  // Cache write is both TTLs plus a TTL-less count; a Turn with none of the three is disclosed in the notes, not counted as zero.
-  const { tokens } = usage.total;
-  /** @type {[string, number][]} */
-  const classes = [['Input', tokens.input], ['Cache read', tokens.cacheRead], ['Cache write', tokens.cacheWrite5m + tokens.cacheWrite1h + tokens.cacheWrite], ['Output', tokens.output]];
-  const counts = classes.map(([, count]) => count);
-  const processed = counts.reduce((sum, count) => sum + count, 0);
-  const shares = processed ? usageShareTenths(counts, processed) : [];
-  put('usageTokenClassTable', usageTable('Tokens by class', ['Class', 'Tokens', 'Share of total'], classes.map(([label, count], i) => {
-    const amount = count.toLocaleString();
-    return html`<tr><th scope="row">${label}</th><td class="usage-num">${label === 'Output' ? usageTokenAmount(amount, usage.total) : amount}</td><td class="usage-num">${processed ? usageShareText(count / processed, shares[i]) : 'No tokens recorded'}</td></tr>`;
-  }), message, { tallies: [usage.total], costs: false }));
-}
-
-/** @param {UsageAggregate['byStartType']} byStartType @param {string} message */
-function usageRenderStartTypes(byStartType, message) {
-  const id = 'usageStartTypeRanking';
-  const rows = USAGE_START_TYPES.flatMap((type) => {
-    const tally = byStartType.get(type);
-    if (!tally) return [];
-    const tokens = usageTokensProcessed(tally.tokens);
-    const figures = Number.isSafeInteger(tokens)
-      ? html`${usageTokenAmount(tokens.toLocaleString(), tally)} recorded ${tokens === 1 ? 'token' : 'tokens'}`
-      : `${USAGE_INEXACT_RECORDED_TOKENS}. Narrow the date range or filters.`;
-    return [{ label: html`<span class="usage-rank-label">${USAGE_START_TYPE_LABELS[type]}</span>`, tally, figures: html` · ${figures}` }];
-  });
-  const scale = Math.max(0, ...rows.map(({ tally }) => tally.cost));
-  const regenerate = byStartType.size === 1 && byStartType.has('unattributed')
-    ? html`<p class="usage-view-sub">Regenerate the usage file to classify sessions whose logs are still available.</p>` : '';
-  setHtml(/** @type {HTMLElement} */ (document.getElementById(id)), html`${usageRanking(id, '', rows, scale, message)}${regenerate}`);
-}
-
-// The main thread against subagents, then the agent types, as rankings on one scale: the larger thread cost, which bounds every agent type.
-/** @param {UsageAggregate} usage @param {string} message */
-function usageRenderAgentRoles(usage, message) {
-  const { byThread, byAgentType } = usage;
-  const threads = usageRanked(byThread).map(([key, tally]) => ({ label: html`<span class="usage-rank-label">${key === 'main' ? 'Main thread' : 'Subagent'}</span>`, tally }));
-  const scale = Math.max(0, ...threads.map(({ tally }) => tally.cost));
-  /** @param {string} id @param {string} name @param {UsageRankRow[]} rows @param {string} text */
-  const put = (id, name, rows, text) => setHtml(/** @type {HTMLElement} */ (document.getElementById(id)), usageRanking(id, name, rows, scale, text));
-  put('usageThreadRanking', 'Main thread and subagents', threads, message);
-  put('usageAgentTypeRanking', 'Subagent Turns by agent type', usageRanked(byAgentType).map(([key, tally]) => ({ label: html`<span class="usage-rank-label">${usageGroupLabel(key)}</span>`, tally })),
-    message || (byAgentType.size ? '' : 'No subagent Turns in this selection.'));
 }
 
 // Weekday rows from Monday, the house week start; each cell's title names its weekday, hour and count.
@@ -3297,8 +2913,6 @@ function usageChartSubtitle(name, description, lines, shown = true) {
   return { display: shown && lines.length !== 0, text: lines, position: 'bottom', align: 'start', color: chartDefaults.color, font: { size: 11 }, padding: { top: 8 } };
 }
 
-// The cost trend, one bar per day, week or month as picked, and Turns or Sessions by day, one bar per day of the
-// range; `usage.total` words the cost trend's lower bounds.
 /** @param {UsageAggregate} usage @param {NonNullable<UsageAggregate['days']>} days */
 function usageRenderTrendCharts(usage, days) {
   const { total } = usage;
@@ -3352,41 +2966,17 @@ function usageRenderTrendCharts(usage, days) {
     },
   });
 
-  const metric = state.usage.turnsMetric;
-  const dayLabels = days.map(({ day }) => day.toLocaleDateString(undefined, { month: 'short', day: 'numeric' }));
-  /** @param {UsageChartItem[]} items */
-  const dayTitle = (items) => usageFullDate(days[items[0].dataIndex].day);
-
-  /** @type {HTMLCanvasElement} */ (document.getElementById('usageTurnsByDay')).setAttribute('aria-label', usageTurnsDescription(metric));
-  upsertChart('usageTurnsByDay', /** @type {HTMLCanvasElement} */ (document.getElementById('usageTurnsByDay')), {
-    type: 'bar',
-    data: { labels: dayLabels, datasets: [{ label: USAGE_TURNS_METRICS[metric], data: days.map(({ tally }) => metric === 'turns' ? tally.turns : tally.sessions), ...bar }] },
-    options: {
-      responsive: true, maintainAspectRatio: false, interaction: { mode: 'index', intersect: false },
-      plugins: {
-        legend: { display: false },
-        tooltip: {
-          callbacks: {
-            title: dayTitle,
-            label: (/** @type {UsageChartItem} */ item) => (days[item.dataIndex].tally.turns ? ` ${item.dataset.label}: ${item.parsed.y.toLocaleString()}` : ' No usage recorded'),
-          },
-        },
-      },
-      scales: usageAxes('x', USAGE_TURNS_METRICS[metric]),
-    },
-  });
 }
 
-// `dayMessage` stands in for the two day charts, and hides both switches since nothing can change; `message` stands in for every chart.
 /** @param {UsageAggregate} usage @param {UsageEmptyMessage|null} message @param {UsageEmptyMessage|null} dayMessage */
 function usageRenderCharts(usage, message, dayMessage) {
   /** @param {string[]} names @param {UsageEmptyMessage} msg */
   const empty = (names, msg) => { for (const name of names) renderEmpty(name, /** @type {HTMLCanvasElement} */ (document.getElementById(name)), msg); };
   usageSyncSwitch('usageCostPeriodSwitch', state.usage.costPeriod, !dayMessage);
-  usageSyncSwitch('usageTurnsMetricSwitch', state.usage.turnsMetric, !dayMessage);
+
   // renderUsageView supplies a day message whenever the summary withholds days; the cost trend's notes go with its chart.
   if (dayMessage) {
-    empty(['usageCostTrendChart', 'usageTurnsByDay'], dayMessage);
+    empty(['usageCostTrendChart'], dayMessage);
     /** @type {HTMLElement} */ (document.getElementById('usageCostPeriodNotes')).replaceChildren();
   } else usageRenderTrendCharts(usage, /** @type {NonNullable<UsageAggregate['days']>} */ (usage.days));
   const table = /** @type {HTMLElement} */ (document.getElementById('usageCostByModelTable'));
@@ -3494,421 +3084,24 @@ function usageWorkItemSource() {
 
 // Parent items leave the delivered cohort through isExcludedContainer, the same gate as the delivery
 // metrics; their Turns still count as loaded work items.
-/** @returns {UsageLoadedWorkItem[]} */
+/** @returns {UsageWorkItem[]} */
 function usageLoadedWorkItems() {
   const delivered = new Set(getCompleted(state.rows.filter((r) => !isExcludedContainer(r))));
-  return state.rows.map((row) => ({ row, key: row.key, completionDate: getCompletionDate(row), delivered: delivered.has(row),
+  return state.rows.map((row) => ({ key: row.key, completionDate: getCompletionDate(row), delivered: delivered.has(row),
     parentKey: row.parentKey, summary: row.summary, parentItem: isContainerRow(row),
     childSplit: workItemTypeLevel(workItemTypeSource(row), row.type) === 'child-split' }));
 }
 
-// Each value's share of `total`, allocating `whole` tenths (default 1,000, so the shares sum to 100%), by
-// largest remainder.
-/** @param {number[]} values @param {number} total @param {number} [whole] */
-function usageShareTenths(values, total, whole = 1000) {
+// Allocate tenths by largest remainder so the displayed shares sum to 100%.
+/** @param {number[]} values @param {number} total */
+function usageShareTenths(values, total) {
+  const whole = 1000;
   const exact = values.map((value) => value * whole / total);
   const tenths = exact.map(Math.floor);
   const spare = whole - tenths.reduce((sum, tenth) => sum + tenth, 0);
   const byRemainder = [...exact.keys()].sort((a, b) => (exact[b] - tenths[b]) - (exact[a] - tenths[a]));
   for (const i of byRemainder.slice(0, spare)) tenths[i] += 1;
   return tenths;
-}
-
-// Each selection group has its share of the selection's tokens processed; a
-// selection whose Turns record no tokens has no shares. `projectRepositories` picks the singular or
-// plural label for the GitHub noWorkItem line; Jira shows matched and unjoined groups.
-/** @param {UsageJoined['lines']} lines @param {number} projectRepositories @param {UsageWorkItemSource} source @param {string} name @param {string} message */
-function usageWorkItemLines({ workItems, notDelivered, otherRepositories, byOtherRepository, noWorkItem }, projectRepositories, source, name, message) {
-  const tokens = [workItems, otherRepositories, noWorkItem].map((tally) => usageTokensProcessed(tally.tokens));
-  const total = tokens[0] + tokens[1] + tokens[2];
-  // A share that rounds to no tenths reads "< 0.1%" and never borrows one from the allocation.
-  /** @param {number} tenths @param {number} lineTokens */
-  const percent = (tenths, lineTokens) => {
-    if (!total) return 'No tokens recorded';
-    const share = lineTokens / total;
-    return usageShareText(share, Math.round(share * 1000) === 0 ? 0 : tenths);
-  };
-  const [a, b, c] = total ? usageShareTenths(tokens, total) : [0, 0, 0];
-  /** @param {string|SafeHtml} label @param {UsageSummaryTally} tally @param {string} share */
-  const row = (label, tally, share) => html`<tr><th scope="row">${label}</th><td class="usage-num">${tally.turns.toLocaleString()}</td><td class="usage-num">${usageTokenAmount(usageTokensProcessed(tally.tokens).toLocaleString(), tally)}</td><td class="usage-num">${share}</td></tr>`;
-  const notDeliveredTokens = usageTokensProcessed(notDelivered.tokens);
-  const notDeliveredNote = notDelivered.turns
-    ? html` <span class="usage-view-sub">(of which ${usageTurnCount(notDelivered.turns)}, ${notDeliveredTokens.toLocaleString()} ${notDeliveredTokens === 1 ? 'token' : 'tokens'} on items not delivered)</span>`
-    : '';
-  const ranked = usageRanked(byOtherRepository);
-  const childShares = tokens[1] ? usageShareTenths(ranked.map(([, tally]) => usageTokensProcessed(tally.tokens)), tokens[1], b) : ranked.map(() => 0);
-  const repositories = ranked.map(([key, tally], i) => row(html`&emsp;${usageGroupLabel(key)}`, tally, percent(childShares[i], usageTokensProcessed(tally.tokens))));
-  const matchedLabel = source === 'jira' ? 'Matched usage for loaded work items' : 'Work items in this Project';
-  const unjoinedLabel = source === 'jira' ? 'Not joined to a loaded work item' : 'Other repositories';
-  const noWorkItemLabel = projectRepositories === 1 ? 'This Project’s repository, no work item' : 'This Project’s repositories, no work item';
-  const reasons = usageReasonsDisclosure(source === 'jira' ? [workItems, otherRepositories] : [workItems, otherRepositories, noWorkItem], false);
-  const rows = [row(html`${matchedLabel}${notDeliveredNote}`, workItems, percent(a, tokens[0])), row(unjoinedLabel, otherRepositories, percent(b, tokens[1])), ...repositories];
-  if (source === 'github') rows.push(row(noWorkItemLabel, noWorkItem, percent(c, tokens[2])));
-  return html`<table class="usage-table"><caption><span class="usage-table-name">${name}</span>${reasons}</caption>
-    <thead><tr><th scope="col">Line</th><th scope="col" class="usage-num">Turns</th><th scope="col" class="usage-num">Tokens processed</th><th scope="col" class="usage-num">Share of tokens</th></tr></thead>
-    <tbody>${usageTableBody(4, rows, message)}</tbody></table>`;
-}
-
-// Parent identities are source text; only the existing cost and token helpers supply trusted markup.
-/** @param {UsageJoined['parents']} parents @param {UsageWorkItemSource} source @param {string|null} filter */
-function usageRenderParents(parents, source, filter) {
-  const el = /** @type {HTMLElement} */ (document.getElementById('usageParents'));
-  const scope = document.createElement('p');
-  scope.className = 'card-subtitle';
-  scope.textContent = 'Coverage is matched children out of direct delivery-level children in the full loaded dataset. Usage filters change the matched count, not the loaded count. More children may exist in the source.';
-  const fragment = document.createDocumentFragment();
-  fragment.append(scope);
-  if (!parents.length) {
-    const empty = document.createElement('p');
-    empty.className = 'card-empty';
-    empty.textContent = state.rows.some(row => row.parentKey) ? PARENT_NO_ELIGIBLE_LINKS_MESSAGE : PARENT_NO_LINKS_MESSAGE;
-    fragment.append(empty);
-    el.replaceChildren(fragment);
-    return;
-  }
-  const region = document.createElement('div');
-  region.className = 'usage-table-wrap';
-  region.setAttribute('role', 'region');
-  region.setAttribute('aria-label', 'Usage per parent item');
-  const table = document.createElement('table');
-  table.className = 'usage-table parent-items-table';
-  const header = table.createTHead().insertRow();
-  for (const [i, label] of ['Parent', 'Children with matched usage', 'Tokens processed', 'Equivalent cost'].entries()) {
-    const cell = document.createElement('th');
-    cell.scope = 'col';
-    if (i) cell.className = 'usage-num';
-    cell.textContent = label;
-    header.append(cell);
-  }
-  const body = table.createTBody();
-  for (const parent of parents) {
-    const row = body.insertRow();
-    const name = document.createElement('th');
-    name.scope = 'row';
-    name.textContent = parent.summary ? `${parent.key} ${parent.summary}` : parent.key;
-    if (parent.parentMissing) {
-      const note = document.createElement('span');
-      note.className = 'usage-view-sub';
-      note.textContent = 'Parent not loaded. Include the parent and reload.';
-      name.append(document.createTextNode(' '), note);
-    }
-    row.append(name);
-    const coverage = row.insertCell();
-    coverage.className = 'usage-num';
-    if (parent.tally === null) {
-      coverage.colSpan = 3;
-      coverage.textContent = 'Duplicate item identities. Load unique item identities and reload.';
-    } else {
-      coverage.textContent = `${parent.matchedChildren} of ${parent.loadedChildren}`;
-      if (!parent.matchedChildren) {
-        const empty = row.insertCell();
-        empty.colSpan = 2;
-        empty.className = 'usage-view-empty';
-        empty.textContent = `No recorded matching usage. ${filter ? `Clear the ${filter} filter or widen the range.` : source === 'jira'
-          ? 'Use one uppercase Jira key in work branches. Start Codex on that branch for its first Turn, then Regenerate or widen the range.'
-          : 'Use a job/<number> branch or a job worktree. Start Codex in that checkout, then Regenerate or widen the range.'}`;
-      } else {
-        const tokens = row.insertCell();
-        tokens.className = 'usage-num';
-        insertHtml(tokens, 'beforeend', usageTokenAmount(usageTokensProcessed(parent.tally.tokens).toLocaleString(), parent.tally));
-        insertHtml(row, 'beforeend', usageCostCell(parent.tally));
-      }
-    }
-  }
-  region.append(table);
-  fragment.append(region);
-  el.replaceChildren(fragment);
-  insertHtml(region, 'beforebegin', usageReasonsDisclosure(parents.flatMap(({ tally, matchedChildren }) => (tally !== null && matchedChildren ? [tally] : []))));
-}
-
-// A replacement may close this list without taking focus from an external control.
-function usageCloseWorkItemCycleCostList() {
-  const list = document.getElementById('usageWorkItemCycleCostList');
-  const panel = document.getElementById('detailPanel');
-  if (!list || state._panelReturnFocus !== list || !panel?.classList.contains('open')) return false;
-  const hadFocus = panel.contains(document.activeElement);
-  state._panelReturnFocus = null;
-  closeItemDetail();
-  return hadFocus;
-}
-
-function usageDismissWorkItemCycleCost() {
-  const hadFocus = document.getElementById('usageWorkItemCycleCost')?.contains(document.activeElement);
-  return usageCloseWorkItemCycleCostList() || Boolean(hadFocus);
-}
-
-function usageRestoreWorkItemCycleCostFocus() {
-  const list = document.getElementById('usageWorkItemCycleCostList');
-  (list && !list.hidden ? list : document.getElementById('usageWorkItemCycleCostTitle')
-    ?? document.getElementById('usageViewTitle'))?.focus();
-}
-
-/** @param {HTMLElement} detail @param {UsageCycleCostPoint} point */
-function usagePaintWorkItemCycleCostDetail(detail, { key, summary, x, y, tally, tools, lowerBound, lowerBoundReasons }) {
-  const recordedTokens = usageTokensProcessed(tally.tokens);
-  const tokenAmount = Number.isSafeInteger(recordedTokens)
-    ? usageTokenAmount(recordedTokens.toLocaleString(), tally) : USAGE_INEXACT_RECORDED_TOKENS;
-  const reasons = lowerBoundReasons.map((reason) => USAGE_LOWER_BOUND_COPY[reason].line(tally));
-  setHtml(detail, html`
-    <p><strong>${key}</strong> ${summary}</p>
-    <dl>
-      <div><dt class="usage-view-sub">Cycle Time</dt><dd>${usageRateText(x)} days</dd></div>
-      <div><dt class="usage-view-sub">Equivalent cost</dt><dd>${usageCostLine(usageFormatCost(y, lowerBound), lowerBound)}</dd></div>
-      <div><dt class="usage-view-sub">Recorded tokens</dt><dd>${tokenAmount}${usageTokensNote(tally)}</dd></div>
-      <div><dt class="usage-view-sub">Tools</dt><dd>${[...tools].sort().map(usageFlowTool).join(', ')}</dd></div>
-    </dl>
-    <p class="usage-cost-label">${USAGE_COST_LABEL}</p>
-    ${reasons.map((reason) => html`<p class="usage-view-sub">${reason}</p>`)}`);
-}
-
-// Use the same wording in the list and canvas tooltip.
-/** @param {UsageCycleCostPoint} point */
-function usageWorkItemCycleCostText({ y, lowerBound }) {
-  return `${lowerBound ? 'At least ' : ''}${usageFormatCost(y, lowerBound)}`;
-}
-
-/** @param {HTMLButtonElement} opener @param {UsageCycleCostPoint[]} points @param {(key: string) => void} select */
-function usageOpenWorkItemCycleCostList(opener, points, select) {
-  const chrome = beginDetailPanel();
-  if (!chrome) return;
-  const { panel, backdrop } = chrome;
-  // Pointer activation does not necessarily focus the opener (for example in WebKit).
-  state._panelReturnFocus = opener;
-  setHtml(panel, renderListPanel({
-    eyebrow: 'Usage', key: USAGE_WORK_ITEM_CYCLE_COST_TITLE, summary: 'Select a work item to inspect its figures.',
-    emptyMessage: 'No work items plotted.', items: points,
-    rowSpec: (point) => ({
-      dataKey: point.key, summary: point.summary, badge: `${usageRateText(point.x)} days`,
-      meta: [usageWorkItemCycleCostText(point)],
-    }),
-  }));
-  finishDetailPanel(panel, backdrop, `List items in ${USAGE_WORK_ITEM_CYCLE_COST_TITLE}`);
-  wireBlockedItemClicks(panel, points, ({ key }) => {
-    closeItemDetail();
-    select(key);
-  });
-}
-
-/** @param {HTMLCanvasElement} canvas @param {UsageCycleCostPoint[]} points @param {(key: string) => void} select */
-function usageDrawWorkItemCycleCost(canvas, points, select) {
-  const ink = chartAccentHex();
-  const isSelected = (/** @type {{raw?: UsageCycleCostPoint}} */ { raw }) => raw?.key === state.usage.workItemCycleCostKey;
-  const axis = (/** @type {string} */ label) => ({
-    type: 'linear', min: 0, grace: '5%', grid: { color: chartDefaults.grid }, ticks: { maxTicksLimit: 6 },
-    title: { display: true, text: label, color: chartDefaults.color, font: { size: chartDefaults.font.size } },
-  });
-  return upsertChart(USAGE_WORK_ITEM_CYCLE_COST_CHART, canvas, {
-    type: 'scatter',
-    data: { datasets: [{
-      data: points, clip: false, pointRadius: (/** @type {{raw?: UsageCycleCostPoint}} */ point) => isSelected(point) ? 7 : 4,
-      pointHoverRadius: (/** @type {{raw?: UsageCycleCostPoint}} */ point) => isSelected(point) ? 7 : 4,
-      pointBackgroundColor: points.map((point) => point.lowerBound ? chartAccentRgba(0) : ink),
-      pointHoverBackgroundColor: points.map((point) => point.lowerBound ? chartAccentRgba(0) : ink),
-      pointBorderColor: (/** @type {{raw?: UsageCycleCostPoint}} */ point) => isSelected(point) ? chartTheme.text : ink,
-      pointHoverBorderColor: (/** @type {{raw?: UsageCycleCostPoint}} */ point) => isSelected(point) ? chartTheme.text : ink,
-      pointBorderWidth: 2, pointHoverBorderWidth: 2, pointHitRadius: 8,
-    }] },
-    options: {
-      responsive: true, maintainAspectRatio: false, layout: { padding: 8 },
-      interaction: { mode: 'nearest', intersect: true },
-      onClick: (/** @type {unknown} */ _event, /** @type {{index: number}[]} */ [hit]) => {
-        if (hit) select(points[hit.index].key);
-      },
-      onHover: (/** @type {unknown} */ _event, /** @type {{index: number}[]} */ hits) => {
-        canvas.style.cursor = hits.length ? 'pointer' : '';
-      },
-      plugins: {
-        legend: { display: false },
-        tooltip: { callbacks: {
-          title: (/** @type {{dataIndex: number}[]} */ [hit]) => points[hit.dataIndex].key,
-          label: (/** @type {{dataIndex: number}} */ hit) => {
-            const point = points[hit.dataIndex];
-            return `${usageRateText(point.x)} days · ${usageWorkItemCycleCostText(point)}`;
-          },
-        } },
-      },
-      scales: { x: axis('Cycle Time (calendar days)'), y: axis('Equivalent cost (USD)') },
-    },
-  });
-}
-
-/** @param {UsageWorkItemCycleCost} plot @param {UsageWorkItemSource} source @param {string|null} filter @param {string|null} startTypeLabel */
-function usageRenderWorkItemCycleCost(plot, source, filter, startTypeLabel) {
-  /** @type {HTMLElement} */ (document.getElementById('usageWorkItemCycleCostRange')).hidden = startTypeLabel !== null;
-  const canvas = /** @type {HTMLCanvasElement} */ (document.getElementById(USAGE_WORK_ITEM_CYCLE_COST_CHART));
-  const list = /** @type {HTMLButtonElement} */ (document.getElementById('usageWorkItemCycleCostList'));
-  const detail = /** @type {HTMLElement} */ (document.getElementById('usageWorkItemCycleCostDetail'));
-  const key = /** @type {HTMLElement} */ (document.getElementById('usageWorkItemCycleCostKey'));
-  const { points, cohortSize, omissions: { noUsage, unpriced, noCycleTime }, unpricedReasonCounts } = plot;
-  const omissions = [
-    noUsage && `${noUsage.toLocaleString()} without matched usage`,
-    unpriced && `${unpriced.toLocaleString()} wholly unpriced`,
-    noCycleTime && `${noCycleTime.toLocaleString()} without Cycle Time`,
-  ].filter(Boolean);
-  const coverage = `${points.length.toLocaleString()} of ${cohortSize.toLocaleString()} delivered items plotted${startTypeLabel === null ? '' : ` for ${startTypeLabel}`}`;
-  /** @type {HTMLElement} */ (document.getElementById('usageWorkItemCycleCostCoverage')).textContent =
-    `${[coverage, ...omissions].join(' · ')}.`;
-
-  let panelHadFocus = false;
-  if (state._panelReturnFocus === list) {
-    const previous = /** @type {UsageCycleCostPoint[]|undefined} */ (state.charts[USAGE_WORK_ITEM_CYCLE_COST_CHART]?.data.datasets[0].data);
-    // Retain the open list during a repaint when the rows it shows are still current.
-    if (!previous || previous.length !== points.length || points.some(({ key, summary, x, y, lowerBound }, index) => {
-      const was = previous[index];
-      return key !== was.key || summary !== was.summary || x !== was.x || y !== was.y || lowerBound !== was.lowerBound;
-    })) panelHadFocus = usageCloseWorkItemCycleCostList();
-  }
-  const focusListBeforeHiding = !points.length && document.activeElement === list;
-  list.hidden = !points.length;
-  key.hidden = !points.some((point) => point.lowerBound);
-  if (!points.length) {
-    list.onclick = null;
-    detail.replaceChildren();
-    state.usage.workItemCycleCostKey = null;
-    const actions = [
-      !cohortSize && 'Widen the range or pick All time.',
-      noUsage && (startTypeLabel !== null ? 'Choose All start types to look for matched usage.' : filter ? `Clear the ${filter} filter to look for matched usage.` : source === 'jira'
-        ? 'Use one uppercase Jira key from this board in the branch name. Start Codex on that branch for its first Turn, then Regenerate.'
-        : 'Use a job branch or job worktree in a Project repository. Start Codex in that checkout, then Regenerate.'),
-      unpriced && `To price the Turns, ${usageUnpricedActions(unpricedReasonCounts)}.`,
-      noCycleTime && (source === 'jira'
-        ? 'Check the workflow stages and re-export with Time in Status, or load Jira transitions.'
-        : 'Refresh the GitHub Project to load its Status history.'),
-    ].filter(Boolean);
-    renderEmpty(USAGE_WORK_ITEM_CYCLE_COST_CHART, canvas, { rest: actions.join(' ') });
-  } else {
-    const picked = points.find(({ key }) => key === state.usage.workItemCycleCostKey) ?? points[0];
-    state.usage.workItemCycleCostKey = picked.key;
-    usagePaintWorkItemCycleCostDetail(detail, picked);
-    const select = (/** @type {string} */ key) => {
-      if (key === state.usage.workItemCycleCostKey) return;
-      // The chart instance survives compatible repaints, including while its list is open.
-      const current = /** @type {UsageCycleCostPoint[]} */ (chart.data.datasets[0].data);
-      const point = current.find((item) => item.key === key);
-      if (!point) return;
-      state.usage.workItemCycleCostKey = key;
-      usagePaintWorkItemCycleCostDetail(detail, point);
-      chart.update('none');
-    };
-    const chart = usageDrawWorkItemCycleCost(canvas, points, select);
-    list.onclick = () => usageOpenWorkItemCycleCostList(list, points, select);
-  }
-  if (panelHadFocus || focusListBeforeHiding) usageRestoreWorkItemCycleCostFocus();
-}
-
-// The mean of dollar costs taken in whole billionths of a dollar and read back by one conversion, its fraction kept
-// to 29 decimal places: a mean of dollar figures can land just below a display midpoint, a cost times 1e9 loses
-// digits above 2^53 billionths, and a mean rounded to whole billionths can cross a midpoint or reach zero.
-/** @param {number[]} costs */
-function usageMeanCost(costs) {
-  const nanodollars = costs.reduce((sum, cost) => sum + BigInt(cost.toFixed(9).replace('.', '')), 0n);
-  const digits = String((nanodollars * 10n ** 20n) / BigInt(costs.length)).padStart(30, '0');
-  return Number(`${digits.slice(0, -29)}.${digits.slice(-29)}`);
-}
-
-// Tokens and equivalent cost per delivered work item over the cohort items with usage, and their
-// percentiles, once enough of the cohort has usage. `message` is the view's empty-selection message
-// and `filter` its narrowest active filter.
-/** @param {UsageSummary} summary @param {string} message @param {string|null} filter */
-function usageRenderWorkItems(summary, message, filter) {
-  const source = usageWorkItemSource();
-  // Rows can change under an open view, so the body follows the source it now reads, never the one it was mounted with.
-  const body = /** @type {HTMLElement} */ (document.getElementById('usageWorkBody'));
-  let restorePlotFocus = false;
-  if (body.dataset.source !== String(source)) {
-    restorePlotFocus = usageDismissWorkItemCycleCost();
-    if (document.activeElement?.id === 'usageWorkItemStartType') {
-      document.getElementById('usageViewTitle')?.focus();
-    }
-    destroyChart(USAGE_WORK_ITEM_CYCLE_COST_CHART);
-    setHtml(body, usageWorkBody(source));
-    body.dataset.source = String(source);
-  }
-  if (source === null) {
-    state.usage.workItemCycleCostKey = null;
-    if (restorePlotFocus) usageRestoreWorkItemCycleCostFocus();
-    return;
-  }
-  const el = /** @type {HTMLElement} */ (document.getElementById('usageWorkItems'));
-  // The summary was asked for with this source's items, which its answer names.
-  const workItems = /** @type {UsageLoadedWorkItem[]} */ (summary.inventory.items);
-  const { workItemStartType } = state.usage;
-  const startTypeLabel = workItemStartType === USAGE_FILTER_ALL ? null : USAGE_START_TYPE_LABELS[workItemStartType];
-  const select = /** @type {HTMLSelectElement} */ (document.getElementById('usageWorkItemStartType'));
-  select.value = workItemStartType === USAGE_FILTER_ALL ? '' : workItemStartType;
-  select.onchange = () => {
-    state.usage.workItemStartType = usageIsStartType(select.value) ? select.value : USAGE_FILTER_ALL;
-    renderUsageView();
-  };
-  const workUsage = /** @type {UsageJoined} */ (summary.workItems);
-  const { lines, cohortSize, joined: allJoined, projectRepositories, parents } = workUsage;
-  const activeTallies = workUsage.selected ?? workUsage;
-  const { perItem } = activeTallies;
-  const joined = perItem.size;
-  const rangeNote = /** @type {HTMLElement} */ (document.getElementById('usageWorkItemRangeNote'));
-  rangeNote.textContent = startTypeLabel === null ? '' : 'The range selects delivered items. Matched Turns may be from any date.';
-  const status = /** @type {HTMLElement} */ (document.getElementById('usageWorkItemStartTypeCoverage'));
-  const statusText = startTypeLabel === null ? ''
-    : `${joined} of ${cohortSize} delivered items have ${startTypeLabel} usage · ${allJoined} of ${cohortSize} have usage across all start types.`;
-  if (status.textContent !== statusText) status.textContent = statusText;
-  usageRenderWorkItemCycleCost(usageAnalyzeWorkItemCycleCost(workItems, workUsage.cohort, activeTallies,
-    dashboardWorkflowConfig(), dashboardCycleFacts(), getCycleTime), source, filter, startTypeLabel);
-  if (restorePlotFocus) usageRestoreWorkItemCycleCostFocus();
-  usageRenderParents(parents, source, filter);
-  if (message && startTypeLabel === null) {
-    setHtml(el, html`<p class="usage-view-empty">${message}</p>`);
-    return;
-  }
-  const limitation = source === 'jira' ? html`<p class="usage-view-sub">Branch names are a matching convention, not verified Jira links. Repeated copies of one key count once; branches with different keys stay unjoined, including keys outside this board. Identical keys on different Jira sites cannot be distinguished; use the Repository filter to narrow the usage.</p>` : '';
-  const lineName = startTypeLabel === null ? 'Usage in this selection, inside the range' : 'Usage in this range across all start types';
-  const lineTable = html`${limitation}<div class="usage-table-wrap">${usageWorkItemLines(lines, projectRepositories, source, lineName, message)}</div>`;
-  /** @param {string|SafeHtml} text */
-  const coverage = (text) => html`<p class="usage-view-sub" id="usageWorkItemCoverage">${text}</p>`;
-  if (!cohortSize) {
-    setHtml(el, html`${coverage('No work items delivered in this range. Widen the range or pick All time.')}${lineTable}`);
-    return;
-  }
-  if (startTypeLabel !== null && !joined) {
-    setHtml(el, html`${coverage('No matched Turns for this start type. Choose All start types.')}${lineTable}`);
-    return;
-  }
-  const share = joined / cohortSize;
-  if (share < CYCLE_TIME_AVAILABILITY_THRESHOLD) {
-    const advice = startTypeLabel !== null ? 'Choose All start types.' : filter === null
-      ? source === 'jira' ? 'Use one uppercase Jira key from this board in the branch name. Start Codex on that branch for its first Turn, then Regenerate.'
-        : html`Use a job/&lt;number&gt; branch or a job worktree in a Project repository. Start Codex in that checkout, then Regenerate.`
-      : `Clear the ${filter} filter or widen the range.`;
-    const minimum = Math.round(CYCLE_TIME_AVAILABILITY_THRESHOLD * 100);
-    const note = startTypeLabel === null
-      ? `${joined} of ${cohortSize} delivered items have usage in this selection; the figure needs at least ${minimum}%.`
-      : `The figure needs at least ${minimum}% coverage.`;
-    setHtml(el, html`${coverage(html`${note} ${advice}`)}${lineTable}`);
-    return;
-  }
-  const caveat = share < CYCLE_LOW_COVERAGE_CAVEAT ? coverage(`Under ${Math.round(CYCLE_LOW_COVERAGE_CAVEAT * 100)}% coverage: the figure comes from a minority of delivered items.`) : '';
-  const items = [...perItem.values()];
-  const tokens = items.map((tally) => usageTokensProcessed(tally.tokens));
-  // The joined items' Turns, as usageCostFigure, usageTokenAmount and usageTokensNote read them for their markers and notes.
-  const turns = items.reduce((sum, tally) => ({
-    turns: sum.turns + tally.turns, unpriced: { count: sum.unpriced.count + tally.unpriced.count }, unreportedCache: sum.unreportedCache + tally.unreportedCache,
-    chargesUnlogged: sum.chargesUnlogged + tally.chargesUnlogged,
-    outputUnrecorded: sum.outputUnrecorded + tally.outputUnrecorded,
-  }), { turns: 0, unpriced: { count: 0 }, unreportedCache: 0, chargesUnlogged: 0, outputUnrecorded: 0 });
-  /** @param {number} value */
-  const count = (value) => Math.round(value).toLocaleString();
-  // Nonempty joined items and the three in-range percentile ranks yield numeric quantiles.
-  const [p50, p85, p95] = percentiles(tokens, [50, 85, 95]).map((value) => count(/** @type {number} */ (value)));
-  const percentileTile = joined >= 3
-    ? usageTile('Tokens per item, 85th percentile', usageTokenAmount(p85, turns), html`p50 ${p50} · p95 ${p95} · Tokens processed per delivered item with usage${usageTokensNote(turns)}`)
-    : usageTile('Tokens per item, 85th percentile', 'Unavailable', `Percentiles need at least 3 delivered items with usage; ${joined} have.`);
-  setHtml(el, html`${caveat}
-    <div class="usage-tiles">
-      ${usageTile('Tokens per delivered item', usageTokenAmount(count(mean(tokens)), turns), html`Tokens processed, mean over the delivered items with usage, each item’s Turns on any date${usageTokensNote(turns)}`)}
-      ${usageTile('Equivalent cost per delivered item', usageCostFigure(usageMeanCost(items.map((tally) => tally.cost)), turns), 'Mean over the delivered items with usage, each item’s Turns on any date')}
-      ${percentileTile}
-      ${usageTile('Delivered items with usage', `${joined} of ${cohortSize}`, '')}
-    </div>
-    ${lineTable}`);
 }
 
 // A positive rate that rounds to 0.00 reads as under the smallest step shown, never as zero.
@@ -4124,7 +3317,7 @@ function usagePrepareComparison(summary) {
   if (period.kind === 'off') return null;
   // After spans the picked range here, so its bounds are dates.
   const start = /** @type {Date} */ (after.start);
-  if (period.kind === 'all') return 'All time has no period before it. Pick 7d, 9d, 30d or From a date, then compare.';
+  if (period.kind === 'all') return 'All time has no period before it. Pick 7d, 14d, 30d or From a date, then compare.';
   if (period.kind === 'order') return 'The comparison period ends before it starts. Pick an end on or after the start.';
   if (period.kind === 'epoch') return 'The period before the picked range starts before 1970, which Flowgauge does not read. Pick a later From date, then compare.';
   if (period.kind === 'same') return 'The comparison period is the picked range. Pick a different period.';
@@ -4194,7 +3387,7 @@ function usageRenderComparison(after, comparison) {
   ].filter(Boolean);
   const note = `Every row but Delivered work items per day counts every Turn passing the filters (${filters.length ? filters.join(', ') : 'none picked, so every tool, repository and branch'}); `
     + 'delivered items are every item this Project delivered in the period, whatever the filters. '
-    + 'The Per delivered work item card joins Turns to the items they worked on; Equivalent cost ÷ items delivered and Turns ÷ items delivered here divide every Turn in the period by every item delivered in it, so the two differ.';
+    + 'Equivalent cost ÷ items delivered and Turns ÷ items delivered use every filtered Turn in the period and every item delivered in it.';
   // Before uses explicit dates; After spans mounted rows, so both headings have bounds.
   /** @param {string} label @param {UsageAggregate} usage */
   const head = (label, { start, end, dayCount }) => `${label} · ${fmtFullDate(start)} to ${fmtFullDate(end)} · ${plural(dayCount, 'day')}`;
@@ -4226,7 +3419,6 @@ function usageRepaintHeld(draw) {
   draw(held, held.figures.days);
 }
 
-// The cost trend and Turns chart switches redraw the two trend charts and the one table.
 /** @returns {void} */
 function usageRepaintTrends() {
   usageRepaintHeld(({ figures }, days) => {
@@ -4282,7 +3474,7 @@ function usageChangeMarkup(summary, comparison) {
   /** @param {string} note */
   const shared = (note) => ({ cost: html``, tokens: html``, turns: html``, basis: html`<p class="usage-view-sub" id="usageChangeBasis">${note}</p>` });
   if (basis.kind === 'all') {
-    return shared('All time has no period before it, so the top figures show no change. Pick 7d, 9d, 30d or From a date to see one.');
+    return shared('All time has no period before it, so the top figures show no change. Pick 7d, 14d, 30d or From a date to see one.');
   }
   const dates = `${fmtFullDate(basis.previous.from)} to ${fmtFullDate(basis.previous.to)}`;
   if (basis.kind === 'unrecorded') {
@@ -4329,7 +3521,7 @@ function usageTopFigures(summary, comparison, kpi) {
     <div class="usage-tiles">
       ${usageKpiCard(0, { label: 'Equivalent cost', chip: html`<span class="usage-chip">API-equiv.</span>`, value: usageCostAmount(total.cost, total, false, true), context: USAGE_COST_LABEL,
         under: html`<div class="usage-average-cost">Average cost per day: ${usageCostAmount(/** @type {number} */ (usage.averageCostPerDay), total, false, true)}. Over ${usage.dayCount.toLocaleString()} calendar ${usage.dayCount === 1 ? 'day' : 'days'}; a day without usage counts as zero.</div>`,
-        trend: usageTrend(usage, 'equivalent cost', (tally) => usageAllUnpriced(tally) ? null : tally.cost, usageFormatCost, usageAllUnpriced(total) ? 'No daily trend: every Turn in this range is unpriced. Data & privacy, at the foot of Activity & Details, says how to price them.' : undefined),
+        trend: usageTrend(usage, 'equivalent cost', (tally) => usageAllUnpriced(tally) ? null : tally.cost, usageFormatCost, usageAllUnpriced(total) ? 'No daily trend: every Turn in this range is unpriced. Pricing & data says how to price them.' : undefined),
         change: change.cost, pop: usageCostPop(summary) })}
       ${usageKpiCard(1, { label: 'Turns & sessions', value: usageCompactFigure(total.turns, total.turns.toLocaleString(), 'count'), context: html`${plural(total.sessions, 'session')}<span id="usageTurnsPerPr">${kpi.turnsPerPr}</span>`,
         trend: usageTrend(usage, 'Turns', (tally) => tally.turns, (n) => n.toLocaleString()), change: change.turns, pop: usageTurnsPop(summary, kpi) })}
@@ -4375,7 +3567,6 @@ function usagePaintSummary() {
   setHtml(figures, message ? usageEmptyFigures(message) : usageTopFigures(summary, comparison, usageKpiRead(summary, usageHeldRead())));
   setHtml(/** @type {HTMLElement} */ (document.getElementById('usageDataQuality')), message ? html`` : usageQualitySummary(total));
   /** @type {HTMLElement} */ (document.getElementById('usageDataActions')).hidden = false;
-  /** @type {HTMLElement} */ (document.getElementById('usageExportJsonl')).hidden = false;
   // Allowance readings alone leave no Turn to export as CSV; the JSONL export still carries them.
   /** @type {HTMLElement} */ (document.getElementById('usageExportTurns')).hidden = !(/** @type {UsageExtent} */ (state.usage.extent).turns);
   usageRenderComparison(usage, comparison);
@@ -4386,13 +3577,13 @@ function usagePaintSummary() {
     () => usageRenderAllowance(summary.allowance),
     () => usageRenderCharts(usage, emptyParts, dayParts),
     () => usageRenderTokenNotes(usage, message),
-    () => usageRenderTables(usage, message, dayMessage),
-    () => usageRenderStartTypes(usage.byStartType, message),
-    () => usageRenderAgentRoles(usage, message),
+    () => usageRenderPeriodTable(usage, dayMessage),
+    // A period switch updates the rows alone, leaving an open explanation in place.
+    () => setHtml(/** @type {HTMLElement} */ (document.getElementById('usageCostReasons')),
+      usageReasonsDisclosure(usage.days ? [usage.total] : [], true, usageLowerBoundReasons(usage.total).map((reason) => USAGE_LOWER_BOUND_COPY[reason].line(usage.total)))),
     () => usageRenderRepository(summary, message),
     () => usageRenderSessions(summary, message),
     () => usageRenderHeatmap(usage.byWeekdayHour, message),
-    () => usageRenderWorkItems(summary, message, filter),
     () => usageRenderDaily(summary, emptyParts, usageHeldRead()),
   ]);
 }

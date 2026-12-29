@@ -382,20 +382,14 @@ impl TryFrom<WorkItemFields> for WorkItemQuery {
     }
 }
 
+fn admits_runtime(tool: Option<&str>, runtime: &str) -> bool {
+    tool.is_none_or(|admitted| admitted == runtime)
+}
+
 impl UsageQuery {
-    fn admits_runtime(&self, runtime: &str) -> bool {
-        self.runtime
-            .as_deref()
-            .is_none_or(|admitted| admitted == runtime)
-    }
-
-    // The runtime and repository filters, which the branch list is drawn from.
-    fn scopes(&self, row: &UsageRow) -> bool {
-        self.admits_runtime(&row.runtime) && self.repository.admits(row.repository.as_deref())
-    }
-
-    fn selects(&self, row: &UsageRow) -> bool {
-        self.scopes(row) && self.branch.admits(row.branch.as_deref())
+    fn selects_location(&self, row: &UsageRow) -> bool {
+        self.repository.admits(row.repository.as_deref())
+            && self.branch.admits(row.branch.as_deref())
     }
 }
 
@@ -1101,14 +1095,14 @@ struct CostDay {
     sessions: Sessions,
 }
 
-#[derive(Serialize)]
+#[derive(Clone, Serialize)]
 struct AllowanceDay {
     day: Day,
     peak: Option<f64>,
     resets: Vec<u64>,
 }
 
-#[derive(Serialize)]
+#[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct Allowance {
     start: Option<Day>,
@@ -1172,117 +1166,207 @@ pub(super) struct UsageSummary {
     work_items: Option<WorkItems>,
 }
 
-// The summary of one selection, with the periods it is compared with, the Cost trend day and the
-// session the query names.
+// Pages need only their own selection. A summary request also answers the fixed tool pills,
+// even those with no Turns. Other runtime names can still be requested as the primary.
 pub(super) fn usage_summary(
     conn: &Connection,
     query: &UsageQuery,
 ) -> Result<UsageSummary, UsageFailure> {
+    Ok(summaries(conn, query, &[query.runtime.as_deref()])?.remove(0))
+}
+
+pub(super) struct ToolSummaries {
+    primary: UsageSummary,
+    others: Vec<(Option<&'static str>, UsageSummary)>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct ToolSummariesWire<'a> {
+    #[serde(flatten)]
+    primary: SummaryWire<'a>,
+    tool_summaries: Vec<(Option<&'static str>, SummaryWire<'a>)>,
+}
+
+impl ToolSummaries {
+    pub(super) fn wire(&self, query: &UsageQuery) -> ToolSummariesWire<'_> {
+        ToolSummariesWire {
+            primary: self.primary.wire(query),
+            tool_summaries: self
+                .others
+                .iter()
+                .map(|(tool, summary)| (*tool, summary.wire(query)))
+                .collect(),
+        }
+    }
+}
+
+pub(super) fn tool_summaries(
+    conn: &Connection,
+    query: &UsageQuery,
+) -> Result<ToolSummaries, UsageFailure> {
+    let primary = query.runtime.as_deref();
+    let others: Vec<Option<&'static str>> = [
+        None,
+        Some(RUNTIME_CLAUDE_CODE),
+        Some(RUNTIME_CODEX),
+        Some(RUNTIME_ANTIGRAVITY),
+    ]
+    .into_iter()
+    .filter(|tool| *tool != primary)
+    .collect();
+    let mut tools = vec![primary];
+    tools.extend_from_slice(&others);
+    let mut answers = summaries(conn, query, &tools)?.into_iter();
+    Ok(ToolSummaries {
+        primary: answers.next().expect("the primary is always requested"),
+        others: others.into_iter().zip(answers).collect(),
+    })
+}
+
+// Each window is validated once. The answers stay in tool order and borrow the same ordered
+// Turns, so their floating-point sums have the same order as a single-tool request.
+fn summaries(
+    conn: &Connection,
+    query: &UsageQuery,
+    tools: &[Option<&str>],
+) -> Result<Vec<UsageSummary>, UsageFailure> {
     let dates = query.range.dates();
-    let mut branches = HashSet::new();
-    let Selection {
-        bounds,
-        turns: selected,
-    } = select(conn, query, &query.range, |turn| {
-        // The branches in the selection: All spans every Turn it reads, and the branch filter is not
-        // applied.
+    let mut branches = vec![HashSet::new(); tools.len()];
+    let selected = select(conn, query, &query.range, tools, |turn| {
+        // Branch choices ignore the branch filter itself.
         if let Some(branch) = &turn.row.branch {
-            let in_range =
-                dates.is_none_or(|dates| in_bounds(Some(dates), query.zone.day(turn.instant)));
-            if in_range && query.scopes(&turn.row) && !branches.contains(branch) {
-                branches.insert(branch.clone());
+            if query.repository.admits(turn.row.repository.as_deref())
+                && dates.is_none_or(|dates| in_bounds(Some(dates), query.zone.day(turn.instant)))
+            {
+                for (&tool, names) in tools.iter().zip(&mut branches) {
+                    if admits_runtime(tool, &turn.row.runtime) && !names.contains(branch) {
+                        names.insert(branch.clone());
+                    }
+                }
             }
         }
     })?;
-    let mut branches: Vec<String> = branches.into_iter().collect();
-    branches.sort_by_cached_key(|branch| code_units(branch));
-    let baseline = match &query.baseline {
-        None => None,
-        Some(range) => {
-            let Selection { bounds, turns } = select(conn, query, range, |_| {})?;
-            let period = figures(query, bounds, &turns, false, query.session_limit);
-            Some(Baseline {
+    let bounds = selected.bounds;
+    let readings = tools
+        .iter()
+        .any(|&tool| admits_runtime(tool, RUNTIME_CODEX))
+        .then(|| allowance(conn, query, true))
+        .transpose()?;
+    let mut answers = Vec::with_capacity(tools.len());
+    for (&tool, branches) in tools.iter().zip(branches) {
+        let mut figures = figures(
+            query,
+            bounds,
+            selected.for_tool(tool),
+            query.comparison_cost,
+            query.session_limit,
+        );
+        let paths = figures
+            .by_repository
+            .entries
+            .iter()
+            .map(|(repository, tally)| (repository.clone(), sorted(&tally.working_directories)))
+            .collect();
+        answers.push(UsageSummary {
+            daily_by_tool: figures.daily_by_tool.take(),
+            session_turns: mem::take(&mut figures.sessions.by_turns),
+            figures,
+            baseline: None,
+            comparison: None,
+            branches: sorted(&branches),
+            paths,
+            allowance: if admits_runtime(tool, RUNTIME_CODEX) {
+                readings.as_ref().expect("Codex readings requested").clone()
+            } else {
+                allowance(conn, query, false)?
+            },
+            cost_day: None,
+            session: None,
+            pull_requests: None,
+            work_items: None,
+        });
+    }
+    if let Some(range) = &query.baseline {
+        let before = select(conn, query, range, tools, |_| {})?;
+        for (&tool, answer) in tools.iter().zip(&mut answers) {
+            let period = figures(
+                query,
+                before.bounds,
+                before.for_tool(tool),
+                false,
+                query.session_limit,
+            );
+            answer.baseline = Some(Baseline {
                 tokens_processed: period.tokens_processed,
                 total: period.total,
-            })
+            });
         }
-    };
-    let comparison = match &query.comparison {
-        None => None,
-        Some(range) => {
-            let Selection { bounds, turns } = select(conn, query, range, |_| {})?;
-            Some(figures(query, bounds, &turns, true, query.session_limit))
+    }
+    if let Some(range) = &query.comparison {
+        let comparison = select(conn, query, range, tools, |_| {})?;
+        for (&tool, answer) in tools.iter().zip(&mut answers) {
+            answer.comparison = Some(figures(
+                query,
+                comparison.bounds,
+                comparison.for_tool(tool),
+                true,
+                query.session_limit,
+            ));
         }
-    };
-    let day = match query.cost_day {
-        None => None,
-        Some(day) => Some(select(
-            conn,
-            query,
-            &DateRange::Between { from: day, to: day },
-            |_| {},
-        )?),
-    };
-    let cost_day = day.as_ref().map(|day| {
-        let period = figures(query, day.bounds, &day.turns, false, None);
-        CostDay {
-            total: period.total,
-            sessions: period.sessions,
+    }
+    let day = query
+        .cost_day
+        .map(|day| {
+            select(
+                conn,
+                query,
+                &DateRange::Between { from: day, to: day },
+                tools,
+                |_| {},
+            )
+        })
+        .transpose()?;
+    for (&tool, answer) in tools.iter().zip(&mut answers) {
+        if let Some(day) = &day {
+            let period = figures(query, day.bounds, day.for_tool(tool), false, None);
+            answer.cost_day = Some(CostDay {
+                total: period.total,
+                sessions: period.sessions,
+            });
         }
-    });
-    // The session opens from the Cost trend day's sessions when the query names a day.
-    let session = query.session.as_deref().and_then(|session| {
-        let (bounds, turns) = day
-            .as_ref()
-            .map_or((bounds, &selected), |day| (day.bounds, &day.turns));
-        session_detail(query, bounds, turns, session)
-    });
-    let mut figures = figures(
-        query,
-        bounds,
-        &selected,
-        query.comparison_cost,
-        query.session_limit,
-    );
-    let daily_by_tool = figures.daily_by_tool.take();
-    let session_turns = mem::take(&mut figures.sessions.by_turns);
-    let paths = figures
-        .by_repository
-        .entries
-        .iter()
-        .map(|(repository, tally)| (repository.clone(), sorted(&tally.working_directories)))
-        .collect();
-    let pull_requests = match &query.pull_requests {
-        None => None,
-        Some(PullRequestQuery { read }) => {
-            let attribution = Attribution::new(&query.repository, read.as_ref());
+        // A session opens from the Cost trend day's list when the query names a day.
+        if let Some(session) = &query.session {
+            let source = day.as_ref().unwrap_or(&selected);
+            answer.session = session_detail(query, source.bounds, source.for_tool(tool), session);
+        }
+    }
+    if let Some(PullRequestQuery { read }) = &query.pull_requests {
+        let attribution = Attribution::new(&query.repository, read.as_ref());
+        let cohorts = cohorts(conn, query, &attribution, bounds, tools)?;
+        for ((&tool, answer), cohort) in tools.iter().zip(&mut answers).zip(cohorts) {
             // The page draws flows only for a whole, safe token count.
-            let tokens = figures.tokens_processed;
+            let tokens = answer.figures.tokens_processed;
             let include_flows = tokens > 0.0 && tokens <= MAX_SAFE_INTEGER && tokens.fract() == 0.0;
-            Some(PullRequests {
-                scoped: scoped(query, &attribution, bounds, &selected, include_flows),
-                cohort: cohort(conn, query, &attribution, bounds)?,
-            })
+            answer.pull_requests = Some(PullRequests {
+                scoped: scoped(
+                    query,
+                    &attribution,
+                    bounds,
+                    selected.for_tool(tool),
+                    include_flows,
+                ),
+                cohort,
+            });
         }
-    };
-    let work_items = match &query.work_items {
-        None => None,
-        Some(WorkItemQuery(loaded)) => Some(work_items(conn, query, loaded, bounds, &selected)?),
-    };
-    Ok(UsageSummary {
-        figures,
-        daily_by_tool,
-        session_turns,
-        baseline,
-        comparison,
-        branches,
-        paths,
-        allowance: allowance(conn, query)?,
-        cost_day,
-        session,
-        pull_requests,
-        work_items,
-    })
+    }
+    if let Some(WorkItemQuery(loaded)) = &query.work_items {
+        let items = work_items(conn, query, loaded, &selected, tools)?;
+        for (answer, items) in answers.iter_mut().zip(items) {
+            answer.work_items = Some(items);
+        }
+    }
+    Ok(answers)
 }
 
 // How many items of a long list one answer carries.
@@ -1610,12 +1694,21 @@ struct Selection {
     turns: Vec<Turn>,
 }
 
+impl Selection {
+    fn for_tool<'a>(&'a self, tool: Option<&'a str>) -> impl Iterator<Item = &'a Turn> {
+        self.turns
+            .iter()
+            .filter(move |turn| admits_runtime(tool, &turn.row.runtime))
+    }
+}
+
 // A range reads only the Turns whose timestamp text can fall on one of its local dates; All reads
 // every Turn and spans the first to the last, whatever the filters. `each` sees every Turn read.
 fn select(
     conn: &Connection,
     query: &UsageQuery,
     range: &DateRange,
+    tools: &[Option<&str>],
     mut each: impl FnMut(&Turn),
 ) -> Result<Selection, UsageFailure> {
     let scan = match range.window() {
@@ -1629,7 +1722,11 @@ fn select(
             (first.min(turn.instant), last.max(turn.instant))
         }));
         each(&turn);
-        if query.selects(&turn.row) {
+        if query.selects_location(&turn.row)
+            && tools
+                .iter()
+                .any(|&tool| admits_runtime(tool, &turn.row.runtime))
+        {
             selected.push(turn);
         }
     })?;
@@ -1648,7 +1745,13 @@ pub(super) fn selected_rows(
     conn: &Connection,
     query: &UsageQuery,
 ) -> Result<Vec<UsageRow>, UsageFailure> {
-    let Selection { bounds, turns } = select(conn, query, &query.range, |_| {})?;
+    let Selection { bounds, turns } = select(
+        conn,
+        query,
+        &query.range,
+        &[query.runtime.as_deref()],
+        |_| {},
+    )?;
     Ok(turns
         .into_iter()
         .filter(|turn| in_bounds(bounds, query.zone.day(turn.instant)))
@@ -1663,10 +1766,10 @@ fn in_bounds(bounds: Option<(i64, i64)>, day: i64) -> bool {
 
 // The period figures of the selected Turns, between the first and last local dates of `bounds`,
 // its ranked sessions cut to `session_limit`.
-fn figures(
+fn figures<'a>(
     query: &UsageQuery,
     bounds: Option<(i64, i64)>,
-    turns: &[Turn],
+    turns: impl Iterator<Item = &'a Turn>,
     comparison_cost: bool,
     session_limit: Option<u32>,
 ) -> Figures {
@@ -1830,10 +1933,10 @@ fn figures(
 // One session's Turns in the selection, oldest first, and their model, local
 // day and work item breakdowns, a Turn naming no work item under None; None when the selection
 // holds none of its Turns.
-fn session_detail(
+fn session_detail<'a>(
     query: &UsageQuery,
     bounds: Option<(i64, i64)>,
-    turns: &[Turn],
+    turns: impl Iterator<Item = &'a Turn>,
     session: &str,
 ) -> Option<SessionDetail> {
     let mut tally = Tally::default();
@@ -1901,10 +2004,14 @@ fn session_detail(
 // whose peak is its highest percentage and whose resets are every reading's; All spans the first
 // to the last reading's day. A range reads only the readings whose timestamp text can fall on one
 // of its local dates, and one of them it cannot read refuses the whole summary.
-fn allowance(conn: &Connection, query: &UsageQuery) -> Result<Allowance, UsageFailure> {
+fn allowance(
+    conn: &Connection,
+    query: &UsageQuery,
+    include_readings: bool,
+) -> Result<Allowance, UsageFailure> {
     let dates = query.range.dates();
     let mut observed: HashMap<i64, (f64, BTreeSet<u64>)> = HashMap::new();
-    if query.admits_runtime(RUNTIME_CODEX) {
+    if include_readings {
         let (condition, values) = match query.range.window() {
             Some((from, to)) => ("WHERE timestamp >= ?1 AND timestamp < ?2", vec![from, to]),
             None => ("", vec![]),
@@ -2334,11 +2441,11 @@ struct PullRequests {
 }
 
 // The repository partition of the selected Turns inside the range.
-fn scoped(
+fn scoped<'a>(
     query: &UsageQuery,
     attribution: &Attribution<'_>,
     bounds: Option<(i64, i64)>,
-    turns: &[Turn],
+    turns: impl Iterator<Item = &'a Turn>,
     include_flows: bool,
 ) -> Scoped {
     let mut scoped = Scoped::default();
@@ -2434,12 +2541,13 @@ fn scoped(
 
 // The pull requests merged inside the range, each with its Turns from any day up to its merge. A
 // cohort branch is read whole, so a damaged Turn on it refuses the summary whatever its date.
-fn cohort(
+fn cohorts(
     conn: &Connection,
     query: &UsageQuery,
     attribution: &Attribution<'_>,
     bounds: Option<(i64, i64)>,
-) -> Result<Cohort, UsageFailure> {
+    tools: &[Option<&str>],
+) -> Result<Vec<Cohort>, UsageFailure> {
     let cohort_bounds = match query.range {
         DateRange::All => bounds.map(|(start, _)| (start, query.today.0)),
         DateRange::Between { .. } => bounds,
@@ -2459,7 +2567,7 @@ fn cohort(
         .map(|pull_request| pull_request.id.as_str())
         .collect();
     // Each group keeps its first Turn's store order, where the page adds it to its Map.
-    let mut groups = Vec::new();
+    let mut groups: Vec<Vec<_>> = tools.iter().map(|_| Vec::new()).collect();
     if let (Some(read), Filter::Value { value: repository }) = (attribution.read, &query.repository)
     {
         for pull_request in &read.pull_requests {
@@ -2477,12 +2585,19 @@ fn cohort(
                 repository: repository.clone(),
                 branch: branch.to_string(),
             };
-            let mut group = None;
+            let mut branch_groups: Vec<_> = tools.iter().map(|_| None).collect();
             read_turns(conn, &scan, |turn| {
                 let linked = attribution
                     .of_turn(&turn)
                     .is_ok_and(|candidate| ptr::eq(candidate, pull_request));
-                if query.selects(&turn.row) && linked {
+                if !linked || !query.selects_location(&turn.row) {
+                    return;
+                }
+                let fact = Fact::on(&turn.row, calendar_date(query.zone.day(turn.instant)));
+                for (&tool, group) in tools.iter().zip(&mut branch_groups) {
+                    if !admits_runtime(tool, &turn.row.runtime) {
+                        continue;
+                    }
                     let (_, linked) = group.get_or_insert_with(|| {
                         let row = &turn.row;
                         let first = (
@@ -2492,17 +2607,25 @@ fn cohort(
                         );
                         (first, Linked::new(pull_request))
                     });
-                    linked.add(&Fact::on(
-                        &turn.row,
-                        calendar_date(query.zone.day(turn.instant)),
-                    ));
+                    linked.add(&fact);
                 }
             })?;
-            groups.extend(group);
+            for (groups, group) in groups.iter_mut().zip(branch_groups) {
+                groups.extend(group);
+            }
         }
     }
-    groups.sort_by(|(first, _), (other, _)| first.cmp(other));
-    let costs: Vec<Linked> = groups.into_iter().map(|(_, linked)| linked).collect();
+    Ok(groups
+        .into_iter()
+        .map(|mut groups| {
+            groups.sort_by(|(first, _), (other, _)| first.cmp(other));
+            let costs = groups.into_iter().map(|(_, linked)| linked).collect();
+            cohort(eligible.len(), costs)
+        })
+        .collect())
+}
+
+fn cohort(merged: usize, costs: Vec<Linked>) -> Cohort {
     // A group whose every Turn is unpriced has no primary tool and is not priced.
     let mut priced: Vec<Priced> = costs
         .iter()
@@ -2525,14 +2648,14 @@ fn cohort(
             .total_cmp(&other.cost)
             .then(priced.number.cmp(&other.number))
     });
-    Ok(Cohort {
-        merged: eligible.len(),
+    Cohort {
+        merged,
         with_usage: costs.len(),
         unpriced: costs.len() - priced.len(),
         partial: priced.iter().any(|priced| priced.lower_bound),
         costs,
         priced,
-    })
+    }
 }
 
 // The selection's Turns inside the range, split by what they name; together they are the figures'
@@ -2593,9 +2716,9 @@ fn work_items(
     conn: &Connection,
     query: &UsageQuery,
     loaded: &WorkItemFields,
-    bounds: Option<(i64, i64)>,
-    turns: &[Turn],
-) -> Result<WorkItems, UsageFailure> {
+    selection: &Selection,
+    tools: &[Option<&str>],
+) -> Result<Vec<WorkItems>, UsageFailure> {
     let by_ref: HashMap<&str, usize> = loaded
         .refs
         .iter()
@@ -2608,15 +2731,6 @@ fn work_items(
         }?;
         by_ref.get(reference.as_str()).copied()
     };
-    let mut parents: Vec<ParentTally> = loaded
-        .parents
-        .iter()
-        .map(|group| ParentTally {
-            matched_children: group.children.as_ref().map(|_| 0),
-            tally: group.children.as_ref().map(|_| Tally::default()),
-            matched: HashSet::new(),
-        })
-        .collect();
     // A child in two groups counts toward the later one.
     let child_parents: HashMap<usize, usize> = loaded
         .parents
@@ -2630,48 +2744,70 @@ fn work_items(
                 .map(move |child| (*child, parent))
         })
         .collect();
-    let mut lines = Lines::default();
-    for turn in turns {
+    let mut answers: Vec<WorkItems> = tools
+        .iter()
+        .map(|_| WorkItems {
+            lines: Lines::default(),
+            all: ItemTallies::default(),
+            selected: loaded.start_type.map(|_| ItemTallies::default()),
+            joined: 0,
+            parents: loaded
+                .parents
+                .iter()
+                .map(|group| ParentTally {
+                    matched_children: group.children.as_ref().map(|_| 0),
+                    tally: group.children.as_ref().map(|_| Tally::default()),
+                    matched: HashSet::new(),
+                })
+                .collect(),
+        })
+        .collect();
+    for turn in &selection.turns {
         let day = query.zone.day(turn.instant);
-        if !in_bounds(bounds, day) {
+        if !in_bounds(selection.bounds, day) {
             continue;
         }
         let row = &turn.row;
         let fact = Fact::on(row, calendar_date(day));
-        match item_of(row) {
-            Some(item) => {
-                if let Some(parent) = child_parents.get(&item).map(|parent| &mut parents[*parent]) {
-                    if let Some(tally) = &mut parent.tally {
-                        tally.add(&fact);
+        let item = item_of(row);
+        for (&tool, answer) in tools.iter().zip(&mut answers) {
+            if !admits_runtime(tool, &row.runtime) {
+                continue;
+            }
+            let WorkItems { lines, parents, .. } = answer;
+            match item {
+                Some(item) => {
+                    if let Some(parent) =
+                        child_parents.get(&item).map(|parent| &mut parents[*parent])
+                    {
+                        if let Some(tally) = &mut parent.tally {
+                            tally.add(&fact);
+                        }
+                        parent.matched.insert(item);
+                        parent.matched_children = Some(parent.matched.len());
                     }
-                    parent.matched.insert(item);
-                    parent.matched_children = Some(parent.matched.len());
+                    lines.work_items.add(&fact);
+                    if !loaded.items[item].delivered {
+                        lines.not_delivered.add(&fact);
+                    }
                 }
-                lines.work_items.add(&fact);
-                if !loaded.items[item].delivered {
-                    lines.not_delivered.add(&fact);
+                None if loaded.source == WorkItemSource::Jira
+                    || row.repository.as_ref().is_none_or(|repository| {
+                        !loaded
+                            .project_repositories
+                            .contains(&repository.to_lowercase())
+                    }) =>
+                {
+                    lines.other_repositories.add(&fact);
+                    lines
+                        .by_other_repository
+                        .entry(row.repository.clone())
+                        .add(&fact);
                 }
+                None => lines.no_work_item.add(&fact),
             }
-            None if loaded.source == WorkItemSource::Jira
-                || row.repository.as_ref().is_none_or(|repository| {
-                    !loaded
-                        .project_repositories
-                        .contains(&repository.to_lowercase())
-                }) =>
-            {
-                lines.other_repositories.add(&fact);
-                lines
-                    .by_other_repository
-                    .entry(row.repository.clone())
-                    .add(&fact);
-            }
-            None => lines.no_work_item.add(&fact),
         }
     }
-    let mut all = ItemTallies::default();
-    let mut selected = loaded
-        .start_type
-        .map(|start_type| (start_type, ItemTallies::default()));
     let names_cohort = loaded
         .refs
         .iter()
@@ -2694,26 +2830,29 @@ fn work_items(
             let Some(item) = item_of(row).filter(|item| loaded.items[*item].in_cohort) else {
                 return;
             };
-            if !query.selects(row) {
+            if !query.selects_location(row) {
                 return;
             }
             let key = &loaded.items[item].key;
             let fact = Fact::on(row, calendar_date(query.zone.day(turn.instant)));
-            all.add(item, key, &fact);
-            if let Some((start_type, tallies)) = &mut selected {
-                if row.start_type.unwrap_or(StartType::Unattributed) == *start_type {
-                    tallies.add(item, key, &fact);
+            for (&tool, answer) in tools.iter().zip(&mut answers) {
+                if !admits_runtime(tool, &row.runtime) {
+                    continue;
+                }
+                answer.all.add(item, key, &fact);
+                if let Some(tallies) = &mut answer.selected {
+                    if Some(row.start_type.unwrap_or(StartType::Unattributed)) == loaded.start_type
+                    {
+                        tallies.add(item, key, &fact);
+                    }
                 }
             }
         })?;
     }
-    Ok(WorkItems {
-        lines,
-        joined: all.per_item.entries.len(),
-        all,
-        selected: selected.map(|(_, tallies)| tallies),
-        parents,
-    })
+    for answer in &mut answers {
+        answer.joined = answer.all.per_item.entries.len();
+    }
+    Ok(answers)
 }
 
 #[cfg(test)]

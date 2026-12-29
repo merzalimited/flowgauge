@@ -1,17 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
-import vm from 'node:vm';
+import { loadPage, pageSource } from './page-source.mjs';
+import { closeTo } from './test-numbers.mjs';
 
-const source = readFileSync(resolve('src/script/02c-transition-flow.js'), 'utf8');
-const { computeFlowFromTransitions } = vm.runInNewContext(`${source}\n;({ computeFlowFromTransitions })`);
-
-// Preserve the numeric-only contract and tolerance of Playwright's toBeCloseTo.
-function closeTo(actual, expected, digits) {
-  assert.equal(typeof actual, 'number');
-  assert.ok(Math.abs(actual - expected) < 0.5 * 10 ** -digits);
-}
+const source = pageSource(['02c-transition-flow']);
+const { computeFlowFromTransitions } = loadPage(source, ['computeFlowFromTransitions']).page;
 
 test('clean linear flow: To Do -> In Progress -> Done', () => {
   const D = (m, d) => Date.UTC(2025, m - 1, d);

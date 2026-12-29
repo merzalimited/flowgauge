@@ -1,9 +1,6 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
-import vm from 'node:vm';
-import { PIECES } from '../build-concat.mjs';
+import { loadPage, pageSource } from './page-source.mjs';
 
 process.env.TZ = 'Europe/London';
 
@@ -23,15 +20,10 @@ process.env.TZ = 'Europe/London';
 //   mean = 0 → stalled
 //   < 7 full weeks → null (insufficient data)
 
-const sources = PIECES.filter(name => [
-  'script/00-safe-html.js', 'script/10b-mc-presentation.js', 'script/19-cycle-time-card.js', 'script/20-helpers.js',
-].includes(name)).map(name => readFileSync(resolve('src', name), 'utf8')).join('\n');
-const context = vm.createContext({});
-vm.runInContext(sources, context);
-const { computeMCThroughputCoV, bucketDailyToWeekly, computeWeeklyThroughputStability } = vm.runInContext(
-  '({ computeMCThroughputCoV, bucketDailyToWeekly, computeWeeklyThroughputStability })', context);
-
-const plain = value => structuredClone(value);
+const sources = pageSource(['00-safe-html', '10b-mc-presentation', '19-cycle-time-card', '20-helpers']);
+const { computeMCThroughputCoV, bucketDailyToWeekly, computeWeeklyThroughputStability } = loadPage(
+  sources, ['computeMCThroughputCoV', 'bucketDailyToWeekly', 'computeWeeklyThroughputStability'],
+).page;
 
 describe('throughput stability chip', () => {
   // computeMCThroughputCoV is basis-agnostic (pure CoV over whatever array it's fed); these arrays are
@@ -93,19 +85,19 @@ describe('throughput stability chip', () => {
 
   test('bucketDailyToWeekly: sums 7-day chunks in chronological order', () => {
     const r = bucketDailyToWeekly([1, 1, 1, 1, 1, 1, 1, 2, 2, 2, 2, 2, 2, 2]); // two exact weeks
-    assert.deepStrictEqual(plain(r), [7, 14]);
+    assert.deepStrictEqual(structuredClone(r), [7, 14]);
   });
 
   test('bucketDailyToWeekly: aligns to the END — the oldest partial week is dropped, recent weeks stay whole', () => {
     // 16 days = 2 days remainder + 2 full weeks. The remainder must come off the
     // OLDEST end; a partial bucket would fake a slow week and recency matters.
     const r = bucketDailyToWeekly([9, 9, 1, 1, 1, 1, 1, 1, 1, 2, 2, 2, 2, 2, 2, 2]);
-    assert.deepStrictEqual(plain(r), [7, 14]); // the two leading 9s (oldest partial) are gone
+    assert.deepStrictEqual(structuredClone(r), [7, 14]); // the two leading 9s (oldest partial) are gone
   });
 
   test('bucketDailyToWeekly: fewer than 7 days → empty array', () => {
     const r = bucketDailyToWeekly([4, 4, 4, 4, 4, 4]);
-    assert.deepStrictEqual(plain(r), []);
+    assert.deepStrictEqual(structuredClone(r), []);
   });
 
   test('a metronome weekday team is STABLE weekly even though its daily CoV reads unstable', () => {
@@ -134,7 +126,7 @@ describe('throughput stability chip', () => {
     const r = computeWeeklyThroughputStability(daily);
     assert.strictEqual(r.level, 'stable');
     assert.strictEqual(r.pct, 0);
-    assert.deepStrictEqual(plain(r.weeks), Array(10).fill(10)); // 10 weekly buckets of 10
+    assert.deepStrictEqual(structuredClone(r.weeks), Array(10).fill(10)); // 10 weekly buckets of 10
   });
 
   test('computeWeeklyThroughputStability: stalled on the DAILY 7-day floor (10 all-zero days)', () => {
@@ -154,7 +146,7 @@ describe('throughput stability chip', () => {
       tiny: computeWeeklyThroughputStability([3, 3, 3]),
     };
     assert.strictEqual(r.empty.level, null);
-    assert.deepStrictEqual(plain(r.empty.weeks), []);
+    assert.deepStrictEqual(structuredClone(r.empty.weeks), []);
     assert.strictEqual(r.tiny.level, null); // 3 days: not stalled (non-zero), not gradeable
   });
 });

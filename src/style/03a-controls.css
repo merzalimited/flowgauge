@@ -26,7 +26,7 @@
   .btn-ghost { border-color: var(--border); color: var(--text-dim); }
   .btn-ghost:hover:not(:disabled, [aria-disabled="true"], [aria-pressed="true"], [aria-checked="true"]) { color: var(--text); border-color: var(--text-dim); }
   .btn-ghost:active:not(:disabled, [aria-disabled="true"]) { background: var(--surface-2); }
-  .btn-ghost[aria-pressed="true"], .btn-ghost[aria-checked="true"] { background: var(--accent-tint); border-color: var(--accent-text); color: var(--accent-text); }
+  .btn-ghost[aria-pressed="true"], .btn-ghost[aria-checked="true"] { background: var(--selection-tint); border-color: var(--selection-ink); color: var(--selection-ink); }
   .btn-primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
   .btn-primary:hover:not(:disabled, [aria-disabled="true"], [aria-pressed="true"]) { background: var(--accent-hover); border-color: var(--accent-hover); }
   .btn-primary:active:not(:disabled, [aria-disabled="true"]) { background: var(--accent-pressed); border-color: var(--accent-pressed); }
@@ -34,14 +34,14 @@
   /* Square from equal minimums (aspect-ratio yields to a narrow glyph), level with the labelled buttons. */
   .btn-icon { position: relative; padding: var(--space-1); color: var(--text-dim);
     min-inline-size: calc(1.2em + 2 * var(--space-1) + 2px); min-block-size: calc(1.2em + 2 * var(--space-1) + 2px); }
-  .btn-icon:not(.info-btn, .tt-close)::after, .cause-chip-remove::after, .file-chip__eject::after {
+  .btn-icon:not(.info-btn, .tt-close)::after, .cause-chip-remove::after, .file-chip__eject::after, .usage-view-actions button::after {
     content: ''; position: absolute; left: 50%; top: 50%;
     width: max(100%, var(--space-5)); height: max(100%, var(--space-5));
     transform: translate(-50%, -50%);
   }
   .btn-icon:hover:not(:disabled, [aria-disabled="true"], [aria-pressed="true"]) { color: var(--text); }
   .btn-icon:active:not(:disabled, [aria-disabled="true"]) { background: var(--surface-2); }
-  .btn-icon[aria-pressed="true"] { background: var(--accent-tint); color: var(--accent-text); }
+  .btn-icon[aria-pressed="true"] { background: var(--selection-tint); color: var(--selection-ink); }
   /* A native 24px box: the shared copy button on chart cards, in every theme. */
   .chart-copy-btn { min-inline-size: var(--space-5); min-block-size: var(--space-5); }
   .btn-danger { color: var(--bad); border-color: var(--bad); }
@@ -54,7 +54,7 @@
   .local-pill, .mc-stability-chip, .mc-bydate-mark, .bd-legend-chip, .coach-sev-tag, .coach-planned-tag, .export-tag,
   .detail-age-band, .snapshot-row.current .snapshot-name::after,
   .blocker-cluster-row::after, #phoneIntegrityCue,
-  .kpi-chip, .lt-chip, .inferred-badge, .restore-btn, .chart-date-btn, .limit-chip,
+  .kpi-chip, .lt-chip, .inferred-badge, .restore-btn, .chart-date-btn, .quality-partial, .limit-chip,
   .filter-pill, .hidden-chip, .cause-chip, .file-chip, .board-switcher-source, .usage-pr-freshness {
     display: inline-flex; align-items: center; gap: var(--space-1);
     padding: var(--space-1) var(--space-2);
@@ -62,7 +62,7 @@
     background: var(--surface-2); color: var(--text);
   }
   /* Tones: fill, edge and ink together. */
-  .inferred-badge, .restore-btn, .cause-chip-tag, .filter-pill.chart-date, .snapshot-row.current .snapshot-name::after {
+  .inferred-badge, .restore-btn, .cause-chip-tag, .snapshot-row.current .snapshot-name::after {
     background: var(--accent-tint); border-color: rgb(var(--accent-rgb) / 0.3); color: var(--accent-text); }
   .local-pill { color: var(--good); }
   .inferred-badge.confirmed { background: var(--surface-2); border-color: var(--border); color: var(--good); }
@@ -75,7 +75,7 @@
   .coach-alert .coach-sev-tag, .mc-stability-unstable, .mc-bydate.p-low .mc-bydate-mark {
     background: var(--bad); border-color: var(--bad); color: var(--standard-bg); }
   .coach-warn .coach-sev-tag, .mc-stability-variable, .mc-stability-stalled, .mc-bydate.p-mid .mc-bydate-mark {
-    background: transparent; border-color: var(--warn); color: var(--warn); }
+    background: transparent; border-color: var(--warn-edge); color: var(--warn); }
   .mc-stability-stable, .mc-bydate.p-high .mc-bydate-mark { color: var(--text-dim); }
   /* The drawing inside a verdict mark or a limitation chip is fixed at 13px and weight 2.6, so it stays legible beside 2xs type. */
   .coach-sev-tag .icon, .mc-bydate-mark .icon, .mc-stability-chip .icon, .limit-chip .icon { width: 13px; height: 13px; stroke-width: 2.6; }
@@ -83,11 +83,11 @@
   .snapshot-btn .count, .coach-count {
     min-width: var(--space-4); padding: 0 var(--space-1); border-radius: var(--r-pill); text-align: center; }
   /* Interactive. Hover is the edge only: a heavier fill would cost the accent label its contrast. */
-  .local-pill, .kpi-chip, .lt-chip, .inferred-badge, .restore-btn, .chart-date-btn, .limit-chip { cursor: pointer;
+  .local-pill, .kpi-chip, .lt-chip, .inferred-badge, .restore-btn, .chart-date-btn, .quality-partial, .limit-chip { cursor: pointer;
     transition: background-color var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease); }
   .kpi-chip[aria-pressed="false"], .lt-chip[aria-pressed="false"] { background: transparent; color: var(--text-faint); }
-  .lt-chip[aria-pressed="true"] { border-color: var(--accent-text); }
-  :where(.local-pill, .kpi-chip, .lt-chip, .inferred-badge, .restore-btn, .chart-date-btn, .limit-chip):hover:not(:disabled) { border-color: var(--text-dim); }
+  .lt-chip[aria-pressed="true"] { border-color: var(--selection-ink); }
+  :where(.local-pill, .kpi-chip, .lt-chip, .inferred-badge, .restore-btn, .chart-date-btn, .quality-partial, .limit-chip):hover:not(:disabled) { border-color: var(--text-dim); }
   /* An active chip's site rule outranks the :where() above, so its hover is restated at full specificity. */
   .kpi-chip.active:hover:not(:disabled), .lt-chip[aria-pressed="true"]:hover:not(:disabled),
   .chart-date-btn.is-active:hover:not(:disabled), .chart-date-clear:hover:not(:disabled) {
@@ -96,7 +96,7 @@
   .inferred-badge:hover:not(:disabled), .restore-btn:hover:not(:disabled) { border-color: rgb(var(--accent-rgb) / 0.6); }
   .inferred-badge.confirmed:hover:not(:disabled) { border-color: var(--text-dim); }
   .local-pill:disabled, .kpi-chip:disabled, .lt-chip:disabled, .inferred-badge:disabled, .restore-btn:disabled, .chart-date-btn:disabled,
-  .chart-date-clear:disabled, .limit-chip:disabled {
+  .chart-date-clear:disabled, .quality-partial:disabled, .limit-chip:disabled {
     opacity: var(--disabled-opacity); cursor: default; }
   /* Limitation: a quiet mark at the foot of the tile whose figure it qualifies, never a verdict tone. */
   .limit-row { margin-top: var(--space-2); }
@@ -119,10 +119,9 @@
   :where(.tab-strip button, .viewmode-toggle button, .period-toggle button, .kpi-seg button, .coach-view-btn):hover:not(:disabled, .active, .is-active) { color: var(--text); }
   .tab-strip button:disabled, .viewmode-toggle button:disabled, .period-toggle button:disabled, .kpi-seg button:disabled, .coach-view-btn:disabled {
     opacity: var(--disabled-opacity); cursor: default; }
-  .tab-strip button.active, .coach-view-btn.is-active {
-    background: var(--surface); color: var(--accent-text); box-shadow: var(--shadow-raised), var(--ring-selected); }
-  .viewmode-toggle button.active, .period-toggle button.active {
-    background: var(--accent); color: var(--on-accent); box-shadow: var(--ring-selected); }
+  .coach-view-btn.is-active, .viewmode-toggle button.active, .period-toggle button.active,
+  .kpi-seg:not([data-kpi-seg="sle-confidence"]) button.active {
+    background: var(--segment-tint); color: var(--selection-ink); box-shadow: var(--ring-selected); }
   .period-toggle {
     display: flex; gap: var(--space-1);
     padding: var(--space-1);
@@ -288,17 +287,12 @@
   }
   /* Transparent hit-slop so the 18px control clears ~34px without changing layout. */
   .filter-pill .pill-x::before { content: ''; position: absolute; inset: calc(-1 * var(--space-2)); }
-  .filter-pill.date { border-color: rgb(var(--accent-rgb) / 0.3); }
-  /* Blue to match the pill's blue tint — was --accent-3 (the same coral as --bad),
-     which made "date" read like a warning. Semantic red is reserved for bad/waste. */
-  .filter-pill.date .pill-key { color: var(--accent-text); }
-  .filter-pill.chart-date { border-color: var(--accent); }
-  .filter-pill.chart-date .pill-key {
-    color: var(--accent-text);
-    text-transform: none;
-    letter-spacing: 0;
-  }
-  .filter-pill.chart-date .pill-x { color: var(--accent-text); }
+  .filter-pill.date, .filter-pill.chart-date {
+    background: var(--selection-tint); border-color: var(--selection-ink); color: var(--selection-ink); }
+  .filter-pill.date .pill-key, .filter-pill.chart-date .pill-key,
+  .filter-pill.date .pill-x, .filter-pill.chart-date .pill-x { color: var(--selection-ink); }
+  .filter-pill:is(.date, .chart-date) .pill-x:focus-visible { outline-color: var(--selection-ink); }
+  .filter-pill.chart-date .pill-key { text-transform: none; letter-spacing: 0; }
   /* Filters & Settings — left slide-in DRAWER (was a top <details> collapsible).
      Non-modal: no backdrop, the dashboard stays live behind it; closes via X / Esc /
      the header toggle. position:fixed lifts it out of #dashboardContent flow even

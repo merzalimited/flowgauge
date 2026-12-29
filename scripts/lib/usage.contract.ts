@@ -29,10 +29,10 @@ declare const usageContractSummary: UsageSummary;
 const aggregate = usageContractSummary.figures;
 const disclosure: ''|SafeHtml = usageOutputDisclosure(aggregate.total);
 const unpricedDisclosure: ''|SafeHtml = usageUnpricedDisclosure(aggregate.total);
-const figure: SafeHtml = usageCostFigure(aggregate.total.cost, aggregate.total);
+const figure: SafeHtml = usageCostAmount(aggregate.total.cost, aggregate.total);
 usageTokensNote(aggregate.total);
 usageRenderTokenNotes(aggregate, '');
-usageRenderTables(aggregate, '', '');
+usageRenderPeriodTable(aggregate, '');
 usageRenderRepository(usageContractSummary, '');
 usageRenderCharts(aggregate, null, null);
 usageRenderComparison(aggregate, usagePrepareComparison(usageContractSummary));
@@ -43,14 +43,14 @@ const reduced: UsageCostSummary = {
   outputUnrecorded: 0,
   chargesUnlogged: 0,
 };
-usageCostFigure(0, reduced);
+usageCostAmount(0, reduced);
 usageTokensNote(reduced);
 // @ts-expect-error Provenance counters remain numeric through the actual disclosure body.
 usageOutputDisclosure({ ...aggregate.total, outputRecovered: '1' });
 // @ts-expect-error Output-missing counters cannot be absent on a summary.
-usageCostFigure(0, { turns: 1, unpriced: { count: 0 }, unreportedCache: 0, chargesUnlogged: 0 });
+usageCostAmount(0, { turns: 1, unpriced: { count: 0 }, unreportedCache: 0, chargesUnlogged: 0 });
 // @ts-expect-error The daily average needs its nonempty-selection invariant before rendering.
-usageCostFigure(aggregate.averageCostPerDay, aggregate.total);
+usageCostAmount(aggregate.averageCostPerDay, aggregate.total);
 // @ts-expect-error A nullable daily breakdown cannot be passed directly to day chart rendering.
 usageRenderTrendCharts(aggregate, aggregate.days);
 const average: number|null = aggregate.averageCostPerDay;
@@ -59,17 +59,6 @@ const ratio: number|null = aggregate.cacheHitRatio;
 const knownAverage: number = aggregate.averageCostPerDay;
 // @ts-expect-error No prompt tokens means the cache ratio is unavailable.
 const knownRatio: number = aggregate.cacheHitRatio;
-const joined = usageContractSummary.workItems;
-if (joined) {
-  const lineCaption = 'Usage in this selection, inside the range';
-  const emptyMessage = 'No usage recorded in this range. Widen the range or pick All time.';
-  const workItemLines: SafeHtml = usageWorkItemLines(joined.lines, joined.projectRepositories, 'github', lineCaption, emptyMessage);
-  const jiraLines: SafeHtml = usageWorkItemLines(joined.lines, joined.projectRepositories, 'jira', lineCaption, emptyMessage);
-  // @ts-expect-error Work-item sources accept only the supported attribution policies.
-  usageWorkItemLines(joined.lines, joined.projectRepositories, 'azure', lineCaption, emptyMessage);
-  // @ts-expect-error Actual join line consumers require numeric tally counters.
-  usageWorkItemLines({ ...joined.lines, workItems: { ...joined.lines.workItems, turns: '1' } }, joined.projectRepositories, 'github', lineCaption, emptyMessage);
-}
 const loadedSource: UsageWorkItemSource|null = usageWorkItemSource();
 const loadedItems: UsageWorkItem[] = usageLoadedWorkItems();
 const usageContractClaudeEpoch: UsageClaudePriceEpoch = { effectiveFrom: '2026-10-17', input: 3, output: 15, cacheRead: 0.3, cacheWrite5m: 3.75, cacheWrite1h: 6 };
@@ -86,7 +75,7 @@ usageContractTally.unpriced.reasons['missing-price'] = 1;
 
 const usageContractFilters: UsageFilter[] = [USAGE_FILTER_ALL, 'github.com/owner/repo', null];
 const usageContractRuntimeFilters: UsageRuntimeFilter[] = [USAGE_FILTER_ALL, 'codex'];
-const usageContractPresets: UsageRange['preset'][] = ['7d', '9d', '30d', 'all', 'from', 'between'];
+const usageContractPresets: UsageRange['preset'][] = ['7d', '14d', '30d', 'all', 'from', 'between'];
 const usageContractModes: UsageState['compare']['mode'][] = ['off', 'previous', 'between'];
 const usageContractCompare: UsageState['compare'] = { mode: 'previous', from: null, to: null };
 usageQueryFilter(USAGE_FILTER_ALL);

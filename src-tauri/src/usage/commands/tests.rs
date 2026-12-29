@@ -3,7 +3,10 @@ use std::fs;
 use std::path::PathBuf;
 
 use crate::test_support::TempDir;
-use crate::usage::test_support::{fixture_home, regenerate_into, store_text, write};
+use crate::usage::test_support::{
+    expected_file, fixture_home, no_codex, pause_recording, regenerate_into, store_text, turn_line,
+    write,
+};
 use serde_json::json;
 use tauri_plugin_dialog::FilePath;
 
@@ -748,6 +751,67 @@ fn an_open_line_prints_no_timings_measured_for_another_open() {
     }
 }
 
+#[test]
+fn summary_returns_all_tool_slices() {
+    use serde_json::Value;
+
+    let (_tmp, file) = synthesised_store(90, 9);
+    let lock = Mutex::new(());
+    let last_read = Mutex::new(None);
+    let check = |query: &Value, expected: [(Option<&str>, u64, f64); 4]| {
+        let selection = serde_json::from_value(query.clone()).unwrap();
+        let wire = summary_measured(&lock, &file, &selection, None, &last_read).unwrap();
+        let answer: Value = serde_json::from_str(&wire).unwrap();
+        let others = answer["toolSummaries"]
+            .as_array()
+            .expect("toolSummaries must include every other tool selection");
+        assert_eq!(others.len(), 3);
+        for (runtime, turns, input) in expected {
+            let summary = if json!(runtime) == query["runtime"] {
+                &answer
+            } else {
+                let pair = others
+                    .iter()
+                    .find(|pair| pair[0] == json!(runtime))
+                    .unwrap_or_else(|| panic!("missing summary for {runtime:?}"));
+                &pair[1]
+            };
+            let total = &summary["figures"]["total"];
+            assert_eq!(total["turns"], turns, "{runtime:?}");
+            assert_eq!(
+                total["tokens"]["input"].as_f64(),
+                Some(input),
+                "{runtime:?}"
+            );
+        }
+    };
+
+    // Turns 60 through 89 have 1,060 through 1,089 input tokens, every third Turn per tool.
+    let month = [
+        (None, 30, 32_235.0),
+        (Some("claude-code"), 10, 10_735.0),
+        (Some("codex"), 10, 10_745.0),
+        (Some("antigravity"), 10, 10_755.0),
+    ];
+    let mut query = default_query_json(json!(20));
+    check(&query, month);
+    query["runtime"] = json!("codex");
+    check(&query, month);
+
+    // September 30 has Turn 60 and a Codex allowance reading without a Codex Turn.
+    let mut day = default_query_json(json!(20));
+    day["range"]["to"] = json!("2026-09-30");
+    check(
+        &day,
+        [
+            (None, 1, 1_060.0),
+            (Some("claude-code"), 1, 1_060.0),
+            (Some("codex"), 0, 0.0),
+            (Some("antigravity"), 0, 0.0),
+        ],
+    );
+}
+
 // An ordinary open of a busy store: 20,000 Turns over 90 days in 400 sessions, with the page's
 // default selection, whose sessions are cut to 20.
 #[test]
@@ -1296,6 +1360,732 @@ fn the_registered_usage_page_answers_a_page_busy_and_a_malformed_list() {
         refused.as_ref().is_some_and(Value::is_string),
         "a malformed list is refused with a message: {refused:?}"
     );
+}
+
+// Mutation: call `listen` before the run.
+#[test]
+fn a_refused_regenerate_never_listens() {
+    let (tmp, home) = fixture_home();
+    let data = tmp.0.join("data");
+    let telemetry = TelemetryListener::default();
+    let listens = std::cell::Cell::new(0);
+    let refusal = |trigger| {
+        let Err(error) = regenerate_then_listen(
+            &home.join(".claude"),
+            &no_codex(&home),
+            &home,
+            &data,
+            None,
+            trigger,
+            &telemetry,
+            |_| listens.set(listens.get() + 1),
+        ) else {
+            panic!("the run is refused");
+        };
+        serde_json::to_value(error).unwrap()
+    };
+    assert_eq!(
+        refusal(RegenerateTrigger::Launch),
+        json!({ "kind": "not-started" })
+    );
+    assert!(!data.exists(), "a launch with no history reads nothing");
+
+    let empty = tmp.0.join("empty-claude");
+    fs::create_dir_all(empty.join("projects")).unwrap();
+    regenerate_into(&empty, &home, &data, None);
+    pause_recording(&data);
+    let stored = store_text(&data);
+    for trigger in [
+        RegenerateTrigger::Launch,
+        RegenerateTrigger::Open,
+        RegenerateTrigger::Press,
+    ] {
+        assert_eq!(refusal(trigger), json!({ "kind": "recording-paused" }));
+    }
+    assert_eq!(store_text(&data), stored, "a paused run reads no log");
+    assert_eq!(listens.get(), 0);
+}
+
+// The page's `open` trigger, deserialized as the command receives it.
+fn open_trigger() -> RegenerateTrigger {
+    serde_json::from_value(json!("open")).unwrap()
+}
+
+// `usage_regenerate`'s body over the fixture home's Claude Code folder, its listener's start counted
+// in `listens`, so no port is opened. A refusal is answered as the page receives it.
+fn run_counted(
+    home: &Path,
+    data: &Path,
+    trigger: RegenerateTrigger,
+    telemetry: &TelemetryListener,
+    listens: &std::cell::Cell<u32>,
+) -> Result<(), serde_json::Value> {
+    regenerate_then_listen(
+        &home.join(".claude"),
+        &no_codex(home),
+        home,
+        data,
+        None,
+        trigger,
+        telemetry,
+        |_| listens.set(listens.get() + 1),
+    )
+    .map(|_| ())
+    .map_err(|error| serde_json::to_value(error).unwrap())
+}
+
+// Someone's own file named `usage-delete-ended` records no delete.
+// Mutations: `open` answers `not-started` with no history, as `launch` does; `deletion_ended`
+// counts anything at `usage-delete-ended`.
+#[test]
+fn the_first_open_reads_the_logs_and_then_listens_once() {
+    let (tmp, home) = fixture_home();
+    let data = tmp.0.join("data");
+    // The store as it stood at each start of the listener.
+    let mut listened = Vec::new();
+    regenerate_then_listen(
+        &home.join(".claude"),
+        &no_codex(&home),
+        &home,
+        &data,
+        None,
+        open_trigger(),
+        &TelemetryListener::default(),
+        |data_dir| listened.push(store_text(data_dir)),
+    )
+    .expect("the first open reads");
+    assert_eq!(listened, [expected_file(&home)]);
+
+    let (tmp, home) = fixture_home();
+    let data = tmp.0.join("data");
+    write(&data.join("usage-delete-ended"), "an earlier export");
+    let mut listened = Vec::new();
+    regenerate_then_listen(
+        &home.join(".claude"),
+        &no_codex(&home),
+        &home,
+        &data,
+        None,
+        open_trigger(),
+        &TelemetryListener::default(),
+        |data_dir| listened.push(store_text(data_dir)),
+    )
+    .expect("the first open reads beside a non-empty usage-delete-ended");
+    assert_eq!(
+        listened,
+        [expected_file(&home)],
+        "the first open beside a non-empty usage-delete-ended"
+    );
+}
+
+// A fresh listener stands for a restart, so only what is on disk can refuse the read.
+// Mutations: drop the `usage-deleted` check; call `listen` before the run.
+#[test]
+fn open_after_a_delete_reads_nothing_until_press() {
+    let (tmp, home) = fixture_home();
+    let data = tmp.0.join("data");
+    regenerate_into(&home.join(".claude"), &home, &data, None);
+    let delete = || {
+        delete_usage_data(
+            &Mutex::new(()),
+            &data,
+            &Arc::new(TelemetryListener::default()),
+        )
+        .expect("the delete succeeds")
+    };
+    delete();
+    assert_eq!(
+        fs::read(data.join("usage-deleted")).ok(),
+        Some(Vec::new()),
+        "the delete records itself in an empty usage-deleted file"
+    );
+
+    let listens = std::cell::Cell::new(0);
+    let run = |trigger| {
+        run_counted(
+            &home,
+            &data,
+            trigger,
+            &TelemetryListener::default(),
+            &listens,
+        )
+    };
+    assert_eq!(run(open_trigger()), Err(json!({ "kind": "not-started" })));
+    assert!(
+        !data.join(STORE_FILE).exists(),
+        "a refused open reads nothing"
+    );
+    assert_eq!(listens.get(), 0);
+    assert_eq!(run(RegenerateTrigger::Press), Ok(()));
+    assert_eq!(store_text(&data), expected_file(&home));
+    assert_eq!(listens.get(), 1);
+
+    delete();
+    assert_eq!(run(open_trigger()), Err(json!({ "kind": "not-started" })));
+    assert!(
+        !data.join(STORE_FILE).exists(),
+        "a refused open reads nothing"
+    );
+    assert_eq!(listens.get(), 1);
+}
+
+// new behaviour: history restored after a delete is neither migrated nor read by an extent read, a launch or an
+// opening. Mutation: `history_exists` or `open_store` ignores `usage-deleted`.
+#[test]
+fn a_backup_restored_after_a_delete_waits_for_press() {
+    let (tmp, home) = fixture_home();
+    let data = tmp.0.join("data");
+    regenerate_into(&home.join(".claude"), &home, &data, None);
+    delete_usage_data(
+        &Mutex::new(()),
+        &data,
+        &Arc::new(TelemetryListener::default()),
+    )
+    .expect("the delete succeeds");
+    fs::copy(LEGACY_STORE, data.join(USAGE_FILE)).unwrap();
+
+    assert_eq!(
+        extent_measured(
+            &Mutex::new(()),
+            &data.join(USAGE_FILE),
+            1,
+            &Mutex::new(None)
+        )
+        .map(|_| ()),
+        Err(UsageFailure::NoUsageFile),
+        "an extent read leaves the restored history alone"
+    );
+    assert!(!data.join(STORE_FILE).exists());
+
+    let listens = std::cell::Cell::new(0);
+    let run = |trigger| {
+        run_counted(
+            &home,
+            &data,
+            trigger,
+            &TelemetryListener::default(),
+            &listens,
+        )
+    };
+    for trigger in [RegenerateTrigger::Launch, open_trigger()] {
+        assert_eq!(run(trigger), Err(json!({ "kind": "not-started" })));
+        assert!(
+            !data.join(STORE_FILE).exists(),
+            "a refused run reads nothing"
+        );
+    }
+    assert_eq!(listens.get(), 0);
+
+    assert_eq!(run(RegenerateTrigger::Press), Ok(()));
+    assert_eq!(listens.get(), 1);
+    assert!(data.join("usage-migrated.json").exists());
+    // A Turn only the restored history holds: no log in the fixture home names it.
+    assert!(store_text(&data).contains("\"turnId\":\"req_legacy_opus\""));
+}
+
+// An earlier build's delete left `usage-migrated.json` and no `usage-deleted`.
+// Mutation: drop the `usage-migrated.json` check.
+#[test]
+fn open_after_an_earlier_build_deleted_a_migrated_store_reads_nothing() {
+    let (tmp, home) = fixture_home();
+    let data = tmp.0.join("data");
+    write(&data.join("usage-migrated.json"), "marker");
+    let listens = std::cell::Cell::new(0);
+    assert_eq!(
+        run_counted(
+            &home,
+            &data,
+            open_trigger(),
+            &TelemetryListener::default(),
+            &listens
+        ),
+        Err(json!({ "kind": "not-started" }))
+    );
+    assert!(
+        !data.join(STORE_FILE).exists(),
+        "a refused open reads nothing"
+    );
+    assert_eq!(listens.get(), 0);
+}
+
+// Mutation: create the marker with a write that follows a link.
+#[cfg(unix)]
+#[test]
+fn a_link_at_the_deletion_marker_refuses_the_delete_and_blocks_open() {
+    let (tmp, home) = fixture_home();
+    let data = tmp.0.join("data");
+    regenerate_into(&home.join(".claude"), &home, &data, None);
+    write(&data.join("usage-telemetry.jsonl"), "spool");
+    let target = tmp.0.join("outside");
+    write(&target, "outside");
+    std::os::unix::fs::symlink(&target, data.join("usage-deleted")).unwrap();
+    let store = fs::read(data.join(STORE_FILE)).unwrap();
+
+    let answer = delete_usage_data(
+        &Mutex::new(()),
+        &data,
+        &Arc::new(TelemetryListener::default()),
+    );
+
+    assert_eq!(
+        answer.map_err(|error| serde_json::to_value(error).unwrap()["kind"].clone()),
+        Err(json!("io"))
+    );
+    assert_eq!(fs::read(data.join(STORE_FILE)).unwrap(), store);
+    assert_eq!(
+        fs::read(data.join("usage-telemetry.jsonl")).unwrap(),
+        b"spool"
+    );
+    // With no store left, the link alone has to block the read.
+    fs::remove_file(data.join(STORE_FILE)).unwrap();
+    for name in ["usage.sqlite3-wal", "usage.sqlite3-shm"] {
+        let _ = fs::remove_file(data.join(name));
+    }
+    let listens = std::cell::Cell::new(0);
+    assert_eq!(
+        run_counted(
+            &home,
+            &data,
+            open_trigger(),
+            &TelemetryListener::default(),
+            &listens
+        ),
+        Err(json!({ "kind": "not-started" }))
+    );
+    assert!(
+        !data.join(STORE_FILE).exists(),
+        "a refused open reads nothing"
+    );
+    assert_eq!(listens.get(), 0);
+    assert_eq!(fs::read(&target).unwrap(), b"outside");
+}
+
+// The main store is gone and a `-shm` entry is left, so the store still refuses to open.
+// Mutation: drop the `usage-deleted` check.
+#[test]
+fn open_after_a_partial_delete_reads_nothing_and_never_listens() {
+    let (tmp, home) = fixture_home();
+    let data = tmp.0.join("data");
+    write(&data.join("usage.sqlite3"), "store");
+    write(&data.join("usage.sqlite3-wal"), "wal");
+    write(&data.join("usage.sqlite3-shm").join("inside.txt"), "inside");
+    write(&data.join("usage-telemetry.jsonl"), "spool");
+    let deleted = delete_usage_data(
+        &Mutex::new(()),
+        &data,
+        &Arc::new(TelemetryListener::default()),
+    );
+    assert_eq!(
+        deleted.map_err(|error| serde_json::to_value(error).unwrap()["file"].clone()),
+        Err(json!("usage.sqlite3-shm"))
+    );
+    assert!(!data.join(STORE_FILE).exists());
+
+    let listens = std::cell::Cell::new(0);
+    assert_eq!(
+        run_counted(
+            &home,
+            &data,
+            open_trigger(),
+            &TelemetryListener::default(),
+            &listens
+        ),
+        Err(json!({ "kind": "not-started" }))
+    );
+    assert_eq!(listens.get(), 0);
+    assert_eq!(
+        fs::read(data.join("usage.sqlite3-shm").join("inside.txt")).unwrap(),
+        b"inside"
+    );
+    assert_eq!(
+        open_store(&data).map(|_| ()),
+        Err(UsageFailure::UsageStoreCorrupt)
+    );
+}
+
+// A delete that cannot remove the store: the marker is written and `usage.sqlite3` survives.
+fn fail_to_delete(data: &Path) {
+    let deleted = crate::usage::delete_usage_data_with(
+        &Mutex::new(()),
+        data,
+        &Arc::new(TelemetryListener::default()),
+        |_| Err(std::io::ErrorKind::PermissionDenied.into()),
+    );
+    assert_eq!(
+        deleted.map_err(|error| serde_json::to_value(error).unwrap()["file"].clone()),
+        Err(json!("usage.sqlite3")),
+        "the delete fails on the store"
+    );
+}
+
+fn delete_all(data: &Path) {
+    delete_usage_data(
+        &Mutex::new(()),
+        data,
+        &Arc::new(TelemetryListener::default()),
+    )
+    .expect("the delete succeeds");
+}
+
+// One more Turn in a transcript of its own, so a read of the logs changes the store.
+fn add_transcript(home: &Path, transcript: &str, request_id: &str) {
+    let line = turn_line(
+        request_id,
+        "/nowhere/after",
+        "claude-opus-5",
+        json!(5),
+        "2026-09-12T10:00:00.000Z",
+    );
+    write(
+        &home.join(format!(".claude/projects/-after/{transcript}.jsonl")),
+        &(line + "\n"),
+    );
+}
+
+// An empty marker beside a store is also what an earlier build's delete left.
+// Mutation: drop the in-force check in `regenerate_on_request`.
+#[test]
+fn a_failed_delete_reads_nothing_and_never_listens_until_press() {
+    let (tmp, home) = fixture_home();
+    let data = tmp.0.join("data");
+    regenerate_into(&home.join(".claude"), &home, &data, None);
+    fail_to_delete(&data);
+    add_transcript(
+        &home,
+        "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb1",
+        "req-unread-1",
+    );
+    let stored = store_text(&data);
+
+    let listens = std::cell::Cell::new(0);
+    let run = |trigger| {
+        run_counted(
+            &home,
+            &data,
+            trigger,
+            &TelemetryListener::default(),
+            &listens,
+        )
+    };
+    for (case, trigger) in [
+        ("launch", RegenerateTrigger::Launch),
+        ("open", open_trigger()),
+    ] {
+        assert_eq!(
+            run(trigger),
+            Err(json!({ "kind": "delete-in-force" })),
+            "{case} after a failed delete"
+        );
+        assert_eq!(store_text(&data), stored, "{case} reads no log");
+        assert_eq!(listens.get(), 0, "{case} opens no listener");
+    }
+
+    assert_eq!(
+        run(RegenerateTrigger::Press),
+        Ok(()),
+        "press ends the delete"
+    );
+    assert!(
+        store_text(&data).contains("\"turnId\":\"req-unread-1\""),
+        "press reads the logs"
+    );
+    assert_eq!(listens.get(), 1, "press starts the listener");
+}
+
+// Mutation: call `end_deletion` before `regenerate`.
+#[test]
+fn a_refused_press_leaves_the_delete_in_force() {
+    let (tmp, home) = fixture_home();
+    let data = tmp.0.join("data");
+    regenerate_into(&home.join(".claude"), &home, &data, None);
+    fail_to_delete(&data);
+    pause_recording(&data);
+
+    let listens = std::cell::Cell::new(0);
+    let run = |trigger| {
+        run_counted(
+            &home,
+            &data,
+            trigger,
+            &TelemetryListener::default(),
+            &listens,
+        )
+    };
+    assert_eq!(
+        run(RegenerateTrigger::Press),
+        Err(json!({ "kind": "recording-paused" })),
+        "press while Recording is Paused"
+    );
+    assert_eq!(
+        run(RegenerateTrigger::Launch),
+        Err(json!({ "kind": "delete-in-force" })),
+        "launch after the refused press"
+    );
+    assert_eq!(listens.get(), 0, "nothing opens the listener");
+}
+
+// Mutations: ignore `end_deletion`'s error; drop its check after the rename (the hard link case);
+// drop its check of `usage-delete-ended` before the rename (the non-empty file case there); let a
+// non-empty `usage-deleted` go on to the rename (the first case).
+#[test]
+fn a_delete_that_cannot_be_ended_stays_in_force() {
+    let (tmp, home) = fixture_home();
+    let data = tmp.0.join("data");
+    regenerate_into(&home.join(".claude"), &home, &data, None);
+    let deleted = data.join("usage-deleted");
+    let ended = data.join("usage-delete-ended");
+
+    let listens = std::cell::Cell::new(0);
+    let run = |trigger| {
+        run_counted(
+            &home,
+            &data,
+            trigger,
+            &TelemetryListener::default(),
+            &listens,
+        )
+    };
+    let press_is_refused = |case: &str, marker: &str| {
+        assert_eq!(
+            run(RegenerateTrigger::Press).map_err(|error| error["kind"].clone()),
+            Err(json!("io")),
+            "press over {case}"
+        );
+        assert_eq!(
+            fs::read_to_string(&deleted).ok().as_deref(),
+            Some(marker),
+            "usage-deleted is untouched by a press over {case}"
+        );
+        assert_eq!(listens.get(), 0, "no listener opens over {case}");
+    };
+
+    write(&deleted, "someone's file");
+    press_is_refused("a non-empty usage-deleted", "someone's file");
+    assert!(
+        fs::symlink_metadata(&ended).is_err(),
+        "a non-empty usage-deleted is not moved"
+    );
+
+    write(&deleted, "");
+    fs::create_dir(&ended).unwrap();
+    assert_eq!(
+        run(RegenerateTrigger::Launch),
+        Err(json!({ "kind": "delete-in-force" })),
+        "launch with a folder at usage-delete-ended"
+    );
+    press_is_refused("a folder at usage-delete-ended", "");
+    assert!(ended.is_dir(), "the folder survives");
+
+    fs::remove_dir(&ended).unwrap();
+    write(&ended, "an earlier export");
+    press_is_refused("a non-empty usage-delete-ended", "");
+    assert_eq!(
+        fs::read(&ended).unwrap(),
+        b"an earlier export",
+        "the file at usage-delete-ended survives"
+    );
+
+    // POSIX rename between two links to one file succeeds and moves nothing.
+    #[cfg(unix)]
+    {
+        fs::remove_file(&ended).unwrap();
+        fs::hard_link(&deleted, &ended).unwrap();
+        press_is_refused("a hard link at usage-delete-ended", "");
+    }
+}
+
+// Mutations: omit `end_deletion`; save no rows in `regenerate`'s `StoreUpdate`.
+#[test]
+fn launches_refresh_again_after_a_delete_and_a_regenerate() {
+    let (tmp, home) = fixture_home();
+    let data = tmp.0.join("data");
+    regenerate_into(&home.join(".claude"), &home, &data, None);
+    delete_all(&data);
+
+    let listens = std::cell::Cell::new(0);
+    let run = |trigger| {
+        run_counted(
+            &home,
+            &data,
+            trigger,
+            &TelemetryListener::default(),
+            &listens,
+        )
+    };
+    assert_eq!(
+        run(RegenerateTrigger::Press),
+        Ok(()),
+        "press after a delete"
+    );
+    assert_eq!(listens.get(), 1, "press starts the listener");
+
+    for (transcript, request_id, listened) in [
+        ("bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb1", "req-after-1", 2),
+        ("bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb2", "req-after-2", 3),
+    ] {
+        add_transcript(&home, transcript, request_id);
+        let turn = format!("\"turnId\":\"{request_id}\"");
+        assert!(
+            !store_text(&data).contains(&turn),
+            "{request_id} is not read before the launch"
+        );
+        assert_eq!(
+            run(RegenerateTrigger::Launch),
+            Ok(()),
+            "launch for {request_id}"
+        );
+        assert!(
+            store_text(&data).contains(&turn),
+            "the launch reads {request_id}"
+        );
+        assert_eq!(
+            listens.get(),
+            listened,
+            "the launch for {request_id} starts the listener"
+        );
+    }
+}
+
+// The second Press moves the marker over the empty `usage-delete-ended` the first one left.
+// Mutation: make `deletion_in_force` false when `usage-delete-ended` exists.
+#[test]
+fn a_second_delete_after_a_regenerate_is_in_force_until_press() {
+    let (tmp, home) = fixture_home();
+    let data = tmp.0.join("data");
+    regenerate_into(&home.join(".claude"), &home, &data, None);
+    let listens = std::cell::Cell::new(0);
+    let run = |trigger| {
+        run_counted(
+            &home,
+            &data,
+            trigger,
+            &TelemetryListener::default(),
+            &listens,
+        )
+    };
+    delete_all(&data);
+    assert_eq!(
+        run(RegenerateTrigger::Press),
+        Ok(()),
+        "press after the first delete"
+    );
+
+    fail_to_delete(&data);
+    assert_eq!(
+        run(RegenerateTrigger::Launch),
+        Err(json!({ "kind": "delete-in-force" })),
+        "launch after the second delete"
+    );
+    assert_eq!(
+        run(RegenerateTrigger::Press),
+        Ok(()),
+        "press after the second delete"
+    );
+    assert_eq!(
+        run(RegenerateTrigger::Launch),
+        Ok(()),
+        "launch after the second press"
+    );
+}
+
+// Mutations: drop `deletion_ended` from `deletion_recorded`; drop it from `migration_pending`.
+#[test]
+fn an_ended_delete_still_reads_nothing_without_a_store_until_press() {
+    let (tmp, home) = fixture_home();
+    let data = tmp.0.join("data");
+    regenerate_into(&home.join(".claude"), &home, &data, None);
+    let listens = std::cell::Cell::new(0);
+    let run = |trigger| {
+        run_counted(
+            &home,
+            &data,
+            trigger,
+            &TelemetryListener::default(),
+            &listens,
+        )
+    };
+    delete_all(&data);
+    assert_eq!(
+        run(RegenerateTrigger::Press),
+        Ok(()),
+        "press after a delete"
+    );
+    fs::remove_file(data.join(STORE_FILE)).unwrap();
+    for name in ["usage.sqlite3-wal", "usage.sqlite3-shm"] {
+        let _ = fs::remove_file(data.join(name));
+    }
+
+    assert_eq!(
+        run(open_trigger()),
+        Err(json!({ "kind": "not-started" })),
+        "open with no store"
+    );
+    assert!(!data.join(STORE_FILE).exists(), "open creates no store");
+
+    fs::copy(LEGACY_STORE, data.join(USAGE_FILE)).unwrap();
+    assert_eq!(
+        run(RegenerateTrigger::Launch),
+        Err(json!({ "kind": "not-started" })),
+        "launch with a restored usage.jsonl"
+    );
+    assert!(!data.join(STORE_FILE).exists(), "launch creates no store");
+
+    assert_eq!(
+        run(RegenerateTrigger::Press),
+        Ok(()),
+        "press with a restored usage.jsonl"
+    );
+    assert!(
+        store_text(&data).contains("\"turnId\":\"req_legacy_opus\""),
+        "press migrates the restored history"
+    );
+}
+
+// The lock is held across the calls, so a body that did run would answer `busy` rather than read
+// this machine's logs. Mutation: default the argument to `Press`.
+#[test]
+fn the_registered_regenerate_refuses_a_missing_or_unknown_trigger() {
+    use serde_json::Value;
+
+    let tmp = TempDir::new("usage-regenerate-trigger");
+    let mut context = tauri::test::mock_context(tauri::test::noop_assets());
+    context.config_mut().app.app_directories_override = Some(
+        tauri::utils::config::AppDirectoriesOverride::Root(tmp.0.join("data")),
+    );
+    let app = tauri::test::mock_builder()
+        .manage(UsageState::default())
+        .invoke_handler(tauri::generate_handler![usage_regenerate])
+        .build(context)
+        .expect("the test app builds");
+    let webview = tauri::WebviewWindowBuilder::new(&app, "main", Default::default())
+        .build()
+        .expect("the main window builds");
+    let url = if cfg!(windows) {
+        "http://tauri.localhost/"
+    } else {
+        "tauri://localhost/"
+    };
+    let usage = app.state::<UsageState>();
+    let _running = usage.lock.lock().unwrap();
+    for body in [json!({}), json!({ "trigger": "nope" })] {
+        let refused = tauri::test::get_ipc_response(
+            &webview,
+            tauri::webview::InvokeRequest {
+                cmd: "usage_regenerate".into(),
+                callback: tauri::ipc::CallbackFn(0),
+                error: tauri::ipc::CallbackFn(1),
+                url: url.parse().unwrap(),
+                body: tauri::ipc::InvokeBody::Json(body.clone()),
+                headers: Default::default(),
+                invoke_key: tauri::test::INVOKE_KEY.to_string(),
+            },
+        )
+        .err();
+        assert!(
+            refused.as_ref().is_some_and(Value::is_string),
+            "{body} is refused with a message: {refused:?}"
+        );
+    }
 }
 
 // A cancelled save dialog answers nothing, so no export is written.

@@ -19,10 +19,10 @@ use super::{
     read_ci_saved, read_merged_pulls, read_repository_budget, repository_instant,
     repository_node_id, repository_refs_valid, rest_get, rest_path, safe_positive,
     settle_project_fetch, str_field, validate_repository_connection_response, with_cursor,
-    CiCacheNote, CiEvidence, CiPermissions, CiSubject, CiUpdate, ClosingPrReview, ClosingPrs,
+    CiCacheNote, CiEvidence, CiPermissions, CiSubject, CiUpdate, CiWindow, ClosingPrs,
     ConnectionRead, GithubFailure, GithubProjectProgress, GithubRepositoryChoice,
-    GithubRepositoryRef, GithubSession, Identity, LimitWait, MergedPull, OnRateLimit, PullCtx,
-    RepoPath, RepositoryBudget, RepositoryConnectionIdentity, RevertRecord, ReviewEvidence,
+    GithubRepositoryRef, GithubSession, Identity, LimitClock, OnRateLimit, PullCtx, RepoPath,
+    RepositoryBudget, RepositoryConnectionIdentity, RevertRecord, ReviewEvidence,
     DETAIL_PROGRESS_STEP, INSTALLATIONS_PAGE_CAP, JS_SAFE_INTEGER, REPOSITORY_REQUEST_CAP,
 };
 
@@ -490,13 +490,16 @@ async fn finish_repository_stage_one(
             .filter_map(|issue| issue.closing_prs.as_ref()),
     )?;
     let ci_permissions = read_ci_permissions(ctx).await?;
+    // Stage one can already report a budget stop against CI. Keep that same window for the
+    // merged read so a boundary merge cannot change eligibility between the two answers.
+    let window = CiWindow::at_read();
     let members: Vec<_> = cores
         .iter()
-        .map(|core| repository_ci_member(&core.repository.id, &core.issues, false))
+        .map(|core| repository_ci_member(&core.repository.id, &core.issues, false, &window))
         .collect();
     let quality_limits = repository_quality_limits(ctx, &ci_permissions, &members);
     ctx.guard()?;
-    remember_repository_merged(ctx, cores.clone(), ci_permissions.clone());
+    remember_repository_merged(ctx, cores.clone(), ci_permissions.clone(), window);
     let reads = cores
         .into_iter()
         .map(|core| GithubRepositoryRead {
@@ -545,15 +548,16 @@ fn repository_quality_limits(
             if member
                 .merged
                 .iter()
-                .any(|(id, _)| budget.unfinished_details.contains(id))
+                .any(|(id, _, _)| budget.unfinished_details.contains(id))
             {
                 stages.push("pull-details");
             }
-            if member.merged.iter().any(|(id, repository)| {
-                permissions_stopped
-                    || budget.unfinished_ci.contains(id)
-                    || (budget.unfinished_details.contains(id)
-                        && ci_route(permissions, repository).is_some())
+            if member.merged.iter().any(|(id, repository, eligible)| {
+                *eligible
+                    && (permissions_stopped
+                        || budget.unfinished_ci.contains(id)
+                        || (budget.unfinished_details.contains(id)
+                            && ci_route(permissions, repository).is_some()))
             }) {
                 stages.push("ci");
             }
@@ -799,19 +803,6 @@ pub(super) fn classify_repository_merged_response(
     Ok(Some(data.clone()))
 }
 
-// The pull requests a merged read leaves to github_repository_ci_fetch: those its permission list
-// routes, newest merge first.
-fn owed_ci_subjects(
-    merged: &[&ClosingPrReview],
-    pulls: &std::collections::HashMap<String, MergedPull>,
-    permissions: &CiPermissions,
-) -> Vec<CiSubject> {
-    let mut subjects = closing_ci_subjects(merged, pulls);
-    subjects.retain(|pr| ci_route(permissions, &pr.repository).is_some());
-    newest_merged_first(&mut subjects);
-    subjects
-}
-
 // `merged_at` has `github_instant`'s fixed shape, so string order is time order. The number and
 // the repository settle a tie, so the order never depends on the order the issues were read in.
 fn newest_merged_first(subjects: &mut [CiSubject]) {
@@ -821,13 +812,6 @@ fn newest_merged_first(subjects: &mut [CiSubject]) {
             .then(b.number.cmp(&a.number))
             .then_with(|| a.repository.cmp(&b.repository))
     });
-}
-
-fn not_read_evidence(subjects: &[CiSubject]) -> std::collections::HashMap<String, CiEvidence> {
-    subjects
-        .iter()
-        .map(|pr| (pr.id.clone(), CiEvidence::NotRead))
-        .collect()
 }
 
 // ---- The repository merged read -------------------------------------------------------------
@@ -849,6 +833,7 @@ pub(super) struct RepositoryMergedPending {
     epoch: u64,
     cores: Vec<RepositoryCore>,
     permissions: CiPermissions,
+    window: CiWindow,
     budget: Option<RepositoryBudget>,
 }
 
@@ -859,11 +844,13 @@ fn remember_repository_merged(
     ctx: &mut PullCtx<'_>,
     cores: Vec<RepositoryCore>,
     permissions: CiPermissions,
+    window: CiWindow,
 ) {
     let pending = RepositoryMergedPending {
         epoch: ctx.epoch,
         cores,
         permissions,
+        window,
         budget: ctx
             .repository_budget
             .take()
@@ -926,7 +913,9 @@ pub(super) async fn repository_merged_fetch_impl(
         return Err(GithubFailure::NothingPending);
     }
     ctx.repository_budget = pending.budget.map(Mutex::new);
-    let outcome = repository_merged_fetch_body(&mut ctx, pending.cores, pending.permissions).await;
+    let outcome =
+        repository_merged_fetch_body(&mut ctx, pending.cores, pending.permissions, pending.window)
+            .await;
     let result = settle_project_fetch(state, ctx.epoch, &ctx.token, outcome);
     ctx.log_read("repository_merged_fetch", result.as_ref().err());
     result
@@ -936,6 +925,7 @@ async fn repository_merged_fetch_body(
     ctx: &mut PullCtx<'_>,
     mut cores: Vec<RepositoryCore>,
     ci_permissions: CiPermissions,
+    window: CiWindow,
 ) -> Result<GithubRepositoryMergedRead, GithubFailure> {
     let merged = merged_closing_reviews(
         cores
@@ -950,13 +940,18 @@ async fn repository_merged_fetch_body(
         summaries.push(read_repository_merged_pulls(ctx, &core.repository).await?);
     }
     let pulls = read_merged_pulls(ctx, &merged, REPOSITORY_MERGED_PULLS_BATCH).await?;
-    let subjects = owed_ci_subjects(&merged, &pulls, &ci_permissions);
+    let (mut subjects, mut ci) = closing_ci_subjects(&merged, &pulls, &window, &ci_permissions);
+    newest_merged_first(&mut subjects);
     let mut prior = std::collections::HashMap::new();
     // Missing details are unavailable, including reverts; the core parser's empty list is provisional.
     if !permissions_stopped {
         if let Some(stop) = ctx.repository_stop() {
             for pr in &merged {
-                if ci_route(&ci_permissions, &pr.repository).is_some()
+                if pr
+                    .merged_at
+                    .as_deref()
+                    .is_some_and(|at| window.contains(at))
+                    && ci_route(&ci_permissions, &pr.repository).is_some()
                     && lock_field(
                         ctx.repository_budget
                             .as_ref()
@@ -970,7 +965,6 @@ async fn repository_merged_fetch_body(
             }
         }
     }
-    let mut ci = not_read_evidence(&subjects);
     ci.extend(prior.clone());
     let members: Vec<_> = cores
         .iter()
@@ -987,6 +981,7 @@ async fn repository_merged_fetch_body(
                             ..
                         }
                 ),
+                &window,
             )
         })
         .collect();
@@ -1063,8 +1058,8 @@ pub(super) struct RepositoryCiPending {
 
 struct RepositoryCiMember {
     repository_id: String,
-    // Each merged closing pull request's id and repository.
-    merged: Vec<(String, String)>,
+    // Pull details cover every merge. Only those inside the window can incur a CI limit.
+    merged: Vec<(String, String, bool)>,
     // The budget stopped this member's merged pull request summary.
     merged_stage: bool,
 }
@@ -1073,6 +1068,7 @@ fn repository_ci_member(
     repository_id: &str,
     issues: &[GithubRepositoryIssue],
     merged_stage: bool,
+    window: &CiWindow,
 ) -> RepositoryCiMember {
     RepositoryCiMember {
         repository_id: repository_id.to_string(),
@@ -1080,8 +1076,10 @@ fn repository_ci_member(
             .iter()
             .filter_map(|issue| issue.closing_prs.as_ref())
             .flat_map(|prs| &prs.reviews)
-            .filter(|pr| pr.merged_at.is_some())
-            .map(|pr| (pr.id.clone(), pr.repository.clone()))
+            .filter_map(|pr| {
+                let eligible = window.contains(pr.merged_at.as_deref()?);
+                Some((pr.id.clone(), pr.repository.clone(), eligible))
+            })
             .collect(),
         merged_stage,
     }
@@ -1137,14 +1135,14 @@ struct RepositoryCiReset {
 // The slot is taken before the pull takes the floor, so a refusal stamps no generation and
 // supersedes no read in flight. A read that fails does not put it back: the page asks for a load.
 // `lanes` pull requests are read at once. A request GitHub rate-limits is waited out through
-// `limit_wait`, with no lane sending meanwhile, and sent again.
+// `clock`, with no lane sending meanwhile, and sent again.
 pub(super) async fn repository_ci_fetch_impl<'w>(
     client: &'w reqwest::Client,
     api_base: &'w str,
     state: &'w GithubSession,
     ci_cache: Option<&Path>,
     on_settled: &(dyn Fn(Vec<CiUpdate>) + Sync),
-    limit_wait: &'w LimitWait<'w>,
+    clock: LimitClock<'_, 'w>,
     lanes: usize,
 ) -> Result<GithubRepositoryCiRead, GithubFailure> {
     let pending = {
@@ -1164,7 +1162,7 @@ pub(super) async fn repository_ci_fetch_impl<'w>(
     ctx.repository_budget = pending.budget.take().map(Mutex::new);
     let gate = tokio::sync::RwLock::new(());
     let on_limit = OnRateLimit::WaitOut {
-        wait: limit_wait,
+        clock,
         gate: &gate,
         lanes,
     };
@@ -1216,7 +1214,7 @@ async fn repository_ci_fetch_body<'w>(
                 member
                     .merged
                     .iter()
-                    .filter_map(|(id, _)| ci.get(id).or_else(|| pending.prior.get(id))),
+                    .filter_map(|(id, _, _)| ci.get(id).or_else(|| pending.prior.get(id))),
             ),
         })
         .collect();

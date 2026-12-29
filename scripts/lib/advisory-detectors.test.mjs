@@ -1,62 +1,59 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
-import vm from 'node:vm';
+import { loadPage, pageSource } from './page-source.mjs';
+import { closeTo } from './test-numbers.mjs';
 
 process.env.TZ = 'Europe/London';
 
 // Pieces in the build's concatenation order: 03c supplies TRANSITION_REQUIRED_COLS for 16c and 02f the month table 16i reads.
-const source = ['02c-transition-flow', '02f-date-calculations', '02h-normalized-issues', '03c-dataset-exchange', '05b-throughput-pool', '16-cfd-advisory',
+const source = pageSource(['02c-transition-flow', '02f-date-calculations', '02h-normalized-issues', '03c-dataset-exchange', '05b-throughput-pool', '16-cfd-advisory',
   '16b-bulk-migration-advisory', '16c-partial-transition-advisory', '16d-multi-project-advisory', '16e-export-recency-advisory',
   '16f-header-recognition-advisory', '16g-scrum-board-advisory', '16h-left-censored-advisory', '16i-date-parse-advisory',
-  '16k-charset-advisory', '16q-completed-before-created-advisory'].map(name => readFileSync(resolve(`src/script/${name}.js`), 'utf8')).join('\n');
+  '16k-charset-advisory', '16q-completed-before-created-advisory']);
 const { detectCharsetMojibake, detectBulkMigration, detectMultiProject, detectPartialTransition, detectExportRecency, dataRightEdgeMs,
-  detectUnrecognisedHeaders, detectScrumBoard, detectLeftCensored, detectCfdDysfunction, detectUnparseableDates, detectCompletedBeforeCreated } = vm.runInNewContext(
+  detectUnrecognisedHeaders, detectScrumBoard, detectLeftCensored, detectCfdDysfunction, detectUnparseableDates, detectCompletedBeforeCreated } = loadPage(
   // parseJiraDate reads the page's slash order, which starts as 'mdy'.
-  `${source}\nfunction parseJiraDate(s) { return parseJiraDateWithOrder(s, 'mdy'); }\n;({ detectCharsetMojibake, detectBulkMigration, detectMultiProject, detectPartialTransition, detectExportRecency, dataRightEdgeMs, detectUnrecognisedHeaders, detectScrumBoard, detectLeftCensored, detectCfdDysfunction, detectUnparseableDates, detectCompletedBeforeCreated })`,
-);
+  `${source}\nfunction parseJiraDate(s) { return parseJiraDateWithOrder(s, 'mdy'); }`,
+  ['detectCharsetMojibake', 'detectBulkMigration', 'detectMultiProject', 'detectPartialTransition', 'detectExportRecency', 'dataRightEdgeMs',
+    'detectUnrecognisedHeaders', 'detectScrumBoard', 'detectLeftCensored', 'detectCfdDysfunction', 'detectUnparseableDates', 'detectCompletedBeforeCreated'],
+).page;
 
 // Results cross the vm boundary, so each is cloned into this realm before it is compared.
-const run = (fn, ...args) => structuredClone(fn(...args));
-// Playwright's toBeCloseTo(x, n): the difference is under 10 ** -n / 2.
-const closeTo = (actual, expected, digits = 2) => assert.ok(Math.abs(actual - expected) < 10 ** -digits / 2, `${actual} is not close to ${expected}`);
-
-// ── charset detector (wiring: tests/charset-advisory.spec.ts) ─────────────────
+// ── charset detector (wiring: tests/advisory-registry-contract.spec.ts) ─────────────────
 const FFFD = '�';   // the U+FFFD replacement char a bad decode produces
 
 describe('charset — pure detector (detectCharsetMojibake)', () => {
   test('correctly-decoded accents are NOT flagged → null', () => {
-    const r = run(detectCharsetMojibake, [{ a: 'José', b: 'Café' }, { a: 'Señor', b: 'Köln' }]);
+    const r = structuredClone(detectCharsetMojibake([{ a: 'José', b: 'Café' }, { a: 'Señor', b: 'Köln' }]));
     assert.strictEqual(r, null);   // é/ñ/ö are real characters, not U+FFFD
   });
 
   test('below the floor (2 replacement chars) → null', () => {
     const c = FFFD;
-    const r = run(detectCharsetMojibake, [{ a: `Jos${c}`, b: `Caf${c}` }]);
+    const r = structuredClone(detectCharsetMojibake([{ a: `Jos${c}`, b: `Caf${c}` }]));
     assert.strictEqual(r, null);
   });
 
   test('at the floor (3 replacement chars) → fires', () => {
     const c = FFFD;
-    const r = run(detectCharsetMojibake, [{ a: `Jos${c}`, b: `Caf${c}` }, { a: `Se${c}or` }]);
+    const r = structuredClone(detectCharsetMojibake([{ a: `Jos${c}`, b: `Caf${c}` }, { a: `Se${c}or` }]));
     assert.notStrictEqual(r, null);
     assert.strictEqual(r.count, 3);   // early-exits exactly at the floor
   });
 
   test('non-string cells are skipped (no crash, counts only strings)', () => {
     const c = FFFD;
-    const r = run(detectCharsetMojibake, [{ n: 42, b: true, c: null, d: `${c}${c}${c}` }]);
+    const r = structuredClone(detectCharsetMojibake([{ n: 42, b: true, c: null, d: `${c}${c}${c}` }]));
     assert.notStrictEqual(r, null);
   });
 
   test('empty / null input → null', () => {
-    assert.strictEqual(run(detectCharsetMojibake, []), null);
-    assert.strictEqual(run(detectCharsetMojibake, null), null);
+    assert.strictEqual(structuredClone(detectCharsetMojibake([])), null);
+    assert.strictEqual(structuredClone(detectCharsetMojibake(null)), null);
   });
 });
 
-// ── bulk-migration detector (wiring: tests/bulk-migration-advisory.spec.ts) ───
+// ── bulk-migration detector (wiring: tests/advisory-registry-contract.spec.ts) ───
 // detectBulkMigration buckets by LOCAL calendar day (mirrors startOfDay in
 // 05b-throughput-pool.js), not UTC day index. `onDay`/`spread` below build timestamps from an
 // explicit local calendar date (`new Date(2026, 4, 17 + dayOffset, hour, min)` — Node's
@@ -87,7 +84,7 @@ function spread(startDayOffset, perDay, totalDays) {
 describe('bulk-migration — pure detector (detectBulkMigration)', () => {
   test('391 on one day + 4 scattered → fires (99%)', () => {
     const { a, b } = { a: onDay(100, 391), b: [onDay(101, 1)[0], onDay(102, 1)[0], onDay(103, 1)[0], onDay(104, 1)[0]] };
-    const r = run(detectBulkMigration, a.concat(b));
+    const r = structuredClone(detectBulkMigration(a.concat(b)));
     assert.notStrictEqual(r, null);
     assert.strictEqual(r.peakCount, 391);
     assert.strictEqual(r.total, 395);
@@ -96,31 +93,31 @@ describe('bulk-migration — pure detector (detectBulkMigration)', () => {
   });
 
   test('MIN_ITEMS floor: 20-on-one-day fires; 19 does not', () => {
-    const fire = run(detectBulkMigration, onDay(5, 20));
+    const fire = structuredClone(detectBulkMigration(onDay(5, 20)));
     assert.notStrictEqual(fire, null);
     assert.strictEqual(fire.peakCount, 20);
     assert.strictEqual(fire.frac, 1);
 
     // 19 total → below the floor entirely.
-    const tooFew = run(detectBulkMigration, onDay(5, 19));
+    const tooFew = structuredClone(detectBulkMigration(onDay(5, 19)));
     assert.strictEqual(tooFew, null);
 
     // A 19-item peak that is NOT below the dataset length still fails the per-peak floor.
     const { a, b } = { a: onDay(5, 19), b: onDay(6, 5) };   // total 24, peak 19
-    const peakTooSmall = run(detectBulkMigration, a.concat(b));
+    const peakTooSmall = structuredClone(detectBulkMigration(a.concat(b)));
     assert.strictEqual(peakTooSmall, null);
   });
 
   test('MIN_FRAC is load-bearing: a 25-item peak in 200 stays silent (an abs-only gate would fire)', () => {
     // 25 on day 5, 175 spread 5/day over 35 days → frac 12.5%, peak 25 ≥ 20.
     const { a, b } = { a: onDay(5, 25), b: spread(10, 5, 35) };
-    const r = run(detectBulkMigration, a.concat(b));
+    const r = structuredClone(detectBulkMigration(a.concat(b)));
     assert.strictEqual(r, null);
   });
 
   test('MIN_FRAC boundary: 24/60 (40%) fires, 23/60 (38%) does not', () => {
     // 24 on day 5 + 36 spread (4/day × 9 days) = 60 total, frac exactly 0.40.
-    const at = run(detectBulkMigration, onDay(5, 24).concat(spread(10, 4, 9)));
+    const at = structuredClone(detectBulkMigration(onDay(5, 24).concat(spread(10, 4, 9))));
     assert.notStrictEqual(at, null);
     assert.strictEqual(at.peakCount, 24);
     assert.strictEqual(at.total, 60);
@@ -128,7 +125,7 @@ describe('bulk-migration — pure detector (detectBulkMigration)', () => {
 
     // 23 on day 5 + 37 spread (4/day × 9 days + 1) = 60 total, frac 0.383 < 0.40.
     const { a, b, c } = { a: onDay(5, 23), b: spread(10, 4, 9), c: onDay(19, 1) };
-    const below = run(detectBulkMigration, a.concat(b, c));
+    const below = structuredClone(detectBulkMigration(a.concat(b, c)));
     assert.strictEqual(below, null);
   });
 
@@ -136,7 +133,7 @@ describe('bulk-migration — pure detector (detectBulkMigration)', () => {
     // Documents the intended low-volume firing boundary the thresholds were chosen at:
     // 20 on day 5 + 30 spread (3/day × 10 days) = 50 total, peak 20 (= MIN_ITEMS),
     // frac 0.40 (= MIN_FRAC). If MIN_ITEMS or MIN_FRAC is ever raised, this case flips.
-    const r = run(detectBulkMigration, onDay(5, 20).concat(spread(10, 3, 10)));
+    const r = structuredClone(detectBulkMigration(onDay(5, 20).concat(spread(10, 3, 10))));
     assert.notStrictEqual(r, null);
     assert.strictEqual(r.peakCount, 20);
     assert.strictEqual(r.total, 50);
@@ -145,7 +142,7 @@ describe('bulk-migration — pure detector (detectBulkMigration)', () => {
 
   test('healthy distributed flow → null', () => {
     // 5/day × 40 days = 200 items, no day above 5.
-    const r = run(detectBulkMigration, spread(0, 5, 40));
+    const r = structuredClone(detectBulkMigration(spread(0, 5, 40)));
     assert.strictEqual(r, null);
   });
 
@@ -174,7 +171,7 @@ describe('bulk-migration — pure detector (detectBulkMigration)', () => {
   test('one-local-day burst spanning both sides of local midnight stays ONE bucket (LOCAL, not UTC, day)', () => {
     const burst = Array.from({ length: 24 }, (_, h) =>
       new Date(BASE_YEAR, BASE_MONTH, BASE_DATE, h, 30).getTime());   // every hour 00:30..23:30 local, one calendar day
-    const r = run(detectBulkMigration, burst);
+    const r = structuredClone(detectBulkMigration(burst));
     assert.notStrictEqual(r, null);
     assert.strictEqual(r.peakCount, 24);               // TZ-invariant: proves the burst is treated as ONE local day
     assert.strictEqual(r.total, 24);
@@ -183,7 +180,7 @@ describe('bulk-migration — pure detector (detectBulkMigration)', () => {
   });
 });
 
-// ── multi-project detector (wiring: tests/multi-project-advisory.spec.ts) ─────
+// ── multi-project detector (wiring: tests/advisory-registry-contract.spec.ts) ─────
 // `count` rows in project `key` (with a key prefix so the prefix-fallback also resolves).
 function proj(key, count) {
   return Array.from({ length: count }, (_, i) => ({ project: key, key: `${key}-${i + 1}` }));
@@ -191,12 +188,12 @@ function proj(key, count) {
 
 describe('multi-project — pure detector (detectMultiProject)', () => {
   test('single project → null', () => {
-    const r = run(detectMultiProject, proj('ALPHA', 40));
+    const r = structuredClone(detectMultiProject(proj('ALPHA', 40)));
     assert.strictEqual(r, null);
   });
 
   test('three material projects → fires, sorted by count desc', () => {
-    const r = run(detectMultiProject, [...proj('ALPHA', 50), ...proj('BETA', 10), ...proj('GAMMA', 8)]);
+    const r = structuredClone(detectMultiProject([...proj('ALPHA', 50), ...proj('BETA', 10), ...proj('GAMMA', 8)]));
     assert.notStrictEqual(r, null);
     assert.strictEqual(r.count, 3);
     assert.strictEqual(r.total, 68);
@@ -204,13 +201,13 @@ describe('multi-project — pure detector (detectMultiProject)', () => {
   });
 
   test('MIN_ABS gate: a 4-item secondary project stays silent (1 material → null)', () => {
-    const r = run(detectMultiProject, [...proj('ALPHA', 100), ...proj('BETA', 4)]);
+    const r = structuredClone(detectMultiProject([...proj('ALPHA', 100), ...proj('BETA', 4)]));
     assert.strictEqual(r, null);
   });
 
   test('MIN_FRAC gate is load-bearing: a 6-of-1006 stray link stays silent (abs-only would fire)', () => {
     // BETA has 6 (≥ MIN_ABS 5) but 6/1006 = 0.6% < 1% → not a material blend.
-    const r = run(detectMultiProject, [...proj('ALPHA', 1000), ...proj('BETA', 6)]);
+    const r = structuredClone(detectMultiProject([...proj('ALPHA', 1000), ...proj('BETA', 6)]));
     assert.strictEqual(r, null);
   });
 
@@ -219,7 +216,7 @@ describe('multi-project — pure detector (detectMultiProject)', () => {
       ...Array.from({ length: 8 }, (_, i) => ({ key: `ALPHA-${i + 1}` })),
       ...Array.from({ length: 7 }, (_, i) => ({ key: `BETA-${i + 1}` })),
     ];
-    const r = run(detectMultiProject, rows);
+    const r = structuredClone(detectMultiProject(rows));
     assert.notStrictEqual(r, null);
     assert.strictEqual(r.count, 2);
     assert.deepStrictEqual(r.projects.map(p => p.key).sort(), ['ALPHA', 'BETA']);
@@ -234,7 +231,7 @@ describe('multi-project — pure detector (detectMultiProject)', () => {
       ...proj('BETA', 5),
       ...Array.from({ length: 990 }, () => ({})),   // no project, no resolvable key
     ];
-    const r = run(detectMultiProject, rows);
+    const r = structuredClone(detectMultiProject(rows));
     assert.notStrictEqual(r, null);
     assert.strictEqual(r.count, 2);
     assert.strictEqual(r.total, 10);   // attributed rows, NOT 1000
@@ -242,7 +239,7 @@ describe('multi-project — pure detector (detectMultiProject)', () => {
   });
 });
 
-// ── partial-transition detector (wiring: tests/partial-transition-advisory.spec.ts) ───
+// ── partial-transition detector (wiring: tests/advisory-registry-contract.spec.ts) ───
 const FROM = 'Status Transition.from';
 const TO = 'Status Transition.to';
 const DATE = 'Status Transition.date';
@@ -250,18 +247,18 @@ const PARENT = 'Status Transition';
 
 describe('partial-transition — pure detector (detectPartialTransition)', () => {
   test('all three sub-fields present → null (correctly routes to transitions)', () => {
-    const r = run(detectPartialTransition, [PARENT, FROM, TO, DATE, 'Key', 'Status']);
+    const r = structuredClone(detectPartialTransition([PARENT, FROM, TO, DATE, 'Key', 'Status']));
     assert.strictEqual(r, null);
   });
 
   test('pure snapshot (no transition columns) → null', () => {
-    const r = run(detectPartialTransition,
-      ['Issue key', 'Summary', 'Status', 'Status Category', 'Created', 'Resolved', 'Labels', 'Labels_1']);
+    const r = structuredClone(detectPartialTransition(
+      ['Issue key', 'Summary', 'Status', 'Status Category', 'Created', 'Resolved', 'Labels', 'Labels_1']));
     assert.strictEqual(r, null);
   });
 
   test('parent + from + to but NO date → fires, names the missing .date', () => {
-    const r = run(detectPartialTransition, [PARENT, FROM, TO, 'Key', 'Status']);
+    const r = structuredClone(detectPartialTransition([PARENT, FROM, TO, 'Key', 'Status']));
     assert.notStrictEqual(r, null);
     assert.deepStrictEqual(r.missing, [DATE]);
     assert.deepStrictEqual(r.present, [FROM, TO]);
@@ -269,14 +266,14 @@ describe('partial-transition — pure detector (detectPartialTransition)', () =>
   });
 
   test('sub-fields without the bare parent still fire (the signal is any sub-field)', () => {
-    const r = run(detectPartialTransition, [FROM, TO, 'Key']);
+    const r = structuredClone(detectPartialTransition([FROM, TO, 'Key']));
     assert.notStrictEqual(r, null);
     assert.deepStrictEqual(r.missing, [DATE]);
     assert.strictEqual(r.parentPresent, false);
   });
 
   test('lone parent column with zero sub-fields → fires (all three missing)', () => {
-    const r = run(detectPartialTransition, [PARENT, 'Key', 'Status']);
+    const r = structuredClone(detectPartialTransition([PARENT, 'Key', 'Status']));
     assert.notStrictEqual(r, null);
     assert.deepStrictEqual(r.missing, [FROM, TO, DATE]);
   });
@@ -288,35 +285,35 @@ const DAY = 86400000;
 describe('export-recency — pure detector (detectExportRecency)', () => {
   test('older than 14 days → fires with the age', () => {
     const [edge, now] = [100 * DAY, 130 * DAY];
-    const r = run(detectExportRecency, edge, now);
+    const r = structuredClone(detectExportRecency(edge, now));
     assert.notStrictEqual(r, null);
     assert.strictEqual(r.ageDays, 30);
   });
   test('within 14 days → null (fresh)', () => {
     const [edge, now] = [130 * DAY, 130 * DAY + 5 * DAY];
-    const r = run(detectExportRecency, edge, now);
+    const r = structuredClone(detectExportRecency(edge, now));
     assert.strictEqual(r, null);
   });
   test('exactly 14 days → null (boundary is inclusive of fresh)', () => {
     const [edge, now] = [0, 14 * DAY];
-    const r = run(detectExportRecency, edge, now);
+    const r = structuredClone(detectExportRecency(edge, now));
     assert.strictEqual(r, null);
   });
   test('non-finite edge (dateless dataset) → null', () => {
-    const r = run(detectExportRecency, -Infinity, 130 * DAY);
+    const r = structuredClone(detectExportRecency(-Infinity, 130 * DAY));
     assert.strictEqual(r, null);
   });
   // A stale (past) hit carries future:false so the renderer can branch copy.
   test('past staleness is tagged future:false', () => {
     const [edge, now] = [100 * DAY, 130 * DAY];
-    const r = run(detectExportRecency, edge, now);
+    const r = structuredClone(detectExportRecency(edge, now));
     assert.strictEqual(r.future, false);
   });
   // A FUTURE-dated export (edge ahead of now) is its own variant, not swallowed by the
   // past-only gate. Mutation guard: dropping the `ageDays < -FUTURE_DAYS` branch → these go null.
   test('edge >1 day in the future → fires with future:true', () => {
     const [edge, now] = [135 * DAY, 130 * DAY];
-    const r = run(detectExportRecency, edge, now);
+    const r = structuredClone(detectExportRecency(edge, now));
     assert.notStrictEqual(r, null);
     assert.strictEqual(r.future, true);
     assert.strictEqual(r.ageDays, -5);
@@ -324,7 +321,7 @@ describe('export-recency — pure detector (detectExportRecency)', () => {
   test('edge within 1 day ahead (timezone jitter) → null', () => {
     // ~12h in the future: ageDays floors to -1, which is NOT < -FUTURE_DAYS(1) → no fire.
     const [edge, now] = [130 * DAY + DAY / 2, 130 * DAY];
-    const r = run(detectExportRecency, edge, now);
+    const r = structuredClone(detectExportRecency(edge, now));
     assert.strictEqual(r, null);
   });
 });
@@ -332,15 +329,15 @@ describe('export-recency — pure detector (detectExportRecency)', () => {
 describe('right-edge — pure helper (dataRightEdgeMs)', () => {
   test('picks the max across created, completion, and last transition', () => {
     const day = DAY;
-    const edge = run(dataRightEdgeMs, [
+    const edge = structuredClone(dataRightEdgeMs([
       { created: new Date(10 * day) },                                          // created-only
       { created: new Date(5 * day), resolved: new Date(40 * day) },             // completion is latest here
       { transitions: [{ at: 20 * day }, { at: 90 * day }] },                    // transition-only, last wins
-    ]);
+    ]));
     assert.strictEqual(edge, 90 * DAY);   // the last transition is the true right edge
   });
   test('a fully dateless dataset → -Infinity (the +null===0 trap is guarded)', () => {
-    const edge = run(dataRightEdgeMs, [{ status: 'x' }, { type: 'Story' }]);
+    const edge = structuredClone(dataRightEdgeMs([{ status: 'x' }, { type: 'Story' }]));
     assert.strictEqual(edge, -Infinity);   // NOT 0 — a null/undefined date must not register as epoch activity
   });
 });
@@ -348,20 +345,20 @@ describe('right-edge — pure helper (dataRightEdgeMs)', () => {
 describe('header-recognition — pure detector (detectUnrecognisedHeaders)', () => {
   test('all rows missing created+category+type → fires', () => {
     const rows = Array.from({ length: 10 }, () => ({ status: 'In Arbeit' }));   // German Status present, rest empty
-    const r = run(detectUnrecognisedHeaders, rows);
+    const r = structuredClone(detectUnrecognisedHeaders(rows));
     assert.notStrictEqual(r, null);
     assert.strictEqual(r.frac, 1);
   });
   test('recognised English rows → null (created present is the anchor)', () => {
     const rows = Array.from({ length: 10 }, () => ({ created: new Date('2025-01-01'), statusCategory: 'Done', type: 'Story' }));
-    const r = run(detectUnrecognisedHeaders, rows);
+    const r = structuredClone(detectUnrecognisedHeaders(rows));
     assert.strictEqual(r, null);
   });
   test('valid transition shape (created present, no type) → null', () => {
     // The transition export legitimately lacks Issue Type; Created is the anchor that
     // keeps it from being flagged as unrecognised. Mutation-proof for the anchor choice.
     const rows = Array.from({ length: 10 }, () => ({ created: new Date('2025-01-01'), statusCategory: 'In Progress', type: '' }));
-    const r = run(detectUnrecognisedHeaders, rows);
+    const r = structuredClone(detectUnrecognisedHeaders(rows));
     assert.strictEqual(r, null);
   });
   test('below 90% → null (a few unparsed rows are not a recognition failure)', () => {
@@ -369,7 +366,7 @@ describe('header-recognition — pure detector (detectUnrecognisedHeaders)', () 
       ...Array.from({ length: 8 }, () => ({ created: new Date('2025-01-01'), statusCategory: 'Done', type: 'Story' })),
       ...Array.from({ length: 2 }, () => ({ status: 'x' })),   // 20% unparsed
     ];
-    const r = run(detectUnrecognisedHeaders, rows);
+    const r = structuredClone(detectUnrecognisedHeaders(rows));
     assert.strictEqual(r, null);
   });
 });
@@ -380,13 +377,13 @@ describe('scrum-board — pure detector (detectScrumBoard)', () => {
       ...Array.from({ length: 6 }, () => ({ sprints: ['Sprint 4'] })),
       ...Array.from({ length: 4 }, () => ({ sprints: [] })),
     ];
-    const r = run(detectScrumBoard, rows);
+    const r = structuredClone(detectScrumBoard(rows));
     assert.notStrictEqual(r, null);
     assert.strictEqual(r.withSprint, 6);
   });
   test('Kanban board (no Sprint data) → null', () => {
     const rows = Array.from({ length: 10 }, () => ({ sprints: [] }));
-    const r = run(detectScrumBoard, rows);
+    const r = structuredClone(detectScrumBoard(rows));
     assert.strictEqual(r, null);
   });
   test('below 50% → null', () => {
@@ -394,7 +391,7 @@ describe('scrum-board — pure detector (detectScrumBoard)', () => {
       ...Array.from({ length: 4 }, () => ({ sprints: ['Sprint 1'] })),
       ...Array.from({ length: 6 }, () => ({ sprints: [] })),
     ];
-    const r = run(detectScrumBoard, rows);
+    const r = structuredClone(detectScrumBoard(rows));
     assert.strictEqual(r, null);
   });
 });
@@ -402,7 +399,7 @@ describe('scrum-board — pure detector (detectScrumBoard)', () => {
 describe('left-censored — pure detector (detectLeftCensored)', () => {
   // A status-name → category resolver for the synthetic rows below.
   const catMap = { 'Backlog': 'todo', 'In Progress': 'active', 'Review': 'wait', 'Done': 'done' };
-  const censored = (rows, m) => run(detectLeftCensored, rows, n => m[n]);
+  const censored = (rows, m) => structuredClone(detectLeftCensored(rows, n => m[n]));
 
   test('≥15% start from a committed category → fires', () => {
     const rows = [
@@ -439,7 +436,7 @@ describe('left-censored — pure detector (detectLeftCensored)', () => {
   });
 });
 
-// ── CFD dysfunction detector (wiring: tests/cfd-dysfunction-advisory.spec.ts) ───
+// ── CFD dysfunction detector (wiring: tests/advisory-registry-contract.spec.ts) ───
 // Build a daily bucket array (oldest → newest) like cfdDailyBuckets emits. `wip` and
 // `resolved` are what the detector reads; `created` = resolved + wip keeps it coherent;
 // `date` is unused by the detector but included for shape fidelity.
@@ -455,7 +452,7 @@ function series(n, wipFn, resFn = d => d) {
 
 describe('CFD dysfunction — pure detector (detectCfdDysfunction)', () => {
   test('wip-creep fires on a band that widened ≥5 items / ≥50% and HELD', () => {
-    const r = run(detectCfdDysfunction, series(42, d => (d < 21 ? 10 : 20)));   // first half wip 10, second half 20
+    const r = structuredClone(detectCfdDysfunction(series(42, d => (d < 21 ? 10 : 20))));   // first half wip 10, second half 20
     assert.notStrictEqual(r, null);
     const creep = r.signals.find(s => s.kind === 'wip-creep');
     assert.ok(creep);
@@ -468,36 +465,36 @@ describe('CFD dysfunction — pure detector (detectCfdDysfunction)', () => {
   });
 
   test('healthy flat band → null (no widening, plenty delivered)', () => {
-    const r = run(detectCfdDysfunction, series(42, () => 15));
+    const r = structuredClone(detectCfdDysfunction(series(42, () => 15)));
     assert.strictEqual(r, null);
   });
 
   test('declining band (WIP shrinking) → null', () => {
-    const r = run(detectCfdDysfunction, series(42, d => 20 - Math.floor(d / 4)));
+    const r = structuredClone(detectCfdDysfunction(series(42, d => 20 - Math.floor(d / 4))));
     assert.strictEqual(r, null);
   });
 
   test('absolute floor: a band that grows by <5 items does NOT fire (toy board)', () => {
     // 3 → 6 is +100% but only +3 items → below WIP_MIN_ABS (5). Mutation-proofs the abs gate.
-    const r = run(detectCfdDysfunction, series(42, d => (d < 21 ? 3 : 6)));
+    const r = structuredClone(detectCfdDysfunction(series(42, d => (d < 21 ? 3 : 6))));
     assert.strictEqual(r, null);
   });
 
   test('relative floor: a band that grows by <50% does NOT fire', () => {
     // 100 → 120 is +20 items but only +20% → below WIP_MIN_REL (0.5). Mutation-proofs the rel gate.
-    const r = run(detectCfdDysfunction, series(42, d => (d < 21 ? 100 : 120)));
+    const r = structuredClone(detectCfdDysfunction(series(42, d => (d < 21 ? 100 : 120))));
     assert.strictEqual(r, null);
   });
 
   test('"held" gate: a band that spiked then fell back below baseline does NOT fire', () => {
     // Second half averages high (≥50% up) but dips to 8 < first-half mean 10 on one day →
     // secondTrough < firstWip → not a sustained widening. Mutation-proofs the trough clause.
-    const r = run(detectCfdDysfunction, series(42, d => (d < 21 ? 10 : (d === 30 ? 8 : 22))));
+    const r = structuredClone(detectCfdDysfunction(series(42, d => (d < 21 ? 10 : (d === 30 ? 8 : 22)))));
     assert.strictEqual(r, null);
   });
 
   test('too little history (< 21 days) → null even when clearly widening', () => {
-    const r = run(detectCfdDysfunction, series(20, d => (d < 10 ? 10 : 30)));
+    const r = structuredClone(detectCfdDysfunction(series(20, d => (d < 10 ? 10 : 30))));
     assert.strictEqual(r, null);
   });
 
@@ -507,7 +504,7 @@ describe('CFD dysfunction — pure detector (detectCfdDysfunction)', () => {
     // change WITHIN the window, inclusive of its first day). Resolved flat at 5 throughout →
     // delivered-in-window 0; wip nudges 20→23 at day 29 → created climbs 25→28 across the
     // window (arrivals=3, board is live); climb is <5 items so it's a stall, NOT creep.
-    const r = run(detectCfdDysfunction, series(50, d => (d < 29 ? 20 : 23), () => 5));
+    const r = structuredClone(detectCfdDysfunction(series(50, d => (d < 29 ? 20 : 23), () => 5)));
     assert.notStrictEqual(r, null);
     const stall = r.signals.find(s => s.kind === 'delivery-stall');
     assert.ok(stall);
@@ -522,7 +519,7 @@ describe('CFD dysfunction — pure detector (detectCfdDysfunction)', () => {
     // window] = 2 − 0 = 2 — the day-0 delivery is INSIDE the window. An off-by-one
     // (last − win[0]) would exclude it and report delivered = 0. Pool is large (wip 40) so the
     // cap (round(40·0.05)=2) still admits the stall; arrivals=2 keeps the board live.
-    const r = run(detectCfdDysfunction, series(50, () => 40, d => (d < 8 ? 0 : 2)));
+    const r = structuredClone(detectCfdDysfunction(series(50, () => 40, d => (d < 8 ? 0 : 2))));
     assert.notStrictEqual(r, null);
     const stall = r.signals.find(s => s.kind === 'delivery-stall');
     assert.ok(stall);
@@ -536,25 +533,25 @@ describe('CFD dysfunction — pure detector (detectCfdDysfunction)', () => {
     // baseline: created flat through it → in-window arrivals = 0. Pool (20) and delivered cap
     // are both satisfied, so ONLY the arrivals gate suppresses the stall — mutation-proofs
     // STALL_MIN_ARRIVED. Without it this false-fires "delivery has stalled".
-    const r = run(detectCfdDysfunction, series(50, () => 20, () => 5));
+    const r = structuredClone(detectCfdDysfunction(series(50, () => 20, () => 5)));
     assert.strictEqual(r, null);
   });
 
   test('delivery-stall gated off when the in-flight pool is small (< 8)', () => {
     // Live board (wip 5→6 → arrivals present) but the pool stays below STALL_MIN_WIP.
     // Isolates the min-pool gate (the arrivals gate is satisfied). Mutation-proofs STALL_MIN_WIP.
-    const r = run(detectCfdDysfunction, series(42, d => (d < 21 ? 5 : 6), () => 5));
+    const r = structuredClone(detectCfdDysfunction(series(42, d => (d < 21 ? 5 : 6), () => 5)));
     assert.strictEqual(r, null);
   });
 
   test('delivery-stall gated off when work IS completing (above the cap)', () => {
     // Flat wip 20 but resolved climbs by >cap across the window → not stalled. Mutation-proofs the delivered cap.
-    const r = run(detectCfdDysfunction, series(42, () => 20, d => d));
+    const r = structuredClone(detectCfdDysfunction(series(42, () => 20, d => d)));
     assert.strictEqual(r, null);
   });
 
   test('both signals fire together: widening band AND flat Done line', () => {
-    const r = run(detectCfdDysfunction, series(42, d => (d < 21 ? 10 : 20), () => 0));
+    const r = structuredClone(detectCfdDysfunction(series(42, d => (d < 21 ? 10 : 20), () => 0)));
     assert.notStrictEqual(r, null);
     const kinds = r.signals.map(s => s.kind).sort();
     assert.deepStrictEqual(kinds, ['delivery-stall', 'wip-creep']);
@@ -572,13 +569,13 @@ describe('date-parse advisory (detectUnparseableDates)', () => {
     // it at local construction, so this must be counted too, not just an unreadable token.
     const overflow = n => Array.from({ length: n }, () => ({ Created: '31/Feb/26' }));
     const out = {
-      sixFrench: run(detectUnparseableDates, french(6), cols),       // 6 shaped, 6 failed → fires
-      allEnglish: run(detectUnparseableDates, english(6), cols),     // shaped but all parse → null
-      numericOnly: run(detectUnparseableDates, numeric(6), cols),    // not month-name shaped → null
-      twoFrench: run(detectUnparseableDates, french(2), cols),       // shaped < MIN_ABS(3) → null
-      oneOfSix: run(detectUnparseableDates, [...english(5), ...french(1)], cols), // failed 1 < MIN_ABS → null
-      noCols: run(detectUnparseableDates, french(6), ['Summary']),   // no recognised date column → null
-      sixOverflow: run(detectUnparseableDates, overflow(6), cols),   // valid token, impossible day → all 6 counted
+      sixFrench: structuredClone(detectUnparseableDates(french(6), cols)),       // 6 shaped, 6 failed → fires
+      allEnglish: structuredClone(detectUnparseableDates(english(6), cols)),     // shaped but all parse → null
+      numericOnly: structuredClone(detectUnparseableDates(numeric(6), cols)),    // not month-name shaped → null
+      twoFrench: structuredClone(detectUnparseableDates(french(2), cols)),       // shaped < MIN_ABS(3) → null
+      oneOfSix: structuredClone(detectUnparseableDates([...english(5), ...french(1)], cols)), // failed 1 < MIN_ABS → null
+      noCols: structuredClone(detectUnparseableDates(french(6), ['Summary'])),   // no recognised date column → null
+      sixOverflow: structuredClone(detectUnparseableDates(overflow(6), cols)),   // valid token, impossible day → all 6 counted
     };
     assert.notEqual(out.sixFrench, null);
     assert.equal(out.sixFrench.failed, 6);
@@ -601,8 +598,8 @@ describe('date-parse advisory (detectUnparseableDates)', () => {
     const french = n => Array.from({ length: n }, () => ({ Created: '12/janv./26 10:00' }));
     const english = n => Array.from({ length: n }, () => ({ Created: '28/Oct/21 9:47 AM' }));
     const out = {
-      minorityButLoud: run(detectUnparseableDates, [...english(200), ...french(30)], cols), // 30/230 = 13% < 50% but ≥25 → fires
-      minorityQuiet: run(detectUnparseableDates, [...english(200), ...french(10)], cols),    // 10/210 = 5% < 50% and <25 → null
+      minorityButLoud: structuredClone(detectUnparseableDates([...english(200), ...french(30)], cols)), // 30/230 = 13% < 50% but ≥25 → fires
+      minorityQuiet: structuredClone(detectUnparseableDates([...english(200), ...french(10)], cols)),    // 10/210 = 5% < 50% and <25 → null
     };
     assert.notEqual(out.minorityButLoud, null);
     assert.equal(out.minorityButLoud.failed, 30);
@@ -610,7 +607,7 @@ describe('date-parse advisory (detectUnparseableDates)', () => {
   });
 });
 
-// ── completed-before-created detector (wiring: tests/lead-time-completed-before-created.spec.ts) ──
+// ── completed-before-created detector (wiring: tests/cycle-lead-durations.spec.ts) ──
 // A delivered row whose completion date is earlier than its Created date has no Lead Time. The
 // count is over the rows handed in (the registry hands it every delivered row of the export).
 // Expected values by construction: three delivered rows, exactly one reversed.
@@ -627,11 +624,11 @@ describe('completed-before-created — pure detector (detectCompletedBeforeCreat
     const normal = row('R-3', 4);
     const noCreated = row('R-4', -5, false);
     // The reversed row is counted once; an equal-dates row and a normal row are not.
-    assert.deepEqual(run(detectCompletedBeforeCreated, [reversed, equal, normal]), { count: 1, delivered: 3 });
+    assert.deepEqual(structuredClone(detectCompletedBeforeCreated([reversed, equal, normal])), { count: 1, delivered: 3 });
     // No reversed row: null.
-    assert.strictEqual(run(detectCompletedBeforeCreated, [equal, normal]), null);
+    assert.strictEqual(structuredClone(detectCompletedBeforeCreated([equal, normal])), null);
     // A delivered row with no Created has nothing to be earlier than: not counted.
-    assert.strictEqual(run(detectCompletedBeforeCreated, [noCreated, normal]), null);
-    assert.deepEqual(run(detectCompletedBeforeCreated, [reversed, noCreated, normal]), { count: 1, delivered: 3 });
+    assert.strictEqual(structuredClone(detectCompletedBeforeCreated([noCreated, normal])), null);
+    assert.deepEqual(structuredClone(detectCompletedBeforeCreated([reversed, noCreated, normal])), { count: 1, delivered: 3 });
   });
 });

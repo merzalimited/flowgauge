@@ -88,7 +88,7 @@ function boardSyncRetireStartupProject() {
   const onScreen = sync.startupProject.rawRows === state.rawRows;
   boardSyncClear();
   if (!onScreen) return;
-  if (liveSavedPullOnScreen()?.id === sync.id) ejectLoadedDataset();
+  if (liveSavedPullOnScreen()?.id === sync.id) ejectLoadedDataset({ forgetRestore: true });
   else {
     if (state.githubLoad.stagedRead?.startup?.sync === sync) githubStagedReadRetire();
     boardSyncProjectStats();

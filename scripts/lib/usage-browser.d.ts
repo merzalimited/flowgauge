@@ -3,15 +3,17 @@ interface UsageState {
   open: boolean;
   readSeq: number;
   extent: UsageExtent|null;
-  summary: UsageSummary|null;
+  summary: (UsageSummary & {toolSummaries: Map<string|null, UsageSummary>})|null;
   summarySeq: number;
   summaryKey: string;
   unreadable: unknown;
+  firstRead: 'idle'|'wanted'|'asked';
+  regenerating: boolean;
+  run: {fileLine: string; folderLines: string[]; message: string; isError: boolean};
   refreshFailure: { failure: unknown }|null;
   range: UsageRange;
   runtime: UsageRuntimeFilter;
   repo: UsageFilter;
-  repositoryFlow: {runtime: string; outcome: UsageRepositoryFlowOutcome}|null;
   selectedPr: string|null;
   sankeyOtherOpen: boolean;
   tokenFlowPainted: {summary: UsageSummary; read: UsagePullRequestRead|null}|null;
@@ -20,17 +22,14 @@ interface UsageState {
   branchChoices: string[];
   branchShown: string[];
   branchSearchPage: {search: string; items: string[]; total: number}|null;
-  unlinkedFlowPage: {runtime: string; outcome: UsageRepositoryFlowOutcome; items: UsageAnswerUnlinked[]; total: number}|null;
   pages: Map<UsagePageKey, {seq: number; loading: boolean; error: {offset: number; failure: unknown}|null}>;
   pageSeq: number;
   session: string|null;
   costDay: {day: Date; origin: 'chart'|'table'; session: string|null}|null;
-  workItemStartType: UsageStartType|typeof USAGE_FILTER_ALL;
   sessionsShown: string[];
   compare: {mode: 'off'|'previous'|'between'; from: Date|null; to: Date|null};
   prTable: {search: string; aboveP85: boolean; sortKey: UsagePrSortKey; sortDirection: 'ascending'|'descending'; rows: UsagePrRow[]; total: number};
   costPeriod: UsageCostGranularity;
-  turnsMetric: 'turns'|'sessions';
   dailyMetric: 'cost'|'tokens'|'turns';
   subview: 'overview'|'delivery'|'activity';
   pullRequests: {
@@ -38,7 +37,7 @@ interface UsageState {
     choices: UsageRepositoryChoice[]; installationId: number|null; read: UsagePullRequestRead|null;
     error: string;
     activeRead: {loadGen: number; gen: number; auth: number; usageGen: number; readSeq: number;
-      repository: UsageFilter; projectId: string|undefined;
+      repository: UsageFilter; projectId: string|undefined; retained: boolean;
       cancel: Promise<unknown>|null; outstanding: boolean}|null;
   };
 }
@@ -104,7 +103,7 @@ interface UsagePage<T> { items: T[]; total: number }
 interface UsageAnswerUnlinked { branch: string|null; reason: string; tally: UsageSummaryTally }
 // The long lists the view pages, each by the key it holds its page state under; usage_page answers all but `periods` and
 // `allowanceReadings`, which the summary holds whole.
-type UsagePageKey = 'branches'|'paths'|'unlinked'|'daySessions'|'sessionTurns'|'periods'|'allowanceReadings';
+type UsagePageKey = 'branches'|'paths'|'daySessions'|'sessionTurns'|'periods'|'allowanceReadings';
 type UsagePageList = {kind: 'branches'; search: string}|{kind: 'paths'; repositories: (string|null)[]}
   |{kind: 'unlinked'; flow: {runtime: string; outcome: UsageRepositoryFlowOutcome}|null}|{kind: 'daySessions'}|{kind: 'sessionTurns'};
 interface UsageAnswerWorkItemTallies { perItem: UsageAnswerPairs<string>; matchedItemTools: [number, string[]][] }
@@ -143,7 +142,7 @@ interface DesktopAnswers {
   usage_recording: {recording: 'on'|'paused'|'not-started'};
   usage_regenerate: UsageRunStatus;
   usage_set_recording: {recording: 'on'|'paused'|'not-started'};
-  usage_summary: UsageSummaryAnswer;
+  usage_summary: UsageSummaryAnswer & {toolSummaries: [string|null, UsageSummaryAnswer][]};
   usage_page: UsagePage<unknown>;   // the list's items, read as the list the view asked for
   usage_telemetry_status: UsageTelemetryStatus;
 }

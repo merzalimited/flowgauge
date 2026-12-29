@@ -191,12 +191,13 @@ const COACH_GUIDES = [
   {
     id: 'filters',
     title: `Filters and settings`,
-    summary: `Work-item filters scope delivery views. Parent items use the full loaded dataset; workflow settings still affect classification.`,
+    summary: `Work-item filters scope delivery views. Epics use the full loaded dataset. Workflow settings still affect classification.`,
     sections: [
       {
         heading: `What each control changes`,
         paragraphs: [
-          `Read each view’s scope. Parent items keep all loaded children so a filter cannot make a parent appear finished.`,
+          `Read each view’s scope. The Epics view keeps all loaded children so a filter cannot make an epic appear finished. Its status filters only change which epics you see.`,
+          `The Epic Inspector can simulate adding or removing remaining children using that epic’s own delivery history. The list keeps the forecast for the loaded scope.`,
         ],
         bullets: [
           `Filters choose which items are counted by status, assignee, issue type, and label.`,
@@ -861,7 +862,7 @@ const COACH_PLANNED = [];
 // the card's static severity. Result is ordered alerts-before-warns (stable), so
 // the most urgent insight sits at the top. Pure-over-state: reads state.filtered
 // via the detectors; no DOM. Cheap enough to run every refresh() for the badge.
-// (Also driven directly by coach-cards.spec.ts.)
+// (Also driven directly by scripts/lib/coach-cards.test.mjs.)
 /** @returns {CoachEntry[]} */
 function runCoachDetectors() {
   /** @type {CoachEntry[]} */

@@ -504,10 +504,10 @@
     outline: 1.5px solid var(--text-dim); outline-offset: -1.5px;
     font-weight: var(--fw-bold); color: var(--text);
   }
-  .mc-cal-day.mc-cal-p50 { background: rgb(var(--p95-rgb) / 0.20); color: var(--omarchy-cal-ink, var(--text)); }
-  .mc-cal-day.mc-cal-p70 { background: rgb(var(--p85-rgb) / 0.28); color: var(--omarchy-cal-ink, var(--text)); }
-  .mc-cal-day.mc-cal-p85 { background: rgb(var(--p70-rgb) / 0.32); color: var(--omarchy-cal-ink, var(--text)); }
-  .mc-cal-day.mc-cal-p95 { background: rgb(var(--p50-rgb) / 0.38); color: var(--omarchy-cal-ink, var(--text)); }
+  .mc-cal-day.mc-cal-p50 { background: rgb(var(--p95-rgb) / 0.20); color: var(--text); }
+  .mc-cal-day.mc-cal-p70 { background: rgb(var(--p85-rgb) / 0.28); color: var(--text); }
+  .mc-cal-day.mc-cal-p85 { background: rgb(var(--p70-rgb) / 0.32); color: var(--text); }
+  .mc-cal-day.mc-cal-p95 { background: rgb(var(--p50-rgb) / 0.38); color: var(--text); }
   /* Honest disclosure when the (capped) month window can't reach the farthest
      percentile date — never silently drop the date the calendar exists to show. */
   .mc-cal-note {

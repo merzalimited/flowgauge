@@ -1,5 +1,5 @@
 use super::*;
-use crate::github::checks::CI_LANES;
+use crate::github::checks::{LimitClock, LimitWait, CI_LANES};
 use crate::github::commands::repository_ci_detail;
 use crate::github::project::cancel_project_pull;
 use crate::github::sign_in::{commit_if_current, disconnect_impl, Session};
@@ -1557,7 +1557,7 @@ async fn repository_merged_pull_inventory_never_counts_unreadable_links_as_zero(
 #[tokio::test]
 async fn repository_pr_evidence_reuses_project_policy_and_refuses_corruption() {
     let fixture = repository_fixture();
-    for corrupt in [Value::Null, json!({"totalCount":1,"nodes":[]})] {
+    for corrupt in [Value::Null, json!({"totalCount":0,"nodes":[null]})] {
         let mut broken = fixture.clone();
         broken["graphql"]["issues1"]["data"]["node"]["issues"]["nodes"][0]
             ["closedByPullRequestsReferences"] = corrupt;
@@ -1618,6 +1618,37 @@ async fn repository_pr_evidence_reuses_project_policy_and_refuses_corruption() {
     assert!(requests[5].starts_with("GET /user/installations?"));
     assert!(requests[9].starts_with("GET /repos/octo-team/flow/actions/runs?"));
     assert!(requests.iter().all(|r| !r.contains("evil.invalid")));
+    // A closing pull request counted and hidden with no error leaves that issue unreadable.
+    let mut hidden = fixture.clone();
+    hidden["graphql"]["issues1"]["data"]["node"]["issues"]["nodes"]
+        .as_array_mut()
+        .unwrap()
+        .iter_mut()
+        .find(|n| n["number"] == 1)
+        .unwrap()["closedByPullRequestsReferences"] = json!({"totalCount":1,"nodes":[]});
+    let mut answers = repository_issue_answers(&hidden);
+    // The core fetch ends at the permission list.
+    answers.truncate(6);
+    let server = queued_http_server(answers);
+    let read = repository_fetch_impl(
+        &client(),
+        &server.base,
+        &connected_session(),
+        101,
+        "R_REPOSITORY",
+        &|_| {},
+    )
+    .await
+    .unwrap();
+    let dto = serde_json::to_value(read).unwrap();
+    let first = dto["issues"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|i| i["number"] == 1)
+        .unwrap();
+    assert_eq!(first.get("closingPrs"), Some(&Value::Null));
+    assert_eq!(server.raw_requests().len(), 6);
     for case in [
         "conflicting-copy",
         "duplicate-reference",
@@ -1742,7 +1773,7 @@ async fn repository_pr_evidence_reuses_project_policy_and_refuses_corruption() {
             .find(|i| i["number"] == 1)
             .unwrap();
         match case {
-            "unreadable" => assert!(first["closingPrs"].is_null()),
+            "unreadable" => assert!(first["closingPrs"].is_null(), "{case}"),
             "capped" => assert_eq!(first["closingPrs"]["capped"], true),
             "revert-unreadable" => {
                 assert!(first["closingPrs"]["reviews"][0]["reverts"].is_null())
@@ -1969,7 +2000,16 @@ async fn finish_repository_ci<'w>(
         return Ok(dto);
     }
     let answer = serde_json::to_value(
-        repository_ci_fetch_impl(client, base, state, None, &|_| {}, limit_wait, 1).await?,
+        repository_ci_fetch_impl(
+            client,
+            base,
+            state,
+            None,
+            &|_| {},
+            LimitClock::real(limit_wait),
+            1,
+        )
+        .await?,
     )
     .unwrap();
     let updates: std::collections::BTreeMap<String, Value> = answer["updates"]
@@ -2213,6 +2253,110 @@ async fn a_repository_read_sends_no_ci_request_and_marks_routed_pull_requests_no
 }
 
 #[tokio::test]
+async fn repository_ci_reads_only_merges_in_the_last_thirty_days() {
+    use crate::github::test_support::{
+        ci_window_cache, ci_window_read_at, ci_window_server, CI_FUTURE, CI_OLD,
+    };
+
+    let tmp = TempDir::new("repository-ci-window");
+    let cache = ci_window_cache(&tmp, "PR_502", "PR_505");
+    let read_at = ci_window_read_at();
+    let outside = json!({"kind":"outsidewindow","readAt":read_at});
+    for all_old in [false, true] {
+        let mut fixture = repository_fixture();
+        let graphql = &mut fixture["graphql"];
+        let merge = |at: &str| json!(if all_old { CI_OLD } else { at });
+        // Two issues link to #501. Its first eligible second must be read only once.
+        for issue in &mut graphql["issues1"]["data"]["node"]["issues"]["nodes"]
+            .as_array_mut()
+            .unwrap()[..2]
+        {
+            issue["closedByPullRequestsReferences"]["nodes"][0]["mergedAt"] =
+                merge("2026-08-02T00:00:00Z");
+        }
+        let links = &mut graphql["issues2"]["data"]["node"]["issues"]["nodes"][2]
+            ["closedByPullRequestsReferences"];
+        links["nodes"][0]["mergedAt"] = json!(CI_OLD);
+        for (number, at) in [
+            (504, merge(&read_at)),
+            (505, merge(CI_FUTURE)),
+            (506, Value::Null),
+        ] {
+            links["nodes"].as_array_mut().unwrap().push(json!({
+                "id":format!("PR_{number}"), "number":number, "mergedAt":at,
+                "repository":{"nameWithOwner":"octo-team/flow"}, "body":""
+            }));
+        }
+        links["totalCount"] = json!(4);
+        let details = graphql["linkedPulls"]["data"]["nodes"]
+            .as_array_mut()
+            .unwrap();
+        for number in [504, 505] {
+            let mut pull = details[0].clone();
+            pull["id"] = json!(format!("PR_{number}"));
+            pull["headRefName"] = json!(format!("change-{number}"));
+            pull["headRefOid"] = json!(format!("{number}{}", "0".repeat(37)));
+            details.push(pull);
+        }
+        for pull in details {
+            pull["createdAt"] = json!("2026-07-31T09:00:00Z");
+        }
+        let server = ci_window_server(repository_issue_answers(&fixture), 9, all_old);
+        let state = connected_session();
+        let mut read = repository_read_and_merged(
+            &client(),
+            &server.base,
+            &state,
+            101,
+            "R_REPOSITORY",
+            &|_| {},
+        )
+        .await
+        .unwrap();
+        let old = member_reviews(&mut read)
+            .find(|pr| pr["id"] == "PR_502")
+            .unwrap();
+        assert_eq!(old["review"], json!({"kind":"recorded","rounds":1}));
+        assert_eq!(old["reverts"][0]["id"], "PR_503");
+        if all_old {
+            assert!(lock_field(&state.repository_ci_pending).is_none());
+            assert_eq!(rest_ci_reads(&server), 0);
+        } else {
+            let (result, batches) = repository_ci_with(
+                &client(),
+                &server.base,
+                &state,
+                Some(&cache),
+                &no_limit_wait,
+                1,
+            )
+            .await;
+            let detail = repository_ci_detail(&result);
+            let answer = serde_json::to_value(result.unwrap()).unwrap();
+            let requests = request_lines(&server);
+            assert_eq!(rest_ci_reads(&server), 6);
+            assert!(requests[9].contains("branch=change-504"));
+            assert!(requests[12].contains("branch=feature%2Fexport-csv"));
+            assert_eq!(update_ids(&answer), ["PR_504", "PR_501"]);
+            assert_eq!(
+                batches,
+                ["PR_504", "PR_501"].map(|id| json!([{"id":id,"ci":ci_kind("nochecks")}]))
+            );
+            assert_eq!(read_count(&detail, "ci_cached"), 0);
+            assert!(lock_field(&state.repository_ci_pending).is_none());
+        }
+        for pr in member_reviews(&mut read) {
+            let expected = match pr["id"].as_str().unwrap() {
+                "PR_506" => Value::Null,
+                "PR_501" | "PR_504" if !all_old => ci_kind("notread"),
+                _ => outside.clone(),
+            };
+            assert_eq!(pr["ci"], expected, "{pr}");
+        }
+    }
+}
+
+#[tokio::test]
 async fn repository_ci_read_goes_newest_merged_first_across_members_with_a_fixed_tie_break() {
     let (answers, first_ci) = ci_order_answers();
     let server = queued_http_server(answers);
@@ -2233,7 +2377,7 @@ async fn repository_ci_read_goes_newest_merged_first_across_members_with_a_fixed
             &state,
             None,
             &|_| {},
-            &no_limit_wait,
+            LimitClock::real(&no_limit_wait),
             1,
         )
         .await
@@ -2292,7 +2436,7 @@ async fn repository_ci_read_hands_each_result_on_and_returns_them_all() {
         &|updates| {
             lock_field(&batches).push(serde_json::to_value(updates).unwrap());
         },
-        &no_limit_wait,
+        LimitClock::real(&no_limit_wait),
         1,
     )
     .await
@@ -2345,7 +2489,7 @@ async fn repository_ci_read_hands_each_result_on_and_returns_them_all() {
         &|updates| {
             lock_field(&batches).push(serde_json::to_value(updates).unwrap());
         },
-        &|wait| record_wait(&waits, wait),
+        LimitClock::real(&|wait| record_wait(&waits, wait)),
         1,
     )
     .await
@@ -2386,7 +2530,7 @@ async fn a_dropped_connection_fails_the_repository_ci_read_as_a_network_error() 
         &state,
         None,
         &|_| {},
-        &no_limit_wait,
+        LimitClock::real(&no_limit_wait),
         1,
     )
     .await;
@@ -2421,7 +2565,7 @@ async fn repository_ci_read_keeps_the_combined_budget_and_reports_its_limits() {
             &|_| {
                 *lock_field(&batches) += 1;
             },
-            &no_limit_wait,
+            LimitClock::real(&no_limit_wait),
             CI_LANES,
         )
         .await
@@ -2516,7 +2660,7 @@ async fn repository_ci_with<'w>(
         &|updates| {
             lock_field(&batches).push(serde_json::to_value(updates).unwrap());
         },
-        limit_wait,
+        LimitClock::real(limit_wait),
         lanes,
     )
     .await;
@@ -2611,7 +2755,7 @@ async fn a_repository_load_stopped_partway_continues_from_what_it_saved() {
         &|_| {
             cancel_project_pull(&state);
         },
-        &no_limit_wait,
+        LimitClock::real(&no_limit_wait),
         1,
     )
     .await;
@@ -2663,7 +2807,7 @@ async fn a_repository_load_stopped_partway_continues_from_what_it_saved() {
         &|_| {
             disconnect_impl(&state, Some(&disconnected_folder));
         },
-        &no_limit_wait,
+        LimitClock::real(&no_limit_wait),
         1,
     )
     .await;
@@ -2832,7 +2976,7 @@ async fn repository_ci_read_refuses_with_nothing_pending_without_taking_the_floo
         &state,
         None,
         &|_| {},
-        &no_limit_wait,
+        LimitClock::real(&no_limit_wait),
         1,
     )
     .await;
@@ -2861,7 +3005,7 @@ async fn repository_ci_read_refuses_with_nothing_pending_without_taking_the_floo
                 &state,
                 None,
                 &|_| {},
-                &no_limit_wait,
+                LimitClock::real(&no_limit_wait),
                 1
             )
             .await
@@ -2890,7 +3034,7 @@ async fn repository_ci_read_refuses_with_nothing_pending_without_taking_the_floo
             &state,
             None,
             &|_| {},
-            &no_limit_wait,
+            LimitClock::real(&no_limit_wait),
             1,
         )
         .await;
@@ -2925,7 +3069,7 @@ async fn a_disconnect_forgets_the_repository_ci_read() {
         &state,
         None,
         &|_| {},
-        &no_limit_wait,
+        LimitClock::real(&no_limit_wait),
         1,
     )
     .await;
@@ -3766,7 +3910,7 @@ async fn a_repository_ci_read_logs_its_requests() {
         &state,
         None,
         &|_| {},
-        &no_limit_wait,
+        LimitClock::real(&no_limit_wait),
         CI_LANES
     )
     .await
@@ -4039,8 +4183,8 @@ fn ci_routes_answering_runs(
     routes
 }
 
-// The repository CI read at CI_LANES with `held` as its limit wait, and the batches it handed
-// the page, each also sent on `handed` as it is handed on.
+// The repository CI read at CI_LANES with `held` as its limit wait and clock, and the batches it
+// handed the page, each also sent on `handed` as it is handed on.
 async fn held_ci_read(
     client: &reqwest::Client,
     base: &str,
@@ -4060,7 +4204,7 @@ async fn held_ci_read(
             // The test may not listen; the batch is kept either way.
             let _ = handed.send(batch);
         },
-        &|wait| held.wait(wait),
+        LimitClock::with_now(&|wait| held.wait(wait), &|| held.now()),
         CI_LANES,
     )
     .await;
@@ -4205,18 +4349,16 @@ async fn a_limit_wait_holds_the_other_lane() {
     let client = client();
     let control = async {
         calls.recv().await.expect("one lane waits");
-        while ci.raw_requests().len() < 2 {
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
-        // A fixed sleep: a lane queued on the gate shows no sign of it, so the other lane is
-        // given time it would use to wait and send again if the held wait did not hold it.
-        tokio::time::sleep(Duration::from_millis(300)).await;
+        // A lane reads the clock and then tries the gate with nothing awaited between, so after
+        // two reads the second lane has met the held gate.
+        held.clock_reads(2).await;
         assert_eq!(
             ci.raw_requests().len(),
             2,
             "both pull requests were in flight, and nothing is sent during the held wait"
         );
         assert_eq!(held.peak(), 1, "the second wait queues behind the first");
+        held.advance(Duration::from_secs(3));
         held.release();
     };
     let ((read, batches), ()) = tokio::time::timeout(Duration::from_secs(10), async {
@@ -4232,10 +4374,10 @@ async fn a_limit_wait_holds_the_other_lane() {
     assert!(
         matches!(
             waits[..],
-            [free, queued] if (free == one && queued <= two) || (free == two && queued <= one)
+            [free, Duration::ZERO] if free == one || free == two
         ),
-        "the lane that found the gate free waits exactly what GitHub named, the other at most: \
-         {waits:?}"
+        "the lane that found the gate free waits exactly what GitHub named, the other none once \
+         its own time has passed: {waits:?}"
     );
     assert_eq!(batches, repository_ci_batches());
     assert_eq!(
@@ -4263,9 +4405,9 @@ async fn a_wait_queued_behind_the_other_lanes_wait_waits_only_what_is_left() {
     let state = connected_session();
     read_repository_owing_ci(&stage.base, &state).await;
     let ci = scripted_http_server_in_turn(ci_routes_answering_runs(
-        vec![too_many_requests(1), pr502_runs_answer()],
+        vec![too_many_requests(2), pr502_runs_answer()],
         vec![
-            too_many_requests(1),
+            too_many_requests(2),
             json_response(200, &repository_fixture()["rest"]["pr501Runs"]),
         ],
     ));
@@ -4274,13 +4416,10 @@ async fn a_wait_queued_behind_the_other_lanes_wait_waits_only_what_is_left() {
     let client = client();
     let control = async {
         calls.recv().await.expect("one lane waits");
-        while ci.raw_requests().len() < 2 {
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
-        // A fixed sleep: the second GitHub named must pass in real time, on the clock the read
-        // measures with, which no seam reaches. The half second more covers both limited answers
-        // reaching the read after the server received their requests.
-        tokio::time::sleep(Duration::from_millis(1500)).await;
+        // A lane reads the clock and then tries the gate with nothing awaited between, so after
+        // two reads the second lane has met the held gate.
+        held.clock_reads(2).await;
+        held.advance(Duration::from_secs(1));
         held.release();
     };
     let ((read, _), ()) = tokio::time::timeout(Duration::from_secs(10), async {
@@ -4293,8 +4432,8 @@ async fn a_wait_queued_behind_the_other_lanes_wait_waits_only_what_is_left() {
     .expect("the read never ended");
     assert_eq!(
         held.calls(),
-        [Duration::from_secs(1), Duration::ZERO],
-        "the queued wait waits only what is left of the second GitHub named, none once it has passed"
+        [Duration::from_secs(2), Duration::from_secs(1)],
+        "the queued wait waits only what is left of the two seconds GitHub named"
     );
     assert_eq!(
         serde_json::to_value(read.expect("both retries read")).unwrap(),
@@ -4484,7 +4623,7 @@ async fn a_repository_stage_read_without_a_live_credential_asks_nothing() {
                 &state,
                 None,
                 &|_| {},
-                &no_limit_wait,
+                LimitClock::real(&no_limit_wait),
                 1,
             )
             .await

@@ -280,14 +280,15 @@ pub(super) fn parse_closing_prs(connection: &Value) -> Result<Option<ClosingPrs>
         .get("nodes")
         .and_then(Value::as_array)
         .ok_or(GithubFailure::BadPage)?;
-    if nodes.len() != total.min(CLOSING_PRS_READ) as usize {
+    let counted = total.min(CLOSING_PRS_READ) as usize;
+    if nodes.len() > counted {
         return Err(GithubFailure::BadPage);
     }
     let mut earliest: Option<&str> = None;
     let mut reviews = Vec::with_capacity(nodes.len());
     let mut ids = std::collections::HashSet::new();
     let mut names = std::collections::HashSet::new();
-    for pr in nodes {
+    for pr in nodes.iter().filter(|pr| !pr.is_null()) {
         let (id, number, repository, merged_at) = pull_request_fields(pr)?;
         if !ids.insert(id) || !names.insert((repository, number)) {
             return Err(GithubFailure::BadPage);
@@ -309,6 +310,11 @@ pub(super) fn parse_closing_prs(connection: &Value) -> Result<Option<ClosingPrs>
             reverts_capped: false,
             ci: None,
         });
+    }
+    // GitHub counts a pull request in a repository this sign-in cannot read and hides it with
+    // no error. Part of the list cannot give the earliest merge date, so none of it is returned.
+    if reviews.len() < counted {
+        return Ok(None);
     }
     Ok(Some(ClosingPrs {
         merged_at: earliest.map(str::to_string),

@@ -200,11 +200,13 @@ fn native_store_survives_a_process_restart() {
 #[test]
 #[ignore = "requires a custom Jira build and the host's native secure store"]
 fn jira_native_store_isolates_hosted_and_custom_builds() {
-    assert!(
-        !crate::test_support::expected_jira_build()
-            .credential_scope
-            .is_empty(),
-        "set a synthetic custom Jira relay and public client ID on the Cargo invocation"
+    assert_eq!(
+        NativeCredentialStore::production().account,
+        format!(
+            "jira.basic.v1.{}",
+            crate::test_support::CUSTOM_JIRA_TEST_SCOPE
+        ),
+        "set the synthetic custom Jira relay and public client ID on the Cargo invocation"
     );
     let service = format!(
         "app.flowgauge.desktop.test.jira-pairs.{}.{}",

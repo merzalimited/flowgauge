@@ -2,26 +2,24 @@ import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import vm from 'node:vm';
+import { loadPage, pageSource, usageReferenceEngineSource } from './page-source.mjs';
+import { closeTo } from './test-numbers.mjs';
 
 process.env.TZ = 'America/Los_Angeles';
 
 // Pieces in the build's concatenation order, then the reference engine (tests/_usage-reference-engine.js), which
 // holds the pricing, aggregation and join the page no longer runs.
-const source = ['00-saved-github', '01d-usage-prices', '01e-usage-model', '02c-transition-flow', '05b-throughput-pool', '06d-parent-items']
-  .map(name => readFileSync(resolve(`src/script/${name}.js`), 'utf8')).join('\n');
-const engine = readFileSync(resolve('tests/_usage-reference-engine.js'), 'utf8');
+const source = pageSource(['00-saved-github', '01d-usage-prices', '01e-usage-model', '02c-transition-flow', '05b-throughput-pool', '06d-parent-items']);
+const engine = usageReferenceEngineSource();
 const { USAGE_PRICES, USAGE_FILTER_ALL, parseUsageJsonl, aggregateUsage, usageLocalDay, usageLocalDate, usageDayCount, usageRangeBounds,
-  usagePreviousRange, usageDeliveredCohort, usageTokensProcessed, usageWorkItemRef, joinUsageToWorkItems, usageRowFacts, usageSessionDetail } = vm.runInNewContext(
-  `${source}\n${engine}\n;({ ...usageReferenceEngine(), usageLocalDay, usageLocalDate, usageDayCount, usageRangeBounds, usagePreviousRange, usageDeliveredCohort, usageTokensProcessed })`,
-);
-
-// Playwright's toBeCloseTo(x, n): the difference is under 10 ** -n / 2.
-const closeTo = (actual, expected, digits = 2) => assert.ok(Math.abs(actual - expected) < 10 ** -digits / 2, `${actual} is not close to ${expected}`);
+  usagePreviousRange, usageDeliveredCohort, usageTokensProcessed, usageWorkItemRef, joinUsageToWorkItems, usageRowFacts, usageSessionDetail } = loadPage(
+  `${source}\n${engine}`,
+  ['...usageReferenceEngine()', 'usageLocalDay', 'usageLocalDate', 'usageDayCount', 'usageRangeBounds', 'usagePreviousRange', 'usageDeliveredCohort', 'usageTokensProcessed'],
+).page;
 
 const fixture = (name) => readFileSync(resolve('fixtures', 'usage-view', name), 'utf8');
 
-// ── usage days in local time (wiring: tests/usage-pricing.spec.ts) ────────────
+// ── usage days in local time (ahead of UTC: scripts/lib/usage-model.test.mjs) ─
 // fixtures/usage-view/midnight.jsonl: two Turns at 2026-09-01T14:30Z and 15:30Z.
 // America/Los_Angeles is UTC-7 in September: 07:30 and 08:30 on 1 Sept.
 describe('usage days in America/Los_Angeles', () => {
@@ -160,7 +158,7 @@ describe('usage comparison model', () => {
 //
 // Project (fixtures/github-projects-current.json `expected`): issues 1220, 650 and 1301..1316 except 1313,
 // all in R. Delivered, with the delivery instant tallied by the case 'a Project card is delivered at its first
-// move into Done, else at its close date' in tests/github-projects.spec.ts (each is the
+// move into Done, else at its close date' in tests/github-project-metrics.spec.ts (each is the
 // same calendar day in Los Angeles): #1303 08-10 15:00Z, #1305 08-12 09:00Z, #1307 07-15 09:00Z (close),
 // #1309 08-15 09:00Z, #1311 08-17 12:00Z (close), #1312 08-19 11:00Z, #1315 08-22 09:00Z (close).
 // Today 2026-09-14: 30d is 08-16..09-14, cohort {1311, 1312, 1315}; 7d is 09-08..09-14, cohort empty.
@@ -611,5 +609,48 @@ test('uses recorded Codex work item evidence in the file text', () => {
   for (const decision of ['github.com/acme/repo#42', 'jira:TINY-1', 'unattributed']) {
     const rows = [row('bad', 1, acme, 'job/42', { runtime: 'claude-code', codexWorkItem: decision })];
     refuse(asText(rows), 'text rejects a Claude Code decision ' + decision);
+  }
+});
+
+// ── usage number text and the saved list check ────────────────────
+// The page's own functions, loaded without the reference engine.
+const shipped = loadPage(
+  pageSource(['00-saved-github', '00-safe-html', '01d-usage-prices', '01e-usage-model', '01g-usage-results', '20-helpers']),
+  ['usageRateText', 'usageShareText', 'usageFormatCost', 'usageSavedPullRequestsValid'],
+).page;
+
+test('a small positive rate or share never reads as zero, and a true zero share reads 0.0%', () => {
+  const { usageRateText, usageShareText } = shipped;
+  const r = [usageRateText(1 / 365), usageShareText(1 / 3000), usageShareText(0)];
+  assert.deepStrictEqual(r, ['< 0.01', '< 0.1%', '0.0%']);
+});
+
+test('usageFormatCost preserves tiny positive costs and rounds below a midpoint down', () => {
+  const { usageFormatCost } = shipped;
+  assert.deepStrictEqual([
+    usageFormatCost(0.00000001 / 21),
+    usageFormatCost(1.005 - 0.00000001 / 21),
+    usageFormatCost(0.00175 - 0.00000001 / 21),
+  ], ['< $0.0001', '$1.00', '$0.0017']);
+});
+
+test('a saved pull request list still matches Turns when GitHub cannot be reached: calculation', () => {
+  const REPO = { id: 'R_APP', installationId: 101, nameWithOwner: 'acme/app', isPrivate: true, isArchived: false, hasIssues: false };
+  const head = { id: REPO.id, nameWithOwner: REPO.nameWithOwner };
+  const pr = (number, branch, extra = {}) => ({ id: `PR_${number}`, number,
+    title: number === 42 ? 'Real <title>' : `Work ${number}`, state: 'OPEN', isDraft: false,
+    createdAt: '2026-09-03T10:00:00Z', closedAt: null, mergedAt: null, headRefName: branch, headRepository: head, ...extra });
+  const READ = { repository: REPO, defaultBranch: 'develop', readAt: '2026-09-14T10:00:00Z', pullRequests: [
+    pr(42, 'job/6'), pr(43, 'closed', { state: 'MERGED', closedAt: '2026-09-06T10:00:00Z', mergedAt: '2026-09-06T10:00:00Z' }),
+    pr(44, 'reused'), pr(45, 'reused'), pr(46, 'deleted', { headRepository: null }),
+    pr(47, 'fork', { headRepository: { id: 'R_FORK', nameWithOwner: 'fork/app' } }), pr(48, 'no-local-turn'),
+  ] };
+  const SAVED = { ...READ, readAt: '2026-09-13T09:00:00Z', pullRequests: [pr(42, 'job/6', { title: 'Saved <title>' }), ...READ.pullRequests.slice(1)] };
+
+  // An answer is shown only with a login that is a non-empty string and no other key.
+  const valid = (answer) => shipped.usageSavedPullRequestsValid(answer, 'acme/app');
+  assert.strictEqual(valid({ login: 'octocat', read: SAVED }), true);
+  for (const answer of [{ login: 7, read: SAVED }, { login: '', read: SAVED }, { login: 'octocat', read: SAVED, extra: true }]) {
+    assert.strictEqual(valid(answer), false);
   }
 });

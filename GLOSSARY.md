@@ -50,6 +50,10 @@ _Avoid_: backlog (the backlog is not-yet-started work), open tickets.
 How long an unfinished item has been in progress so far, measured from commitment to now ([Cycle Time availability](docs/METRICS.md#cycle-time-availability)).
 _Avoid_: Cycle Time (age is for unfinished items, Cycle Time for finished ones), dwell.
 
+**Epics**:
+The Now view of parent work and its direct loaded children. The finish forecast estimates when the loaded children will finish given the epic’s own delivery history. Scope changes in the Epic Inspector rerun the simulation for that epic without changing the list or child counts ([Parent items](docs/METRICS.md#parent-items)).
+_Avoid_: parent closure forecast, portfolio commitment.
+
 **Loaded child**:
 A delivery-level work item directly linked to a parent in the full loaded dataset, excluding parents and child splits and unaffected by filters ([Parent items](docs/METRICS.md#parent-items)).
 _Avoid_: all children (source completeness is unknown), descendant (links are not followed recursively).

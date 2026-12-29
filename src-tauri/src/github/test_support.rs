@@ -17,7 +17,7 @@ use serde_json::json;
 use std::path::Path;
 use std::sync::atomic::AtomicUsize;
 use std::sync::mpsc;
-use std::time::{Duration, SystemTime};
+use std::time::{Duration, Instant, SystemTime};
 
 pub(super) const DEVICE_CODE: &str = "3584d83530557fdd1f46af8289938c8ef79f9dc5";
 pub(super) const USER_CODE: &str = "WDJB-MJHT";
@@ -789,6 +789,42 @@ pub(super) fn ci_cache_in(tmp: &TempDir) -> std::path::PathBuf {
     tmp.0.join(cache::CI_CACHE_FILE)
 }
 
+pub(super) const CI_READ_MS: i64 = 1_788_220_800_000;
+pub(super) const CI_OLD: &str = "2026-08-01T23:59:59Z";
+pub(super) const CI_FUTURE: &str = "2026-09-01T00:00:01Z";
+
+// Even a matching saved verdict must not settle an excluded pull request.
+pub(super) fn ci_window_cache(tmp: &TempDir, old: &str, future: &str) -> std::path::PathBuf {
+    let path = ci_cache_in(tmp);
+    let mut entries = json!({});
+    for (id, at) in [(old, CI_OLD), (future, CI_FUTURE)] {
+        entries[id] = other_entry();
+        entries[id]["merged_at"] = json!(at);
+    }
+    write_json(&path, &ci_cache_body(LOGIN, &[], entries));
+    path
+}
+
+pub(super) fn ci_window_server(
+    mut answers: Vec<String>,
+    first_ci: usize,
+    all_old: bool,
+) -> HeldServer {
+    answers.truncate(first_ci);
+    if !all_old {
+        for _ in 0..2 {
+            answers.extend([ok(&runs(vec![])), no_check_runs(), no_statuses()]);
+        }
+    }
+    queued_http_server(answers)
+}
+
+pub(super) fn ci_window_read_at() -> String {
+    let at = github_instant_at(CI_READ_MS);
+    assert_eq!(at, "2026-09-01T00:00:00Z");
+    at
+}
+
 pub(super) fn ci_kind(kind: &str) -> Value {
     json!({ "kind": kind })
 }
@@ -875,13 +911,17 @@ pub(super) fn no_limit_wait<'w>(_: Duration) -> BoxFuture<'w, Result<(), GithubF
 // A CI wait a test holds, so a two-lane read moves only when the test says. Each call is recorded
 // and announced as it is made; its wait counts as active from its first poll to its end, and
 // `peak` keeps the most active at once. The first call's wait ends only once `release` is called,
-// even if that came first; every later one ends at once.
+// even if that came first; every later one ends at once. It is the read's clock too: `now` stands
+// still until `advance` moves it, and `clock_reads` waits until the read has asked it the time.
 pub(super) struct HeldWait {
     calls: Mutex<Vec<Duration>>,
     announce: tokio::sync::mpsc::UnboundedSender<Duration>,
     released: tokio::sync::Notify,
     active: AtomicUsize,
     peak: AtomicUsize,
+    start: Instant,
+    offset: Mutex<Duration>,
+    read: tokio::sync::Semaphore,
 }
 
 impl HeldWait {
@@ -893,6 +933,9 @@ impl HeldWait {
             released: tokio::sync::Notify::new(),
             active: AtomicUsize::new(0),
             peak: AtomicUsize::new(0),
+            start: Instant::now(),
+            offset: Mutex::new(Duration::ZERO),
+            read: tokio::sync::Semaphore::new(0),
         };
         (held, announced)
     }
@@ -918,6 +961,23 @@ impl HeldWait {
 
     pub(super) fn release(&self) {
         self.released.notify_one();
+    }
+
+    pub(super) fn now(&self) -> Instant {
+        self.read.add_permits(1);
+        self.start + *lock_field(&self.offset)
+    }
+
+    pub(super) fn advance(&self, by: Duration) {
+        *lock_field(&self.offset) += by;
+    }
+
+    pub(super) async fn clock_reads(&self, reads: u32) {
+        self.read
+            .acquire_many(reads)
+            .await
+            .expect("the semaphore is never closed")
+            .forget();
     }
 
     pub(super) fn calls(&self) -> Vec<Duration> {

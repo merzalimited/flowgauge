@@ -68,12 +68,9 @@ function boardSwitcherStatus(listing, otherAccount, unverifiedProjects) {
   return { text: '', error: false };
 }
 
-// The first pick in the panel, else its first control, else the trigger.
 /** @param {HTMLElement} panel */
 function boardSwitcherFocusFirst(panel) {
-  const target = panel.querySelector('.board-switcher-pick')
-    || Array.from(panel.querySelectorAll('button')).find(control => control.getClientRects().length)
-    || document.getElementById('boardSwitcherBtn');
+  const target = panel.querySelector('.board-switcher-pick') || document.getElementById('boardSwitcherConnect');
   /** @type {HTMLElement|null} */ (target)?.focus();
 }
 
@@ -103,6 +100,7 @@ function renderBoardSwitcher() {
   /** @type {HTMLElement} */ (document.getElementById('boardSwitcherDeleteUnreadable')).hidden =
     !(listing && 'unreadable' in listing && listing.unreadable.length);
   if (hadFocus && !panel.contains(document.activeElement)) boardSwitcherFocusFirst(panel);
+  githubPaintProjectName();
 }
 
 /** @param {{text: string, error: boolean}} notice */
@@ -168,7 +166,7 @@ async function boardSwitcherLoadFresh(copy, mode = 'open', startupSync) {
   if (copy.source === 'github-project') {
     const request = GITHUB_SOURCE.restoreRequest(/** @type {Partial<GithubRestoreRecord>} */ (copy.restore));
     if (request === null) return boardSwitcherRefuse(copy);
-    /** @type {HTMLInputElement} */ (document.getElementById('githubProjectUrl')).value = request.projectRef;
+    githubSetProjectAddress(request.projectRef);
     return githubLoadProject(mode, startupSync ? { sync: startupSync } : undefined);
   }
   const restore = /** @type {GithubRepositoryRestoreRecord} */ (copy.restore);
@@ -202,13 +200,22 @@ async function boardSwitcherTryShown(copy) {
   boardSwitcherSay(notices[tried.outcome]);
 }
 
+function boardSwitcherLoadBusy() {
+  const sync = state.boardSync;
+  if (!state.liveLoading && (!sync?.running || sync.startupProject)) return false;
+  boardSwitcherSay({ text: BOARD_SWITCHER_BUSY, error: false });
+  return true;
+}
+
+function boardSwitcherConnect() {
+  if (boardSwitcherLoadBusy()) return;
+  closeBoardSwitcher();
+  ejectLoadedDataset({ keepRestore: true });
+}
+
 /** @param {LiveSavedPullRecord} copy */
 async function boardSwitcherPick(copy) {
-  const sync = state.boardSync;
-  if (state.liveLoading || (sync?.running && !sync.startupProject)) {
-    boardSwitcherSay({ text: BOARD_SWITCHER_BUSY, error: false });
-    return;
-  }
+  if (boardSwitcherLoadBusy()) return;
   if (boardSyncLoadable()?.id === copy.id) {
     await boardSwitcherTryShown(copy);
     return;
@@ -219,7 +226,7 @@ async function boardSwitcherPick(copy) {
     await liveOpenSavedPull(copy.id);
     return;
   }
-  ejectLoadedDataset();
+  ejectLoadedDataset({ keepRestore: true });
   await boardSwitcherLoadFresh(copy);
 }
 
@@ -260,7 +267,13 @@ function mountBoardSwitcher() {
   panel.className = 'snapshot-panel board-switcher-panel';
   panel.setAttribute('role', 'dialog');
   panel.setAttribute('aria-label', 'Boards on this device');
-  setHtml(panel, html`<ul class="board-switcher-list" hidden></ul><p class="board-switcher-status" role="status"></p><button type="button" id="boardSwitcherDeleteUnreadable" class="btn btn-ghost btn-danger" hidden>Delete unreadable copies</button>`);
+  setHtml(panel, html`
+    <ul class="board-switcher-list" hidden></ul>
+    <p class="board-switcher-status" role="status"></p>
+    <div class="board-switcher-actions">
+      <button type="button" id="boardSwitcherConnect" class="btn btn-ghost">Connect a source</button>
+      <button type="button" id="boardSwitcherDeleteUnreadable" class="btn btn-ghost btn-danger" hidden>Delete unreadable copies</button>
+    </div>`);
   /** @type {HTMLElement} */ (document.getElementById('toolsPanel')).after(panel);
   setPopoverInert(panel, false);
 
@@ -272,6 +285,7 @@ function mountBoardSwitcher() {
   panel.addEventListener('click', e => {
     const control = e.target instanceof Element ? /** @type {HTMLElement|null} */ (e.target.closest('button')) : null;
     if (!control) return;
+    if (control.id === 'boardSwitcherConnect') { boardSwitcherConnect(); return; }
     if (control.id === 'boardSwitcherDeleteUnreadable') { boardSwitcherDeleteUnreadable(); return; }
     const copy = boardSwitcherRows[Number(control.dataset.index)];
     if (!copy) return;

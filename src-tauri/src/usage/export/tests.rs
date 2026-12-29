@@ -67,6 +67,7 @@ fn export_streams_the_existing_format_from_the_store() {
 }
 
 // The backup is the only copy of the history from before the store; Export never writes over it.
+// Mutation: drop `usage-delete-ended` from `app_owned`.
 #[test]
 fn export_refuses_an_app_owned_target() {
     let tmp = TempDir::new("export-reserved");
@@ -77,6 +78,23 @@ fn export_refuses_an_app_owned_target() {
         Err(json!({ "kind": "export-target-reserved" }))
     );
     assert_eq!(fs::read(&backup).unwrap(), fs::read(LEGACY).unwrap());
+    let deletion_marker = data.join("usage-deleted");
+    assert_eq!(
+        wire(export(&Mutex::new(()), &backup, || {
+            Some(deletion_marker.clone())
+        })),
+        Err(json!({ "kind": "export-target-reserved" }))
+    );
+    assert!(!deletion_marker.exists());
+    let ended_marker = data.join("usage-delete-ended");
+    assert_eq!(
+        wire(export(&Mutex::new(()), &backup, || {
+            Some(ended_marker.clone())
+        })),
+        Err(json!({ "kind": "export-target-reserved" })),
+        "an export to usage-delete-ended"
+    );
+    assert!(!ended_marker.exists());
 }
 
 // Paused stops reading, never the history already kept. Mutation: refuse Export while Paused.

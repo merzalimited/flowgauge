@@ -3,8 +3,9 @@
      a CSS rise is imperceptible at the viewport edge and the Chart.js
      wipe almost never fires in a real browser. Chart motion lives on
      INTERACTION instead — upsertChart() morphs an existing chart in place via
-     chart.update(). The KPI-cluster and storefront rises STAY (visible
-     and cheap). */
+     chart.update(). The one exception is the Forecast evidence fold, whose
+     bars rise when the reader opens it. The KPI-cluster and storefront rises
+     STAY (visible and cheap). */
   /* min-width: 0 is LOAD-BEARING. A
      chart-wrap is a grid item in several layouts (the MC subgrid columns, the
      lead/cycle lt-grid) and a block's default min-width:auto lets the CANVAS's
@@ -37,20 +38,20 @@
     min-width: 26px;
     margin-left: -1px;
     padding: var(--space-1) var(--space-1-5);
-    background: var(--accent);
-    border: 1px solid var(--accent);
+    background: var(--selection-tint);
+    border: 1px solid var(--selection-ink);
     border-radius: 0 var(--r-pill) var(--r-pill) 0;
-    color: var(--on-accent);
+    color: var(--selection-ink);
     font-size: var(--fs-sm);
     cursor: pointer;
   }
   .chart-date-clear[hidden] { display: none; }
   /* Active = this chart is on its own window, diverging from the global filter. */
   .chart-date-btn.is-active {
-    border-color: var(--accent);
+    border-color: var(--selection-ink);
     border-radius: var(--r-pill) 0 0 var(--r-pill);
-    color: var(--on-accent);
-    background: var(--accent);
+    color: var(--selection-ink);
+    background: var(--selection-tint);
     font-weight: var(--fw-semibold);
   }
   .chart-date-btn.is-active .cdb-label { white-space: normal; }
@@ -58,8 +59,8 @@
   .chart-date-control.is-active .chart-date-clear:focus {
     position: relative;
     z-index: var(--z-local);
-    outline: 2px solid var(--on-accent);
-    outline-offset: -3px;
+    outline: 2px solid var(--focus-ring);
+    outline-offset: 2px;
   }
   .chart-date-popover {
     position: absolute;

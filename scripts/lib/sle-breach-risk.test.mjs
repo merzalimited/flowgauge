@@ -1,17 +1,11 @@
 import { beforeEach, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
-import vm from 'node:vm';
-import { PIECES } from '../build-concat.mjs';
+import { loadPage, pageSource } from './page-source.mjs';
+import { closeTo } from './test-numbers.mjs';
 
 process.env.TZ = 'Europe/London';
 
 // ── AI Flow Coach — Layer-1 detector `sleBreachRisk` ───────
-// Counterpart of tests/sle-breach-risk.spec.ts; the two tests that stay in the browser there
-// (computeSleBreachRisk's attainment-collapse golden and buildSleAttainmentBuckets' boundary test)
-// are also copied here.
-//
 // An SLE is a percentile-based commitment read off your own history ("P% of items
 // finish within Y days"). This detector reads CYCLE TIME (SLE-cycle change, the shipped SLE
 // contract) — the SAME basis as the shipped SLE tile (13b-headline-figures.js), so the tile and
@@ -31,27 +25,19 @@ process.env.TZ = 'Europe/London';
 // buildSleAttainmentBuckets + computeSleBreachRisk. All assertions are mutation-proven
 // (a broken src line turns a NAMED assertion red — see the // MUTATION notes).
 
-const sources = PIECES.filter(name => [
-  'script/02c-transition-flow.js', 'script/02d-percentiles.js', 'script/02e-completion-reopen.js',
-  'script/02f-date-calculations.js', 'script/02g-workflow-classification.js',
-  'script/02h-normalized-issues.js', 'script/02i-duration-calculations.js', 'script/02l-duration-display.js',
-  'script/04-csv-parsing.js', 'script/04b-work-item-types.js', 'script/05-filtering.js', 'script/05b-throughput-pool.js',
-  'script/06-metrics.js', 'script/06a-metric-results.js', 'script/07-breakdown.js',
-].includes(name)).map(name => readFileSync(resolve('src', name), 'utf8')).join('\n');
-const context = vm.createContext({ state: {} });
-vm.runInContext(sources, context);
-const { computeSleBreachRisk, buildSleAttainmentBuckets } = vm.runInContext(
-  '({ computeSleBreachRisk, buildSleAttainmentBuckets })', context);
+const sources = pageSource([
+  '02c-transition-flow', '02d-percentiles', '02e-completion-reopen', '02f-date-calculations',
+  '02g-workflow-classification', '02h-normalized-issues', '02i-duration-calculations', '02l-duration-display',
+  '04-csv-parsing', '04b-work-item-types', '05-filtering', '05b-throughput-pool', '06-metrics',
+  '06a-metric-results', '07-breakdown',
+]);
+const { context, page } = loadPage(sources,
+  ['computeSleBreachRisk', 'buildSleAttainmentBuckets', 'throughputBuckets'], { state: {} });
+const { computeSleBreachRisk, buildSleAttainmentBuckets, throughputBuckets } = page;
 
 // A fresh page per browser test meant a fresh `state`; each test below starts from the one default field the
 // cycle resolvers read before the test sets anything (the page's default is an empty map).
 const freshState = () => { context.state = { statusCategoriesById: {} }; return context.state; };
-const plain = value => structuredClone(value);
-
-function closeTo(actual, expected, digits) {
-  assert.equal(typeof actual, 'number');
-  assert.ok(Math.abs(actual - expected) < 0.5 * 10 ** -digits, `${actual} should be close to ${expected}`);
-}
 
 // ── Row/state harness ─────────────────────────────────────────────────────────
 // `weeks` = arrays of CYCLE-TIME values; week wi → that many completed rows RESOLVED on
@@ -99,7 +85,7 @@ function setupRows(weeks, setup = {}) {
 // Run the detector over the rows just set up.
 function detect(weeks, opts = {}, setup = {}) {
   setupRows(weeks, setup);
-  return plain(computeSleBreachRisk(context.state.filtered, { windowDays: 28, ...opts }));
+  return structuredClone(computeSleBreachRisk(context.state.filtered, { windowDays: 28, ...opts }));
 }
 
 // Convenience: 4 weeks, each `n` items all at constant cycle time `v`. Used to build a
@@ -251,7 +237,7 @@ describe('computeSleBreachRisk — the detector', () => {
     });
     state.rows = rows;
     state.filtered = rows;
-    const r = plain(computeSleBreachRisk(context.state.filtered, { windowDays: 28 }));
+    const r = structuredClone(computeSleBreachRisk(context.state.filtered, { windowDays: 28 }));
     assert.strictEqual(r, null);
     // MUTATION: falling back to getLeadTimeSeries when Cycle is unavailable would compute the
     // SAME golden as the lead-time fires-test above and return a non-null, firing result here.
@@ -272,7 +258,7 @@ describe('computeSleBreachRisk — the detector', () => {
     }
     state.rows = rows;
     state.filtered = rows;
-    const r = plain(buildSleAttainmentBuckets(context.state.filtered, { windowDays: 28 }));
+    const r = structuredClone(buildSleAttainmentBuckets(context.state.filtered, { windowDays: 28 }));
     assert.strictEqual(r.Yfrozen, null);
     assert.deepStrictEqual(r.buckets, []);
     // MUTATION: computing Yfrozen off getLeadTimeSeries when Cycle is unavailable would
@@ -289,7 +275,7 @@ describe('buildSleAttainmentBuckets — attainment axis', () => {
     // (within) and exclude the 8 → num 1, den 2.
     setupRows([...constWeeks(5), [5, 8], [5, 8], [5, 8], [5, 8]]);
     const r = (() => {
-      const out = plain(buildSleAttainmentBuckets(context.state.filtered, { windowDays: 28 }));
+      const out = structuredClone(buildSleAttainmentBuckets(context.state.filtered, { windowDays: 28 }));
       // The current-window buckets (the Mondays of wk4-7) each hold [5,8]; pick one to assert num/den.
       const cur = out.buckets.find(b => b.den === 2);
       return { Yfrozen: out.Yfrozen, targetPct: out.targetPct, cur };
@@ -302,7 +288,7 @@ describe('buildSleAttainmentBuckets — attainment axis', () => {
 
   test('opts.targetDays overrides the derived Y; every within-target bucket counts in full', () => {
     setupRows([...constWeeks(5), [4, 4, 4], [4, 4, 4], [4, 4, 4], [4, 4, 4]]);
-    const r = plain(buildSleAttainmentBuckets(context.state.filtered, { windowDays: 28, targetDays: 99 }));
+    const r = structuredClone(buildSleAttainmentBuckets(context.state.filtered, { windowDays: 28, targetDays: 99 }));
     assert.strictEqual(r.Yfrozen, 99);                   // the supplied target, not ceil(P85)
     // every cycle time (5 and 4) <= 99 → num == den in every non-empty bucket
     const nonEmpty = r.buckets.filter(b => b.den > 0);
@@ -329,7 +315,7 @@ describe('buildSleAttainmentBuckets — attainment axis', () => {
       });
     });
     state.rows = rows; state.filtered = rows;
-    const r = plain(buildSleAttainmentBuckets(context.state.filtered, { windowDays: 28 }));
+    const r = structuredClone(buildSleAttainmentBuckets(context.state.filtered, { windowDays: 28 }));
     const cur = r.buckets.find(b => b.date && b.den === 2 && b.num === 2);
     assert.ok(cur); // the [4,null,4] weeks read den 2 (the null dropped upstream), both within Y
     // MUTATION: if invalid cycles reached den, these weeks would read den 3.
@@ -341,7 +327,7 @@ describe('buildSleAttainmentBuckets — attainment axis', () => {
     setupRows([[5, 5], [5, 5], [5, 5]]);
     const r = (() => {
       const out = buildSleAttainmentBuckets(context.state.filtered, { windowDays: 28 });
-      return plain({ Yfrozen: out.Yfrozen, detector: computeSleBreachRisk(context.state.filtered, { windowDays: 28 }) });
+      return structuredClone({ Yfrozen: out.Yfrozen, detector: computeSleBreachRisk(context.state.filtered, { windowDays: 28 }) });
     })();
     assert.strictEqual(r.Yfrozen, null);
     assert.strictEqual(r.detector, null);
@@ -377,13 +363,12 @@ describe('computeSleBreachRisk — N-day windows', () => {
       targetDays: r.targetDays, priorAttainment: r.priorAttainment, currAttainment: r.currAttainment,
       direction: r.direction, currN: r.currN, priorN: r.priorN, fires: r.fires, window: r.trend.window,
     };
-    const standalone = plain(summary(computeSleBreachRisk(rows, { windowDays: 14 })));
+    const standalone = structuredClone(summary(computeSleBreachRisk(rows, { windowDays: 14 })));
     // The cached path: the refresh's daily extend-to-coverage grid for this same cohort.
-    const throughputBuckets = vm.runInContext('throughputBuckets', context);
     context.state._kpiExtendGrid = {
       ref: rows, grid: throughputBuckets(rows, { extendToCoverage: true, cutoffMs: new Date(2026, 2, 7).getTime(), period: 'day' }),
     };
-    const cached = plain(summary(computeSleBreachRisk(rows, { windowDays: 14 })));
+    const cached = structuredClone(summary(computeSleBreachRisk(rows, { windowDays: 14 })));
 
     // Prior [7 Feb, 21 Feb) holds 20 five-day items: Yfrozen = ceil(P85 of twenty 5s) = 5; the 8 Jan hundred-day
     // items fall before it. Recent [21 Feb, 7 Mar) holds 20 five-day items. All within 5: 100% vs 100%, flat.

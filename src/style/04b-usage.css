@@ -1,18 +1,23 @@
-  /* Usage: the Usage card and the desktop Usage tab's view. */
-  /* Usage card: the Export icon sits on the usage file line the way the copy icon sits in
-     the code box, so the line keeps its text clear of it. */
-  .usage-file-line { padding-right: var(--space-7); }
   /* Usage view, desktop only: a section of main beside the storefront and the dashboard.
      While its tab is shown it is the only thing main shows, and the view strip keeps only its
-     tabs, as it does with no board, so a loaded board's Filters and Export cannot act on a hidden
-     dashboard. !important because renderDashboard and liveReturnToEmpty set those displays inline. */
+     tabs, so a loaded board's Filters and Export cannot act on a hidden dashboard. !important because renderDashboard and liveReturnToEmpty set those displays inline. */
   #usageView { display: none; }
   body.usage-open #usageView { display: block; }
   body.usage-open #emptyState, body.usage-open #dashboardContent { display: none !important; }
-  body.usage-open #viewmodeStrip > :not(#tabStrip), body:not(.has-data) #viewmodeStrip > :not(#tabStrip) { display: none; }
+  body.usage-open #viewmodeStrip > :not(#tabStrip) { display: none; }
   body.usage-open #liveRefreshDock:has(#liveRefreshReason:not(:empty)) { display: none; }
   /* The title scrolls with the page, so the sticky chrome stays the one sticky bar. */
-  .usage-view-head { padding-block: var(--space-2); }
+  .usage-view-head { display: flex; align-items: center; gap: var(--space-2); padding-block: var(--space-2); }
+  #usageViewStatus:empty, #usagePrStatus:empty { display: none; }
+  #usageViewContent > .usage-view-sub { margin: 0; }
+  #usageSpinner {
+    flex: none; inline-size: var(--space-4); block-size: var(--space-4);
+    border: var(--space-0-5) solid var(--accent-text); border-inline-end-color: transparent; border-radius: 50%;
+  }
+  @keyframes usageSpin { to { transform: rotate(1turn); } }
+  @media (prefers-reduced-motion: no-preference) {
+    #usageSpinner { animation: usageSpin var(--dur-sweep) var(--ease) infinite; }
+  }
   .usage-view-head h2 { margin: 0; font-family: var(--font-display); font-size: var(--fs-2xl); }
   .usage-view-sub, .usage-view-source, .usage-view-empty { font-size: var(--fs-sm); color: var(--text-dim); }
   .usage-view-source { overflow-wrap: anywhere; }
@@ -21,15 +26,34 @@
   .usage-more .btn { min-height: var(--space-6); }
   #usagePriceSources { margin-top: var(--space-3); }
   .usage-view-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-top: var(--space-3); }
+  .usage-view-actions button { position: relative; min-height: var(--space-6); } /* Anchors the shared 24px hit area. */
   .usage-view-actions .snapshot-btn { margin-right: 0; }
   /* The scope bar is two left-aligned rows: the labelled fields, aligned at the top so hints hang below, then the range
      and tool pickers, aligned at the bottom. */
   .usage-view-controls { margin-top: var(--space-3); }
   .usage-scope-group { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 0 var(--space-3); }
   .usage-scope-fields { align-items: flex-start; }
+  .usage-scope-fields .mc-input:has(#usageCompare) { width: max-content; min-width: min(320px, 100%); }
+  .usage-scope-fields :is(#usageCompareStartField, #usageCompareEndField) { width: auto; }
+  /* Size the native select to its current label. The text layer can wrap both periods on a narrow screen. */
+  .usage-compare-field { position: relative; }
+  .usage-compare-field #usageCompare { position: absolute; inset: 0; height: 100%; text-indent: 100%; }
+  #usageCompare option { text-indent: 0; }
+  #usageCompareValue {
+    position: relative; display: flex; align-items: center; pointer-events: none;
+    min-height: calc(var(--space-6) + 2 * var(--space-1) + 2px);
+    padding: var(--space-1) var(--space-6) var(--space-1) var(--space-3);
+    font-family: var(--font-mono); font-size: var(--fs-md); color: var(--text);
+  }
+  .usage-scope-fields :is(#usageRepo, #usageBranch) { width: 100%; min-width: 0; height: calc(var(--space-6) + 2 * var(--space-1) + 2px); }
+  #usageBranch::placeholder { color: var(--text-dim); }
+  #usageBranchPanel { width: 100%; }
+  #usageBranchList .board-switcher-pick { min-height: var(--space-6); cursor: pointer; }
   .usage-view-controls .mc-input { width: 220px; max-width: 100%; }
   .usage-view-controls .usage-range-more { width: auto; }
   .usage-view-controls [hidden] { display: none; }
+  /* The range row's fields take the pill track's height and keep the form control edge. */
+  .usage-scope-group:not(.usage-scope-fields) .mc-input :is(select, input) { min-height: calc(var(--space-6) + 2 * var(--space-1) + 2px); border-radius: var(--r-md); font-size: var(--fs-sm); }
   .usage-scope-group .usage-switch { flex-wrap: wrap; max-width: 100%; margin-bottom: var(--space-4); }
   /* Range and tool names read as written, not in the label grammar's capitals. */
   .usage-scope-group .usage-switch button { text-transform: none; letter-spacing: normal; overflow-wrap: anywhere; }
@@ -43,18 +67,20 @@
     padding: var(--space-2); border-radius: var(--r-lg);
   }
   .usage-repo-panel .board-switcher-pick { font-size: var(--fs-sm); overflow-wrap: anywhere; }
-  .usage-repo-panel .board-switcher-pick[aria-current="true"] { background: var(--accent-tint); box-shadow: var(--ring-selected); }
+  .usage-repo-panel .board-switcher-pick:is([aria-current="true"], [aria-selected="true"]) { background: var(--selection-tint); box-shadow: var(--ring-selected); }
   /* The sub-nav: the pull request freshness, Refresh and Cancel for one picked repository, then Pricing & data, whose
      popover hangs from the sub-nav's right edge; the button always ends at that edge, whichever line it lands on. */
-  .usage-subnav { position: relative; display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: var(--space-2) var(--space-3); }
+  .usage-subnav { position: relative; display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: var(--space-2) var(--space-3); margin-bottom: var(--space-4); }
   .usage-subnav .usage-switch { flex-wrap: wrap; max-width: 100%; margin-right: auto; }
   .usage-subnav .usage-switch button { text-transform: none; letter-spacing: normal; }
   .usage-pricing-pop {
     position: absolute; top: calc(100% + var(--space-1)); right: 0; z-index: var(--z-popover);
-    display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-2);
-    width: max-content; max-width: min(360px, 100%); padding: var(--space-3); border-radius: var(--r-lg);
+    width: min(560px, 100%); padding: var(--space-3); border-radius: var(--r-lg);
+    max-height: 50vh; overflow-y: auto; overflow-wrap: anywhere;
   }
-  .usage-pricing-pop p { margin: 0; font-size: var(--fs-sm); color: var(--text-dim); font-variant-numeric: tabular-nums; }
+  .usage-pricing-pop > details, .usage-pricing-pop .talking-preview { margin-block: var(--space-2); }
+  .usage-pricing-pop p:not(.live-connect-status) { margin: 0; font-size: var(--fs-sm); color: var(--text-dim); font-variant-numeric: tabular-nums; }
+  .usage-pricing-pop details:has(> #usageTokenNotes:empty) { display: none; }
   /* One sub-view shows at a time: #usageView[data-subview] names it and each section root names its owner. With no
      figures mounted the attribute is absent and nothing hides. */
   #usageView[data-subview]:not([data-subview="overview"]) [data-usage-subview="overview"],
@@ -68,19 +94,18 @@
   .usage-subnav [hidden] { display: none; }
   .usage-subnav .btn { min-height: var(--space-6); }
   .usage-pr-freshness { font-size: var(--fs-xs); font-variant-numeric: tabular-nums; }
-  .usage-pr-auto { display: flex; align-items: center; gap: var(--space-1-5); font-size: var(--fs-xs); color: var(--text-dim); cursor: pointer; }
+  .usage-pr-auto { display: flex; align-items: center; min-height: var(--space-5); gap: var(--space-1-5); font-size: var(--fs-xs); color: var(--text-dim); cursor: pointer; }
   .usage-pr-auto input { accent-color: var(--accent); margin: 0; }
-  .usage-pr-auto-prompt { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); max-width: 100%; font-size: var(--fs-xs); }
+  .usage-pr-percentile { display: block; color: var(--p85); }
   .usage-pr-search { max-width: 100%; margin-top: var(--space-3); }
   .usage-pr-search-controls { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
   .usage-pr-search-controls #usagePrSearch { width: 220px; max-width: 100%; }
   #usagePullRequestTable thead th { vertical-align: middle; }
-  .usage-pr-percentile { display: block; color: var(--p85); }
   .usage-pr-search[hidden] { display: none; }
   .usage-view-controls input[type="search"]::placeholder, .usage-pr-search input::placeholder { color: var(--text-dim); opacity: 1; }
   #usagePrControls [hidden] { display: none !important; }
   #usageRepositoryCard, #usagePrCostCard, #usageSessionCard { min-width: 0; }
-  #usageRepositoryCard h4, #usageSessionId { overflow-wrap: anywhere; }
+  #usageSessionId { overflow-wrap: anywhere; }
   #usageRepositoryCard button, #usageSessionCard button, #usagePrCostCard button:not(.usage-pr-dot), .usage-switch button { min-height: var(--space-6); }
   #usageRepositoryCard a, #usageView .talking-preview > summary { min-height: var(--space-6); }
   #usageRepositoryCard a { display: inline-block; }
@@ -173,7 +198,7 @@
   .usage-reasons p { margin: 0 0 var(--space-1); position: sticky; left: var(--space-1-5); max-width: calc(100cqi - 2 * var(--space-1-5)); }
   .usage-reasons > summary { position: sticky; left: var(--space-1-5); }
   .usage-reasons > summary, .usage-quality > summary { width: fit-content; min-height: var(--space-6); cursor: pointer; }
-  /* The view's one data-quality line, first in Data & privacy; its opened text is a .usage-disclosure. */
+  /* The view's one data-quality line, first in Pricing & data; its opened text is a .usage-disclosure. */
   .usage-quality { margin: 0; font-size: var(--fs-sm); }
   .usage-disclosure { margin-top: var(--space-3); font-size: var(--fs-sm); color: var(--text-dim); }
   .usage-disclosure p, .usage-disclosure ul { margin: 0; }
@@ -183,30 +208,14 @@
   .talking-preview .usage-telemetry-snippet { margin: 0; padding-right: var(--space-7); }
   .usage-telemetry-box .github-copy-btn { top: var(--space-2); transform: none; }
   .usage-breakdowns { margin-top: var(--space-5); }
-  .usage-section { margin-top: var(--space-6); }
-  .usage-cycle-cost { border-top: 1px solid var(--border); margin-top: var(--space-5); padding-top: var(--space-4); }
-  .usage-cycle-cost-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); }
-  .usage-cycle-cost > .usage-view-sub { margin: var(--space-2) 0; }
-  .usage-cycle-cost-detail:not(:empty) {
-    margin-top: var(--space-3); padding: var(--space-3); border-radius: var(--r-sm);
-    background: var(--standard-surface); overflow-wrap: anywhere;
-  }
-  .usage-cycle-cost-detail > p { margin: 0; }
-  .usage-cycle-cost-detail > p + p { margin-top: var(--space-2); }
-  .usage-cycle-cost-detail dl { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-5); margin: var(--space-2) 0; }
-  .usage-cycle-cost-detail dl > div { min-inline-size: 0; }
-  .usage-cycle-cost-detail dd { margin: 0; font-variant-numeric: tabular-nums; }
-  .usage-section-title { margin: 0 0 var(--space-3); font-family: var(--font-display); font-size: var(--fs-xl); font-weight: var(--fw-semibold); }
-  .usage-section .grid, #usageCostTrend .grid { margin-bottom: 0; }
+  #usageCostTrend .grid { margin-bottom: 0; }
   #usagePriceDate { margin: var(--space-2) 0 0; }
   #usageDataStatus { margin-bottom: 0; }
   .usage-telemetry { margin-top: var(--space-3); }
   .usage-delete { margin-top: var(--space-6); padding-top: var(--space-4); border-top: 1px solid var(--border); overflow-wrap: anywhere; }
   .usage-delete-step { margin-top: var(--space-3); padding: var(--space-3); border-radius: var(--r-sm); background: var(--surface); }
   .usage-delete-step > p:first-child { margin: 0 0 var(--space-2); font-size: var(--fs-base); font-weight: var(--fw-semibold); color: var(--text); }
-  #usageNoBoard { max-width: none; }
   .usage-tables { display: flex; flex-wrap: wrap; gap: var(--space-4); align-items: flex-start; }
-  .usage-tables.usage-tables-stack { display: grid; grid-template-columns: minmax(0, 1fr); }
   .usage-table-wrap { flex: 1 1 260px; min-width: 0; max-height: 420px; overflow: auto; container-type: inline-size; }
   .usage-tiles + .usage-table-wrap { margin-top: var(--space-4); }
   #usageCostData .usage-table-wrap, #usageCostByModelData .usage-table-wrap { margin-top: var(--space-2); }
@@ -319,21 +328,13 @@
   /* The table follows the waterfall or the invalid-range route and shows every row unscrolled. */
   #usageComparison { margin-top: var(--space-4); max-height: none; }
   .usage-table { width: 100%; border-collapse: collapse; font-size: var(--fs-sm); }
-  .parent-items-table { min-width: 850px; }
-  #usagePullRequestTable > .usage-table,
-  #usageUnlinkedSummary > .usage-table,
-  #usageUnlinkedTable > .usage-table {
+  #usagePullRequestTable > .usage-table {
     width: max-content;
     min-width: 100%;
   }
-  #usageUnlinkedSummary, #usageUnlinkedTable { margin-top: var(--space-4); }
-  #usageRepositoryFlow:not(:empty) { display: grid; gap: var(--space-3); margin-block: var(--space-3); }
-  #usageRepositoryFlow p { margin: 0; }
-  #usageRepositoryFlow > .btn { justify-self: start; }
   #usageTokenFlow .usage-token-flow { display: grid; gap: var(--space-3); }
   #usageTokenFlow .usage-token-flow p { margin: 0; }
   #usageTokenFlow .usage-token-flow > .btn { justify-self: start; }
-  .usage-flow-heading { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--space-2); }
   .usage-flow-stage { position: relative; isolation: isolate; }
   .usage-flow-plot {
     position: relative; block-size: var(--usage-flow-height); border-radius: var(--r-md);
@@ -364,10 +365,6 @@
   [data-usage-node="codex"] .usage-flow-node { background: var(--usage-flow-codex); }
   [data-usage-node="claude-code"] .usage-flow-node { background: var(--usage-flow-claude); }
   [data-usage-node="antigravity"] .usage-flow-node { background: var(--usage-flow-antigravity); }
-  .usage-flow-destination[data-usage-node="matched"] .usage-flow-node, [data-outcome="matched"] .usage-flow-swatch { background: var(--usage-flow-matched); }
-  .usage-flow-destination[data-usage-node="other-unlinked"] .usage-flow-node, [data-outcome="other-unlinked"] .usage-flow-swatch { background: var(--usage-flow-other); }
-  .usage-flow-destination[data-usage-node="unlinked-branch"] .usage-flow-node, [data-outcome="unlinked-branch"] .usage-flow-swatch { background: var(--usage-flow-unlinked); }
-  .usage-flow-destination[data-usage-node="default-branch"] .usage-flow-node, [data-outcome="default-branch"] .usage-flow-swatch { background: var(--usage-flow-default); }
   .usage-flow-label {
     display: grid; min-inline-size: 0; font-size: var(--fs-sm); line-height: var(--lh-tight);
     padding-inline: var(--space-0-5);
@@ -410,7 +407,7 @@
     text-align: start; white-space: normal; color: var(--text); transition: none;
   }
   .usage-flow-stage[data-list] .usage-flow-button { clip-path: none !important; }
-  .usage-flow-button[aria-pressed="true"] { background: var(--accent-tint); box-shadow: var(--ring-selected); }
+  .usage-flow-button[aria-pressed="true"] { background: var(--selection-tint); box-shadow: var(--ring-selected); }
   .usage-flow-swatch {
     inline-size: var(--space-3); block-size: var(--space-3); border-radius: var(--r-sm);
     box-shadow: 0 0 0 var(--space-0-5) var(--standard-surface);
@@ -423,7 +420,6 @@
       position: absolute; inset: 0 var(--space-3); margin: 0; pointer-events: none;
     }
     .usage-flow-stage:not([data-list]) .usage-flow-controls li { position: absolute; inset: 0; }
-    #usageRepositoryCard .usage-flow-stage:not([data-list]) .usage-flow-button,
     #usageTokenFlow .usage-flow-stage:not([data-list]) .usage-flow-button {
       display: block; min-height: 0; padding: 0; border: 0; background: transparent; box-shadow: none;
       outline: none; pointer-events: auto;
@@ -431,7 +427,7 @@
     .usage-flow-stage:not([data-list]) .usage-flow-button > * { visibility: hidden; }
   }
   @media (max-width: 700px), (pointer: coarse), (pointer: none) {
-    .usage-flow-plot, .usage-flow-picks, #usageFlowListToggle { display: none; }
+    .usage-flow-plot, .usage-flow-picks { display: none; }
     .usage-flow-plot + .usage-flow-controls { margin: 0; }
     .usage-flow-controls { grid-template-columns: minmax(0, 1fr); }
     .usage-flow-button { clip-path: none !important; }
@@ -440,10 +436,6 @@
       inline-size: 100%; block-size: var(--space-1-5); background: var(--standard-surface);
       color: var(--usage-flow-unknown);
     }
-    [data-outcome="matched"] .usage-flow-track { color: var(--usage-flow-matched); }
-    [data-outcome="default-branch"] .usage-flow-track { color: var(--usage-flow-default); }
-    [data-outcome="other-unlinked"] .usage-flow-track { color: var(--usage-flow-other); }
-    [data-outcome="unlinked-branch"] .usage-flow-track { color: var(--usage-flow-unlinked); }
     #usageTokenFlow [data-outcome="merged"] .usage-flow-track { color: var(--usage-flow-text); }
     #usageTokenFlow :is([data-outcome="inflight"], [data-outcome="main"]) .usage-flow-track { color: var(--usage-flow-muted); }
     .usage-flow-track::-webkit-progress-bar { background: var(--standard-surface); }
@@ -455,11 +447,12 @@
   .usage-pr-summary dt { color: var(--text-dim); font-size: var(--fs-sm); }
   .usage-pr-summary dd { margin: 0; color: var(--text); font-size: var(--fs-base); font-weight: var(--fw-medium); font-variant-numeric: tabular-nums; }
   .usage-pr-summary > div:nth-child(-n+2) dd { font-size: var(--fs-lg); font-weight: var(--fw-semibold); }
-  /* The two plots sit 2-up, and 1-up at 1100px and below; each titles its plot with an h4. */
+  /* Both plot titles share a baseline until the cards stack. */
   .usage-pr-plots { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-3) var(--space-5); }
   @media (max-width: 1100px) { .usage-pr-plots { grid-template-columns: minmax(0, 1fr); } }
+  .usage-pr-plots .card-title { margin: 0 0 var(--space-2); }
   .usage-pr-plot { padding: var(--space-3); background: var(--standard-surface); }
-  #usagePrCostKey [hidden], .usage-pr-plot[hidden] { display: none; }
+  #usagePrCostKey .card-header:has(.usage-pr-key[hidden]), #usagePrCostKey [hidden], .usage-pr-plot[hidden] { display: none; }
   .usage-pr-points { position: absolute; inset: 0; pointer-events: none; }
   .btn-icon.usage-pr-dot {
     position: absolute; translate: -50% -50%; padding: 0; pointer-events: auto;
@@ -484,11 +477,14 @@
   .usage-pr-key-mark[data-shape="hollow"] { border-radius: 50%; background: transparent; }
   #usagePrCostList ul { list-style: none; padding: 0; }
   .usage-pr-list-entry { inline-size: 100%; text-align: start; justify-content: start; white-space: normal; overflow-wrap: anywhere; }
-  [data-usage-pr-row]:focus, [data-usage-pr-cost-context]:focus, [data-usage-pr-row].usage-pr-selected { background: var(--accent-tint); }
+  [data-usage-pr-row]:focus, [data-usage-pr-cost-context]:focus { background: var(--accent-tint); }
+  [data-usage-pr-row].usage-pr-selected { background: var(--selection-tint); }
+  [data-usage-pr-row].usage-pr-selected :focus-visible { outline-color: var(--selection-ink); }
   /* The selected pull request: its dots ringed in both plots, its quick pick pressed as a flow button is. */
-  .btn-icon.usage-pr-dot[aria-pressed="true"] { background: transparent; border-radius: 50%; box-shadow: var(--ring-selected); }
+  .btn-icon.usage-pr-dot:is([aria-pressed="true"], .usage-pr-hover) { background: transparent; border-radius: 50%; box-shadow: var(--ring-hover); }
+  .btn-icon.usage-pr-dot[aria-pressed="true"] { box-shadow: var(--ring-selected); }
   .usage-pr-pick[aria-pressed="true"] { box-shadow: var(--ring-selected); }
-  .usage-pr-inspect { margin-inline-start: var(--space-2); }
+  .usage-pr-inspect { position: relative; margin-inline-start: var(--space-2); }
   /* The Inspector: quick picks, then the selected pull request's head and its figures 7-up, 4-up at 1100px and 2-up at
      560px and below. */
   .usage-pr-inspector {
@@ -514,25 +510,9 @@
   #usagePrCostContextReason { margin-block-start: var(--space-1); }
   .usage-table caption { text-align: left; padding-bottom: var(--space-2); }
   /* A caption line sticks to the scroll holder's left edge and wraps at its visible width, as the disclosure's lines do. */
-  .usage-table caption > span { display: block; position: sticky; left: 0; max-width: 100cqi; }
+  .usage-table caption > span:not(.visually-hidden) { display: block; position: sticky; left: 0; max-width: 100cqi; }
+  #usagePullRequestTable caption:not(:has(.usage-reasons)) { padding: 0; }
   .usage-table-name { font-weight: var(--fw-semibold); color: var(--text); }
-  /* A ranking: each row is its label and Turn figures, its exact cost on the right, then a bar of that cost over the
-     ranking's scale. The fill's width is inline, a percentage; a wholly unpriced row has no track. */
-  .usage-rank-caption { font-size: var(--fs-sm); padding-bottom: var(--space-1); }
-  .usage-rank-caption > .usage-table-name { display: block; }
-  .usage-rank { list-style: none; margin: 0; padding: 0; }
-  .usage-rank-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "head amount" "track track";
-    column-gap: var(--space-3); row-gap: var(--space-1); align-items: baseline; padding: var(--space-1-5) 0; position: relative; isolation: isolate; }
-  .usage-rank-row [data-usage-repository]::after { content: ''; position: absolute; inset: 0; z-index: var(--z-local); }
-  .usage-rank-head { grid-area: head; display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-0-5) var(--space-2); min-width: 0; }
-  .usage-rank-label { overflow-wrap: anywhere; }
-  .usage-rank-label:not(.btn) { font-size: var(--fs-sm); font-weight: var(--fw-medium); color: var(--text); }
-  .btn.usage-rank-label { max-width: 100%; white-space: normal; text-align: left; justify-content: flex-start; }
-  .usage-rank-amount { grid-area: amount; justify-self: end; text-align: right; font-size: var(--fs-sm); font-weight: var(--fw-medium);
-    font-variant-numeric: tabular-nums; color: var(--text); }
-  .usage-rank-track { grid-area: track; display: block; height: 8px; border-radius: var(--r-sm); background: var(--standard-border); overflow: hidden; }
-  .usage-rank-fill { display: block; height: 100%; border-radius: var(--r-sm); background: var(--accent-text); }
-  .usage-rank-empty { margin: 0; }
   .usage-table th, .usage-table td { padding: var(--space-1) var(--space-2); border-bottom: 1px solid var(--border); text-align: left; vertical-align: top; }
   .usage-table thead th { position: sticky; top: 0; background: var(--surface); font-family: var(--font-mono); font-size: var(--fs-xs); font-weight: var(--fw-regular); color: var(--text-faint); }
   .usage-table tbody th { font-weight: var(--fw-regular); overflow-wrap: break-word; }
@@ -576,10 +556,7 @@
   .usage-heat-4 { background: var(--usage-heat-4); }
   .usage-heat-legend { display: flex; align-items: center; gap: var(--space-1); font-size: var(--fs-xs); color: var(--text-dim); }
   .usage-heat-key { width: 10px; height: 10px; border-radius: var(--r-xs); }
-  .usage-file-actions { margin-bottom: var(--space-3); }
-  .usage-recording { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; margin-bottom: var(--space-3); }
-  .usage-recording[hidden] { display: none; }
-  /* The two usage folder fields share one row so the Usage panel fits the connect row at 892px of page. */
+  /* The typed usage settings in Pricing & data, two to a row. */
   .usage-folder-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-2) var(--space-3); }
   .usage-folder-field { display: flex; flex-direction: column; gap: var(--space-2); }
   @media (max-width: 700px) { .usage-folder-fields { grid-template-columns: minmax(0, 1fr); } }

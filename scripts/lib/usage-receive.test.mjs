@@ -2,21 +2,20 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import vm from 'node:vm';
+import { loadPage, pageSource, usageReferenceEngineSource } from './page-source.mjs';
 
 // new behaviour: the page decodes a Rust `usage_summary` answer, which carries its pull requests, work items and parent groups
 // as indexes into the lists its query was encoded from, and every exact amount as a decimal string of billionths of a dollar.
 // `usageReceiveSummary(answer, inventory)` reads them against the inventory `usageSummaryQuery` captured with the query, never
 // against what the page holds when the answer arrives. The page's pieces are loaded as scripts/lib/usage-join.test.mjs loads
 // them; each function is looked up where a test calls it, so a function the page lacks fails that test alone.
-const source = ['00-saved-github', '01d-usage-prices', '01e-usage-model', '02c-transition-flow', '05b-throughput-pool', '06d-parent-items']
-  .map(name => readFileSync(resolve(`src/script/${name}.js`), 'utf8')).join('\n');
-const page = vm.createContext({});
-vm.runInContext(source, page);
-const pageGlobal = (name) => vm.runInContext(name, page);
+const source = pageSource(['00-saved-github', '01d-usage-prices', '01e-usage-model', '02c-transition-flow', '05b-throughput-pool', '06d-parent-items']);
+// The filter is a const, which is no property of the context, so it is named at load.
+const { context, page: { USAGE_FILTER_ALL } } = loadPage(source, ['USAGE_FILTER_ALL']);
+const pageGlobal = (name) => context[name];
 // The reference engine (tests/_usage-reference-engine.js) cuts a corpus answer to what the page receives, as
 // scripts/lib/usage-summary-parity.test.mjs loads it.
-const { wire } = vm.runInNewContext(`${source}\n${readFileSync(resolve('tests/_usage-reference-engine.js'), 'utf8')}\n;({ ...usageReferenceEngine() })`);
+const { wire } = loadPage(`${source}\n${usageReferenceEngineSource()}`, ['...usageReferenceEngine()']).page;
 const received = (c) => wire(c.answer, c.query, c.lines.join('\n'));
 
 const CORPUS = JSON.parse(readFileSync(resolve('src-tauri', 'fixtures', 'usage_summary_parity.json'), 'utf8'));
@@ -30,9 +29,9 @@ function encode(c, loaded) {
   process.env.TZ = c.zone;
   // A view range is a preset or From a day to today, so the one-day between range of the corpus is the From its day.
   const { preset, from } = c.js.range;
-  const selection = { range: { preset: preset === 'between' ? 'from' : preset, from: from ? localDay(from) : null }, runtime: pageGlobal('USAGE_FILTER_ALL'), repo: pageGlobal('USAGE_FILTER_ALL'),
-    branch: pageGlobal('USAGE_FILTER_ALL'), compare: { mode: 'off', from: null, to: null }, costDay: null, session: null,
-    workItemStartType: pageGlobal('USAGE_FILTER_ALL') };
+  const selection = { range: { preset: preset === 'between' ? 'from' : preset, from: from ? localDay(from) : null }, runtime: USAGE_FILTER_ALL, repo: USAGE_FILTER_ALL,
+    branch: USAGE_FILTER_ALL, compare: { mode: 'off', from: null, to: null }, costDay: null, session: null,
+    workItemStartType: USAGE_FILTER_ALL };
   const extent = { displayName: null, turns: 1, allowanceByRuntime: [], firstMs: Date.parse('2026-09-10T10:00:00Z'), lastMs: Date.parse('2026-09-10T10:00:00Z'),
     allowanceFirstMs: null, allowanceLastMs: null, runtimes: ['claude-code'], repositories: [], unattributedRepository: true };
   return pageGlobal('usageSummaryQuery')(selection, extent, localNoon(c.js.today), loaded);
@@ -45,7 +44,7 @@ test("the query's zone table holds the allowance reading's offset when no Turn i
   // week start more than two days after it.
   const reading = Date.parse('2026-03-01T12:00:00Z');
   const turn = Date.parse('2026-03-30T12:00:00Z');
-  const all = pageGlobal('USAGE_FILTER_ALL');
+  const all = USAGE_FILTER_ALL;
   const selection = { range: { preset: '7d', from: null }, runtime: all, repo: all, branch: all, compare: { mode: 'off', from: null, to: null },
     costDay: null, session: null, workItemStartType: all };
   const extent = { displayName: null, turns: 1, allowanceByRuntime: [['codex', 1]], firstMs: turn, lastMs: turn, allowanceFirstMs: reading, allowanceLastMs: reading,
@@ -108,7 +107,7 @@ function assertNothingBefore1970(query) {
 // A From range and Compare over a store with one Turn at `turn`, in `zone`, as the view asks at `now`.
 function askFrom(zone, turn, from, compare, now) {
   process.env.TZ = zone;
-  const all = pageGlobal('USAGE_FILTER_ALL');
+  const all = USAGE_FILTER_ALL;
   const selection = { range: { preset: 'from', from: localDay(from) }, runtime: all, repo: all, branch: all, compare, costDay: null, session: null, workItemStartType: all };
   const extent = { displayName: null, turns: 1, allowanceByRuntime: [], firstMs: turn, lastMs: turn, allowanceFirstMs: null, allowanceLastMs: null,
     runtimes: ['claude-code'], repositories: [], unattributedRepository: true };
@@ -185,4 +184,24 @@ test("a reply's per-tool days, session Turn counts, Other reasons, primary tools
   assert.deepStrictEqual([primaryTool(11), primaryTool(12)], ['codex', 'claude-code']);
   // The ranked 5-Turn session names #12's work item first (pr12-claude, 2026-09-09T09:00Z), then #11's (pr11-claude-d1, 11:00Z).
   assert.deepStrictEqual(plain(model.figures.sessions.ranked[0]?.workItems), ['github.com/acme/app#12', 'github.com/acme/app#11']);
+});
+
+test('a Usage rejection that is not a named kind shows only the floor sentence', () => {
+  const { page } = loadPage(pageSource(['01b-live-board-load', '01c-usage-file']), ['liveFailureText', 'usageErrorWording', 'usageReadWording']);
+  const wordings = [
+    [page.usageErrorWording(), 'Flowgauge couldn’t update the usage file. Try again.'],
+    [page.usageReadWording(), 'Flowgauge couldn’t read the usage file. Try again.'],
+  ];
+  const rejections = [
+    'busy',
+    null,
+    { kind: '__proto__' },
+    { kind: 'surprise' },
+    { kind: 'io', error: '<img src=x>' },
+    { kind: 'usage-file-schema', schema: '9' },
+    { kind: 'usage-folders-missing', claude: 5, codex: '/x' },
+  ];
+  for (const [wording, floor] of wordings) {
+    for (const rejection of rejections) assert.equal(page.liveFailureText(wording, rejection), floor, JSON.stringify(rejection));
+  }
 });

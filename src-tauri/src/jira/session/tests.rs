@@ -447,6 +447,49 @@ async fn restore_distinguishes_rejected_credentials_from_network_failure() {
     }
 }
 
+#[tokio::test]
+async fn restore_reports_an_unavailable_keychain_and_keeps_the_saved_sign_in() {
+    #[derive(Default)]
+    struct UnavailableStore {
+        deletes: std::sync::atomic::AtomicUsize,
+    }
+
+    impl crate::jira_credentials::CredentialStore for UnavailableStore {
+        fn load(&self) -> Result<Option<Vec<u8>>, CredentialIssue> {
+            Err(CredentialIssue::Unavailable)
+        }
+
+        fn save(&self, _bytes: &[u8]) -> Result<(), CredentialIssue> {
+            unreachable!("a restore must not save")
+        }
+
+        fn delete(&self) -> Result<(), CredentialIssue> {
+            self.deletes.fetch_add(1, Ordering::SeqCst);
+            Ok(())
+        }
+    }
+
+    let store = std::sync::Arc::new(UnavailableStore::default());
+    let dir = TempDir::new("2839-unavailable-keychain");
+    let block_path = dir.0.join("jira-restore-blocked");
+    let state = JiraSession::default();
+    *lock_field(&state.persistence) = Some(std::sync::Arc::new(JiraPersistence {
+        store: store.clone(),
+        block_path: block_path.clone(),
+        gate: std::sync::Arc::new(tokio::sync::Mutex::new(())),
+        _owner: isolated_test_owner(),
+    }));
+    *lock_field(&state.myself_for_test) = Some(std::sync::Arc::new(|_, _, _| {
+        panic!("an unreadable keychain must never authenticate")
+    }));
+    restore_saved_once(&state).await;
+    let status = status_json(&state);
+    assert_eq!(status["connected"], false);
+    assert_eq!(status["credentials"]["issue"], "unavailable");
+    assert_eq!(store.deletes.load(Ordering::SeqCst), 0);
+    assert!(!block_path.exists());
+}
+
 // A fresh process holding one saved Basic sign-in in `store`, its restore block under `dir`.
 fn saved_basic_session(store: std::sync::Arc<MemoryStore>, dir: &TempDir) -> JiraSession {
     let state = JiraSession::default();
@@ -621,6 +664,54 @@ async fn connect_logs_its_failure_kind_unchanged() {
     .await;
     assert_eq!(result.err(), Some(JiraFailure::InvalidSite));
     assert_eq!(capture.lines(), vec!["connect: invalid-site".to_string()]);
+}
+
+#[tokio::test]
+async fn log_lines_never_contain_a_token_or_email() {
+    const TOKEN: &str = "ATATT-super-secret-token";
+    const EMAIL: &str = "user@example.com";
+    // base64("user@example.com:ATATT-super-secret-token"), the Basic header's value.
+    const BASIC: &str = "dXNlckBleGFtcGxlLmNvbTpBVEFUVC1zdXBlci1zZWNyZXQtdG9rZW4=";
+    let dir = TempDir::new("2839-connect-log");
+    let app = tauri::test::mock_app();
+    assert!(app.manage(saved_basic_session(
+        std::sync::Arc::new(MemoryStore(Mutex::new(None))),
+        &dir
+    )));
+    let state = app.state::<JiraSession>();
+    let capture = ThreadLogCapture::start();
+    let connect = |observer| {
+        jira_connect(
+            app.state(),
+            "first.atlassian.net".into(),
+            EMAIL.into(),
+            TOKEN.into(),
+            observer,
+        )
+    };
+
+    *lock_field(&state.myself_for_test) =
+        Some(std::sync::Arc::new(|_, _, _| Err(JiraFailure::AuthFailed)));
+    let (observer, _refused_updates) = test_status_channel();
+    assert_eq!(connect(observer).await.err(), Some(JiraFailure::AuthFailed));
+    *lock_field(&state.myself_for_test) =
+        Some(std::sync::Arc::new(|_, _, _| Ok(restored_account())));
+    let (observer, updates) = test_status_channel();
+    assert!(connect(observer).await.is_ok());
+    // The save finishes on its own thread; wait for it before the folder is removed.
+    while updates.recv_timeout(Duration::from_secs(5)).unwrap()["credentials"]["savePending"]
+        != false
+    {}
+
+    let lines = capture.lines();
+    for expected in ["connect: auth-failed", "connect: ok"] {
+        assert!(lines.iter().any(|line| line == expected), "{expected}");
+    }
+    for line in &lines {
+        for secret in [TOKEN, EMAIL, BASIC] {
+            assert!(!line.contains(secret), "a log line leaked {secret}");
+        }
+    }
 }
 
 #[tokio::test]
@@ -3293,66 +3384,46 @@ fn resolve_site_pins_to_the_connected_tenant() {
 
 #[test]
 fn resolve_session_credential_never_pairs_with_another_tenant() {
-    // resolve_session takes tauri::State<'_, JiraSession>, which has no public
-    // constructor outside a real command dispatch (State's inner field is private, and
-    // StateManager::new is pub(crate)) — so this drives the extracted seam directly: ONE
-    // lock() over the whole Session, cloned as an atomic snapshot, exactly what
-    // resolve_session does before ever calling resolve_site/basic_auth. The guarantee under
-    // test is type-level (one Mutex<SessionCell>, its `.current` an Option<Session>, not three
-    // independent Mutexes), so exercising the snapshot + resolve_site pair IS exercising the fix.
-    let js = JiraSession::default();
-    lock_field(&js.session).current = Some(Session::Basic {
-        site: "a.atlassian.net".to_string(),
-        email: "ea".to_string(),
-        token: "ta".to_string(),
-        account: JiraAccount::default(),
-    });
-
-    let snap = lock_field(&js.session).current.as_ref().map(|s| match s {
-        Session::Basic {
-            site, email, token, ..
-        } => (site.clone(), email.clone(), token.clone()),
-        Session::OAuth { .. } => unreachable!("this test only ever stores Basic sessions"),
-    });
-    let (site, email, token) = snap.expect("session should be populated");
-    assert_eq!(
-        (site.as_str(), email.as_str(), token.as_str()),
-        ("a.atlassian.net", "ea", "ta")
-    );
-
-    // The pin: deriving auth for the snapshot's OWN site succeeds and uses ITS token...
-    assert!(resolve_site(Some(&site), "a.atlassian.net").is_ok());
-    assert_eq!(basic_auth(&email, &token), basic_auth("ea", "ta"));
-    // ...but a different (even valid-shaped) tenant is rejected before any credential is built.
-    assert_eq!(
-        resolve_site(Some(&site), "b.atlassian.net"),
-        Err(JiraFailure::SiteMismatch)
-    );
-
-    // Swap the WHOLE session atomically (mirrors jira_connect_impl's single write): the next
-    // snapshot flips wholly to b — b's token is never reachable under host a, because there is
-    // only one Option<Session> to lock, so a torn a-site/b-token read is unrepresentable.
-    lock_field(&js.session).current = Some(Session::Basic {
-        site: "b.atlassian.net".to_string(),
-        email: "eb".to_string(),
-        token: "tb".to_string(),
-        account: JiraAccount::default(),
-    });
-    let snap2 = lock_field(&js.session).current.as_ref().map(|s| match s {
-        Session::Basic {
-            site, email, token, ..
-        } => (site.clone(), email.clone(), token.clone()),
-        Session::OAuth { .. } => unreachable!("this test only ever stores Basic sessions"),
-    });
-    let (site2, email2, token2) = snap2.expect("session should still be populated");
-    assert_eq!(
-        (site2.as_str(), email2.as_str(), token2.as_str()),
-        ("b.atlassian.net", "eb", "tb")
-    );
-    assert_ne!(
-        token2, token,
-        "b's token must never appear paired with a's site"
-    );
+    let state = JiraSession::default();
+    for (site, other, email, token, epoch, header, base) in [
+        (
+            "a.atlassian.net",
+            "b.atlassian.net",
+            "ea",
+            "ta",
+            7,
+            "Basic ZWE6dGE=",
+            "https://a.atlassian.net",
+        ),
+        (
+            "b.atlassian.net",
+            "a.atlassian.net",
+            "eb",
+            "tb",
+            8,
+            "Basic ZWI6dGI=",
+            "https://b.atlassian.net",
+        ),
+    ] {
+        {
+            let mut cell = lock_field(&state.session);
+            cell.current = Some(Session::Basic {
+                site: site.into(),
+                email: email.into(),
+                token: token.into(),
+                account: JiraAccount::default(),
+            });
+            cell.epoch = epoch;
+        }
+        let (auth, _, resolved_base, resolved_epoch) = resolve_session(&state, site).unwrap();
+        assert!(matches!(auth, RequestAuth::Fixed(value) if value == header));
+        assert_eq!(resolved_base, base);
+        assert_eq!(resolved_epoch, epoch);
+        assert_eq!(
+            resolve_session(&state, other).err(),
+            Some(JiraFailure::SiteMismatch)
+        );
+    }
 }
 
 // CWE-613: every session commit goes through commit_if_current, which installs the session

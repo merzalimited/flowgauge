@@ -105,11 +105,11 @@ Quality cards use the global date window and work-item filters while ignoring Is
 
 - **Returned:** Four items delivered in September include one that moved backward to an earlier workflow stage in August before first delivery → **1 ÷ 4 = 25%**. Leaving Done *after* delivery is **Reopened**, not Returned.
 - **Bug rate:** Six bugs created in September while four items of any type were delivered in September → **6 ÷ 4 = 150%**. Distinct from bug intake share, which divides by all items created.
-- **CI failures before green:** Five merged closing pull requests in September include two with a failing continuous integration (CI) commit before their first passing commit while ready for review → **2 ÷ 5 = 40%** (distinct from the DevOps Research and Assessment (DORA) change failure rate). Pull requests with no concluded checks or unfinished checks are excluded from both sides and disclosed.
+- **CI before green.** Of five counted closing pull requests merged within the 30-day continuous integration (CI) scan and the selected dates, two had a failed commit before their first pass while ready for review. That leaves **3 ÷ 5 = 60% clean**. The inspector shows the two affected pull requests and their **40%** failure share. Pull requests with no concluded checks or unfinished checks leave both sides and are disclosed.
 
 ### Engineering flow (GitHub)
 
-GitHub repository and Project dashboards add three repository-level cards kept separate from work-item Lead and Cycle Time. See [Engineering flow](METRICS.md#engineering-flow).
+GitHub groups Review rounds, CI before green and Reverts with Review response time when human responses exist. A production deployment independently enables Production delivery (DORA). Repository measures stay separate from work-item Lead and Cycle Time. See [Engineering flow](METRICS.md#engineering-flow).
 
 - **Review response time:** A pull request ready Monday at 09:00 and first reviewed by a non-author human Tuesday at 09:00 is a **1-day** sample dated Tuesday; the card highlights the **85th percentile** while listing still-waiting pull requests separately.
 - **Change lead time** measures each commit from committer date to the first successful production deployment of its pull request's exact merge commit, and **Deployment frequency** counts successful production deployments per week per repository without summing across repositories.
@@ -121,8 +121,6 @@ A blocked episode spans one stretch an item carried Jira's Impediment flag. Grou
 ### Desktop Usage Equivalent cost and Coach conversation
 
 In the desktop app, **Usage** calculates **Equivalent cost** (what those tokens would cost at published application programming interface (API) list rates, not your subscription bill) locally from your Claude Code, Codex and Antigravity logs, and marks turns it cannot price honestly (such as unknown models or missing cache-write durations) explicitly **Unpriced** rather than $0; see [Local usage setup](LOCAL-USAGE-SETUP.md). The optional desktop **Coach conversation** computes every count, percentile, and forecast through Flowgauge's engine, inherits the same unavailable reasons, and flags any ungrounded number in its reply; see [Coach conversation in Privacy](PRIVACY.md#coach-conversation-desktop-app-optional).
-
-The Usage breakdown also shows, for each Tool, the share of priced Equivalent cost on Turns that name a work item; [Usage figures](METRICS.md#usage-figures) defines that share and when it reads Unpriced.
 
 A Codex Turn names a Project work item when its session log ties it to a recorded repository checkout with an exact job directory, or when the session’s first Turn matches the startup checkout and its exact job branch. A single Jira key in the startup branch can name a Jira item for the first Turn. A job directory can work even when the session started on `main`. A move to a different checkout, conflicting directories or a missing recorded repository can leave a Turn **Unattributed**. Older records without a decision still use the branch or folder conventions. Jira keys carry no site identity, so use the Repository filter if you work on sites with identical keys. See [the Usage file](ARCHITECTURE.md#the-usage-file) for the checkout evidence.
 

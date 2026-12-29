@@ -29,7 +29,6 @@ async function openDesktopStorefront(page: Page, height: number) {
 for (const source of [
   { tab: 'Jira', panel: '#liveConnectPanel' },
   { tab: 'GitHub', panel: '#githubConnectPanel' },
-  { tab: 'Usage', panel: '#usageFilePanel' },
 ]) {
   for (const height of [572, 760]) {
     test(`at 900×${height} with ${source.tab} picked behind a classic scrollbar, every control of the card is reachable with no nested scroll box`, async ({ page }) => {

@@ -55,7 +55,7 @@ pub use commands::*;
 use checks::{
     ci_retry_impl, ci_route, parse_draft_event_nodes, parse_pull_head, read_ci_permissions,
     read_ci_saved, read_pull_commits, remember_ci_pending, CiEvidence, CiPending, CiPermissions,
-    CiReader, CiRoute, CiStop, CiSubject, CiUpdate, GithubCiRetry, LimitWait, OnRateLimit,
+    CiReader, CiRoute, CiStop, CiSubject, CiUpdate, GithubCiRetry, LimitClock, OnRateLimit,
     PullHead,
 };
 use engineering::{
@@ -493,22 +493,65 @@ impl<'a> Sha<'a> {
     }
 }
 
+struct CiWindow {
+    from: String,
+    read_at: String,
+}
+
+impl CiWindow {
+    fn at_read() -> Self {
+        #[cfg(test)]
+        let epoch_ms = test_support::CI_READ_MS;
+        #[cfg(not(test))]
+        let epoch_ms = now_ms();
+        Self {
+            from: github_instant_at(epoch_ms - 30 * 86_400_000),
+            read_at: github_instant_at(epoch_ms),
+        }
+    }
+
+    fn contains(&self, merged_at: &str) -> bool {
+        self.from.as_str() <= merged_at && merged_at <= self.read_at.as_str()
+    }
+}
+
+// Reverts still need every merge. Only eligible, routed subjects reach the cache or a retry.
 fn closing_ci_subjects(
     merged: &[&ClosingPrReview],
     pulls: &std::collections::HashMap<String, MergedPull>,
-) -> Vec<CiSubject> {
-    merged
+    window: &CiWindow,
+    permissions: &CiPermissions,
+) -> (
+    Vec<CiSubject>,
+    std::collections::HashMap<String, CiEvidence>,
+) {
+    let mut evidence = std::collections::HashMap::new();
+    let subjects = merged
         .iter()
         .filter_map(|pr| {
+            let merged_at = pr.merged_at.as_deref()?;
+            if !window.contains(merged_at) {
+                evidence.insert(
+                    pr.id.clone(),
+                    CiEvidence::OutsideWindow {
+                        read_at: window.read_at.clone(),
+                    },
+                );
+                return None;
+            }
+            ci_route(permissions, &pr.repository)?;
+            let head = pulls.get(&pr.id)?.head.clone();
+            evidence.insert(pr.id.clone(), CiEvidence::NotRead);
             Some(CiSubject {
                 id: pr.id.clone(),
                 number: pr.number,
                 repository: pr.repository.clone(),
-                merged_at: pr.merged_at.clone()?,
-                head: pulls.get(&pr.id)?.head.clone(),
+                merged_at: merged_at.to_string(),
+                head,
             })
         })
-        .collect()
+        .collect();
+    (subjects, evidence)
 }
 
 // A read or retry is current while its credential stands, no newer pull stamped a generation and
@@ -559,6 +602,8 @@ fn settle_project_fetch<T>(
     outcome
 }
 
+#[cfg(all(test, feature = "live-github-probe"))]
+mod live_probe;
 #[cfg(test)]
 mod test_support;
 #[cfg(test)]

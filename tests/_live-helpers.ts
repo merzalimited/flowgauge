@@ -4,13 +4,10 @@ import path from 'path';
 import { githubProjectScript, githubRepositoryStages, type Script } from './_helpers';
 
 // Shared scaffolding for the live-Jira (desktop Tauri) specs: a compact board-config
-// builder, canned two-issue fixtures, and the connect→load-board driver. These were
-// duplicated near-verbatim across live-board-control/-progress/-board-config-refresh/
-// -load-guard/-connect/-snapshot-persistence.spec.ts plus the live-board halves of
-// board-disclosure/off-board-statuses-advisory.spec.ts — extracted so the eight specs
-// can't silently diverge. stubTauri is deliberately NOT here: its per-file knobs (hold,
-// fetchSequence, cancelDoesNotReject, __TAURI_CALLS__ tracking) differ per spec and
-// don't belong behind one shared shape.
+// builder, canned two-issue fixtures, and the connect→load-board driver, in one place so
+// the live-board tests can't silently diverge. stubTauri is deliberately NOT here: its knobs
+// (hold, fetchSequence, cancelDoesNotReject, __TAURI_CALLS__ tracking) differ between callers
+// and don't belong behind one shared shape.
 
 const D = (m: number, d: number) => new Date(Date.UTC(2025, m - 1, d)).toISOString();
 

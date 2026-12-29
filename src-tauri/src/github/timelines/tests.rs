@@ -1736,6 +1736,34 @@ async fn quality_project_read_keeps_evidence_without_bodies() {
     );
 }
 
+#[test]
+fn a_corrupt_entry_beside_a_hidden_closing_pull_request_is_a_bad_page() {
+    let whole = json!({
+        "id": "PR_1", "number": 1, "repository": { "nameWithOwner": "octo-team/flow" },
+        "mergedAt": null, "body": ""
+    });
+    for (case, connection) in [
+        (
+            "a null entry beside an empty object",
+            json!({ "totalCount": 2, "nodes": [null, {}] }),
+        ),
+        (
+            "an empty object and one entry left out",
+            json!({ "totalCount": 2, "nodes": [{}] }),
+        ),
+        (
+            "a null entry beside one pull request listed twice",
+            json!({ "totalCount": 3, "nodes": [null, whole, whole] }),
+        ),
+    ] {
+        assert_eq!(
+            parse_closing_prs(&connection).err(),
+            Some(GithubFailure::BadPage),
+            "{case}"
+        );
+    }
+}
+
 #[tokio::test]
 async fn closing_pull_requests_reduce_to_the_earliest_merge_capped_or_unreadable() {
     let read = read_with(|_, _| {}).await.expect("the Project loads");

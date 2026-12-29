@@ -1,7 +1,7 @@
 use super::*;
 use crate::http::http_client_with_timeouts;
 use crate::jira::session::{
-    disconnect_session, jira_connect, jira_session_status, resolve_site, session_snapshot,
+    disconnect_session, jira_connect, jira_session_status, resolve_session, session_snapshot,
     JiraAccount,
 };
 use crate::jira::test_support::{
@@ -452,9 +452,6 @@ fn oauth_base_builds_the_ex_jira_cloudid_url() {
 
 #[test]
 fn oauth_session_resolves_to_cloudid_base_and_bearer_pinned_to_host() {
-    // Constructs the OAuth variant so it isn't dead under `cargo test`; the seam test above
-    // already drives resolve_session's seam directly (State has no test constructor), so this
-    // mirrors resolve_session's OAuth arm by hand against independently-specified values.
     let session = Session::OAuth {
         cloudid: "1324a887-8877-4dc0-a8e4-abc123def456".to_string(),
         access: "AT-xyz".to_string(),
@@ -469,24 +466,17 @@ fn oauth_session_resolves_to_cloudid_base_and_bearer_pinned_to_host() {
         timer_enabled: false,
         renewal: None,
     };
-    let (cloudid, access, site_url) = match session {
-        Session::OAuth {
-            cloudid,
-            access,
-            site_url,
-            ..
-        } => (cloudid, access, site_url),
-        Session::Basic { .. } => unreachable!("this test only ever stores an OAuth session"),
-    };
+    let state = JiraSession::default();
+    lock_field(&state.session).current = Some(session);
+    let (auth, _, base, _) = resolve_session(&state, "team.atlassian.net").unwrap();
+    assert!(matches!(auth, RequestAuth::Fixed(value) if value == "Bearer AT-xyz"));
     assert_eq!(
-        oauth_base(&cloudid),
+        base,
         "https://api.atlassian.com/ex/jira/1324a887-8877-4dc0-a8e4-abc123def456"
     );
-    assert_eq!(format!("Bearer {access}"), "Bearer AT-xyz");
-    assert!(resolve_site(Some(&site_url), "team.atlassian.net").is_ok());
     assert_eq!(
-        resolve_site(Some(&site_url), "evil.atlassian.net"),
-        Err(JiraFailure::SiteMismatch)
+        resolve_session(&state, "evil.atlassian.net").err(),
+        Some(JiraFailure::SiteMismatch)
     );
 }
 
@@ -530,17 +520,32 @@ fn build_authorize_url_carries_public_params_and_no_secret() {
 async fn jira_oauth_uses_the_build_pair() {
     let expected = expected_jira_build();
     let state = JiraSession::default();
+    let mut bound = false;
     let mut consent = None;
     let result = sign_in_through_browser(
         &state,
         test_status_channel().0,
-        || std::net::TcpListener::bind("127.0.0.1:0"),
+        || {
+            bound = true;
+            std::net::TcpListener::bind("127.0.0.1:0")
+        },
         |url| {
             consent = Some(reqwest::Url::parse(url).expect("parse the Jira consent URL"));
             false
         },
     )
     .await;
+
+    if expected.client_id.is_empty() {
+        assert_eq!(
+            sign_in_outcome(result)
+                .map_err(|failure| serde_json::to_value(failure).expect("serialise the failure")),
+            Err(json!({ "kind": "oauth-not-configured" }))
+        );
+        assert!(!bound, "an unconfigured build must not bind the loopback");
+        assert_eq!(consent, None, "an unconfigured build must open no browser");
+        return;
+    }
 
     assert_eq!(sign_in_outcome(result), Err(JiraFailure::BrowserOpenFailed));
     let consent = consent.expect("the opener received the consent URL");
@@ -1034,7 +1039,7 @@ async fn listen_for_callback_bounds_the_read_so_a_silent_connection_cant_hang_it
     let res = tokio::time::timeout(
         Duration::from_secs(10),
         tokio::task::spawn_blocking(move || {
-            listen_for_callback(listener, deadline, &AtomicBool::new(false), "the-state")
+            listen_for_callback(listener, deadline, || false, "the-state")
         }),
     )
     .await;
@@ -1069,7 +1074,7 @@ async fn listen_for_callback_reads_a_real_callback_and_returns_its_code() {
     });
     let deadline = Instant::now() + Duration::from_secs(5);
     let got = tokio::task::spawn_blocking(move || {
-        listen_for_callback(listener, deadline, &AtomicBool::new(false), "the-state")
+        listen_for_callback(listener, deadline, || false, "the-state")
     })
     .await
     .unwrap();
@@ -1119,7 +1124,7 @@ async fn listen_for_callback_ignores_local_probes_and_stale_callbacks_until_the_
     let res = tokio::time::timeout(
         Duration::from_secs(10),
         tokio::task::spawn_blocking(move || {
-            listen_for_callback(listener, deadline, &AtomicBool::new(false), "the-state")
+            listen_for_callback(listener, deadline, || false, "the-state")
         }),
     )
     .await;
@@ -1162,7 +1167,7 @@ async fn listen_for_callback_ends_a_denied_consent_with_its_own_code_and_a_no_ac
     });
     let deadline = Instant::now() + Duration::from_secs(5);
     let got = tokio::task::spawn_blocking(move || {
-        listen_for_callback(listener, deadline, &AtomicBool::new(false), "the-state")
+        listen_for_callback(listener, deadline, || false, "the-state")
     })
     .await
     .unwrap();
@@ -1173,82 +1178,44 @@ async fn listen_for_callback_ends_a_denied_consent_with_its_own_code_and_a_no_ac
     assert!(!resp.contains("received your sign-in"), "got: {resp}");
 }
 
-// Cancel: the user abandons a pending sign-in, so the listen must stop polling and release the
-// port at its next iteration, not wait out the deadline. The deadline is 30s away and an OUTER 5s guard
-// fails the test if the listen ignores the bit; the elapsed bound pins "within one poll" of the set.
-#[tokio::test]
-async fn listen_for_callback_returns_cancelled_when_the_bit_is_set_mid_wait() {
-    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    let cancel = std::sync::Arc::new(AtomicBool::new(false));
-    let setter = std::sync::Arc::clone(&cancel);
-    let set_at = tokio::task::spawn_blocking(move || {
-        // A fixed wait: the listen changes nothing the test can observe while it polls an empty
-        // port, so no signal marks it mid-wait. A run slow enough to set the bit before the
-        // listen starts still passes, without proving the mid-wait check.
-        std::thread::sleep(Duration::from_millis(300));
-        setter.store(true, Ordering::SeqCst);
-        Instant::now()
-    });
-    let deadline = Instant::now() + Duration::from_secs(30);
-    let res = tokio::time::timeout(
-        Duration::from_secs(5),
-        tokio::task::spawn_blocking(move || {
-            let r = listen_for_callback(listener, deadline, &cancel, "the-state");
-            (r, Instant::now())
-        }),
-    )
-    .await;
-    assert!(
-        res.is_ok(),
-        "listen_for_callback ignored the cancel bit and kept waiting for the deadline"
-    );
-    let (got, returned_at) = res.unwrap().unwrap();
-    let set_at = set_at.await.unwrap();
-    assert_eq!(got, Err(JiraFailure::Cancelled));
-    assert!(
-        returned_at.saturating_duration_since(set_at) < Duration::from_millis(1500),
-        "the cancel should be honoured within one poll of being set"
-    );
-}
-
 // Cancel while the listen is reading an accepted connection that sends nothing: the read is
-// sliced, so the bit is seen within a slice rather than after the whole per-connection read budget
+// sliced, so the cancel is seen within a slice rather than after the whole per-connection read budget
 // (5s), which would hold the port and the connect panel's load guard. The client connects BEFORE the
-// listen starts, so accept takes it on the first poll and the bit is set mid-read; the outer 5s guard
-// fails the test rather than hanging it.
+// listen starts, so the first check precedes the accept and the second is the first inside the read;
+// the cancel lands after it, during a silent read slice. The outer 5s guard fails the test rather than
+// hanging it.
 #[tokio::test]
 async fn listen_for_callback_honours_cancel_while_reading_a_silent_connection() {
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
     let _silent = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap(); // connects, sends nothing
-    let cancel = std::sync::Arc::new(AtomicBool::new(false));
-    let setter = std::sync::Arc::clone(&cancel);
-    let set_at = tokio::task::spawn_blocking(move || {
-        // A fixed wait: a silent client cannot see the listen accept it, so no signal marks the
-        // listen mid-read. A run slow enough to set the bit before the accept still passes,
-        // without proving the sliced read checks it.
-        std::thread::sleep(Duration::from_millis(300));
-        setter.store(true, Ordering::SeqCst);
-        Instant::now()
-    });
     let deadline = Instant::now() + Duration::from_secs(30);
     let res = tokio::time::timeout(
         Duration::from_secs(5),
         tokio::task::spawn_blocking(move || {
-            let r = listen_for_callback(listener, deadline, &cancel, "the-state");
-            (r, Instant::now())
+            let checks = std::cell::Cell::new(0);
+            let reading_at = std::cell::Cell::new(None);
+            let cancelled = || {
+                checks.set(checks.get() + 1);
+                if checks.get() == 2 {
+                    reading_at.set(Some(Instant::now()));
+                }
+                checks.get() > 2
+            };
+            let r = listen_for_callback(listener, deadline, cancelled, "the-state");
+            (r, reading_at.get(), Instant::now())
         }),
     )
     .await;
     assert!(
         res.is_ok(),
-        "listen_for_callback ignored the cancel bit while reading a silent connection"
+        "listen_for_callback ignored the cancel while reading a silent connection"
     );
-    let (got, returned_at) = res.unwrap().unwrap();
-    let set_at = set_at.await.unwrap();
+    let (got, reading_at, returned_at) = res.unwrap().unwrap();
     assert_eq!(got, Err(JiraFailure::Cancelled));
+    let reading_at = reading_at.expect("the listen should check for a cancel inside the read");
     assert!(
-        returned_at.saturating_duration_since(set_at) < Duration::from_secs(1),
+        returned_at.saturating_duration_since(reading_at) < Duration::from_secs(1),
         "the cancel should be honoured within a second even mid-read"
     );
 }
@@ -1262,10 +1229,7 @@ async fn listen_for_callback_rejects_a_callback_after_the_deadline() {
     use std::io::Write;
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
-    let deadline = Instant::now() + Duration::from_millis(300);
-    while Instant::now() < deadline {
-        std::thread::sleep(deadline.saturating_duration_since(Instant::now()));
-    }
+    let deadline = Instant::now();
     let mut late = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
     late.write_all(
         b"GET /callback?code=the-code&state=the-state HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n",
@@ -1274,7 +1238,7 @@ async fn listen_for_callback_rejects_a_callback_after_the_deadline() {
     let res = tokio::time::timeout(
         Duration::from_secs(10),
         tokio::task::spawn_blocking(move || {
-            listen_for_callback(listener, deadline, &AtomicBool::new(false), "the-state")
+            listen_for_callback(listener, deadline, || false, "the-state")
         }),
     )
     .await;
@@ -1642,6 +1606,30 @@ async fn a_cancel_before_the_stamp_stops_the_jira_sign_in() {
         assert_eq!(leg.server.request_lines(), lines, "{label}");
         leg.remove();
     }
+}
+
+// Cancel while the sign-in waits for consent: the listen must be given the session's own cancel
+// flag, so the sign-in ends at once rather than waiting out the callback deadline. Mutation: the
+// sign-in passes a predicate that never reads that flag.
+#[tokio::test]
+async fn a_cancel_while_waiting_for_consent_ends_the_jira_sign_in() {
+    let leg = SignInLeg::new("cancel-waiting", RELAY_LINE);
+    let saved = leg.stored();
+    let mut held = leg.hold_sign_in_at(Moment::Consent);
+    let cancelled_at = Instant::now();
+    request_oauth_cancel(&leg.state());
+    let a = tokio::time::timeout(Duration::from_secs(5), held.sign_in.outcome())
+        .await
+        .expect("the sign-in ignored the cancel and kept waiting for the callback");
+    assert_eq!(a, Err(JiraFailure::Cancelled));
+    assert!(
+        cancelled_at.elapsed() < Duration::from_secs(1),
+        "the cancel should end the sign-in within a second"
+    );
+    assert_eq!(current_sign_in(&leg.state()), None);
+    assert_eq!(leg.stored(), saved);
+    assert!(leg.server.request_lines().is_empty());
+    leg.remove();
 }
 
 #[tokio::test]

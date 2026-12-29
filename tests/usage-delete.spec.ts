@@ -1,10 +1,11 @@
+import { openPricing, tile } from './_usage-view';
 import { test, expect, type Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import fs from 'fs';
 import path from 'path';
-import { INDEX_HTML, installUsageStub, usageCallsOf, showUsageTab, leaveUsageTab, pickUsageSubview, type UsageAnswer, type UsageScript } from './_helpers';
+import { INDEX_HTML, CONSTANT_CSV, installUsageStub, usageCallsOf, showUsageTab, leaveUsageTab, ejectToStart, type UsageAnswer, type UsageScript } from './_helpers';
 
-// THE DELETE USAGE DATA CONTROL, desktop only: Data & privacy at the foot of Activity & Details in the Usage view
+// THE DELETE USAGE DATA CONTROL, desktop only: Pricing & data in the Usage view
 // (src/script/01c-usage-file.js and 01f-usage-view.js) asks first, then calls usage_delete once, keeps one request
 // across leaving the Usage tab and returning to it, shows the backup's state and names a failed file without ever
 // reporting it deleted. Pinned against the plan's copy word for word, never the page's own output. The command's
@@ -16,11 +17,11 @@ const BACKUP = '/home/test/.local/share/app.flowgauge.desktop/usage.jsonl';
 const STEP_PARAGRAPHS = [
   'Deletes usage.sqlite3, usage.sqlite3-wal and usage.sqlite3-shm, the usage file, and usage-telemetry.jsonl, the telemetry spool, from the app data folder.',
   'Keeps usage.jsonl, your backup from before the upgrade, because it can hold history whose logs are gone; Flowgauge shows where it is once the delete is done. Every other file, and any export you saved, is left alone.',
-  'Recording stops and the listener closes. Nothing is read again until you press Regenerate usage file, which reads the logs still on disk.',
+  'Recording stops and the listener closes. Flowgauge keeps an empty usage-deleted file so that nothing is read again until you press Regenerate usage file, which reads the logs still on disk.',
 ];
 const FLOOR = 'Flowgauge couldn’t confirm the usage data was deleted. Some of it may still be on this computer. Try again.';
-const MIDDLE = 'Close any program using the app data folder, then try again. The telemetry listener is closed now. A successful Regenerate, setting Recording to On, or restarting Flowgauge with Recording On opens it again.';
-const NO_USAGE_FILE = 'There is no usage file yet. Nothing is read until you press Regenerate.';
+const MIDDLE = 'Close any program using the app data folder, then try again. Flowgauge reads no logs and keeps the telemetry listener closed, even after a restart, until you press Regenerate usage file.';
+const NO_USAGE_FILE = 'There is no usage file. Regenerate it to read the Claude Code, Codex and Antigravity logs on this computer.';
 const AXE_TAGS = ['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa'];
 
 test.use({ locale: 'en-US', timezoneId: 'America/Los_Angeles' });
@@ -42,7 +43,7 @@ async function load(page: Page, script: UsageScript) {
 
 async function openView(page: Page) {
   await showUsageTab(page);
-  await pickUsageSubview(page, 'Activity & Details');
+  await openPricing(page, '#usageDeleteOpen');
 }
 
 async function deleteAndConfirm(page: Page) {
@@ -164,4 +165,74 @@ test.describe('Delete usage data (desktop)', () => {
     }
     expect((await usageCallsOf(page, 'usage_delete')).length).toBe(answers.length);
   });
+
+  // new behaviour: after a delete nothing is read until Regenerate; every reopening only asks, and Rust refuses.
+  // Mutation: a reopening sends nothing, or sends `press`.
+  test('after a delete, neither tab switches, another board nor a reload reads the logs until Regenerate is pressed', async ({ page }) => {
+    const ran = { folder: '/home/test/.claude', claudeFound: true, codexFolder: '/home/test/.codex', codexFound: true, antigravityFolder: '/home/test/.gemini/antigravity-cli', antigravityFound: true, antigravityWorkspaces: 'read', rows: 7, skipped: 0, unkeyed: 0, unattributed: 1, lastRun: TODAY.getTime() };
+    const none = { err: { kind: 'no-usage-file' } };
+    await load(page, {
+      usage_regenerate: { err: { kind: 'not-started' } },
+      usage_delete: { ok: { removed: ['usage.sqlite3'], backup: { state: 'missing' } } },
+      usage_extent: [{ store: BASIC }, none],
+    });
+    const triggers = async () => (await usageCallsOf(page, 'usage_regenerate')).map((args) => (args as { trigger: string }).trigger);
+    const rescript = (updates: UsageScript) => page.evaluate((updates) => (window as unknown as { __desktop: { script: (u: unknown) => void } }).__desktop.script(updates), updates);
+    const notice = page.locator('#usageViewStatus');
+    await openView(page);
+    await deleteAndConfirm(page);
+    await expect(notice).toHaveText(NO_USAGE_FILE);
+    expect(await triggers()).toEqual(['launch']);
+
+    await leaveUsageTab(page);
+    await showUsageTab(page);
+    await expect.poll(triggers).toEqual(['launch', 'open']);
+    await expect(notice).toHaveText(NO_USAGE_FILE);
+
+    await ejectToStart(page);
+    await showUsageTab(page);
+    await expect.poll(triggers).toEqual(['launch', 'open', 'open']);
+    await expect(notice).toHaveText(NO_USAGE_FILE);
+
+    // Left on another tab, so the reloaded page reads nothing before the stub is set to the deleted store again.
+    await leaveUsageTab(page);
+    await page.reload({ waitUntil: 'load' });
+    await rescript({ usage_extent: none });
+    await expect.poll(triggers).toEqual(['launch']);
+    await showUsageTab(page);
+    await expect.poll(triggers).toEqual(['launch', 'open']);
+    await expect(notice).toHaveText(NO_USAGE_FILE);
+
+    await rescript({ usage_regenerate: { ok: ran }, usage_extent: { store: BASIC } });
+    await page.locator('#usageViewContent').getByRole('button', { name: 'Regenerate usage file' }).click();
+    await expect(view(page).locator('#usageViewFigures .kpi')).toHaveCount(4);
+    expect(await triggers()).toEqual(['launch', 'open', 'press']);
+  });
+});
+
+// existing behaviour: the first read starts when the reader opens Usage, never at launch, on a board load or on a restored tab.
+// Mutation: the restored tab counts as the reader opening it.
+test('launching, loading a board and restoring the Usage tab never start usage, and clicking the shown tab starts it once', async ({ page }) => {
+  const ran = { folder: '/Users/me/.claude', claudeFound: true, codexFolder: '/Users/me/.codex', codexFound: true, antigravityFolder: '/Users/me/.gemini/antigravity-cli', antigravityFound: true, antigravityWorkspaces: 'read', rows: 7, skipped: 0, unkeyed: 0, unattributed: 1, allowanceSkipped: 1, lastRun: TODAY.getTime() };
+  const none = { err: { kind: 'no-usage-file' } };
+  await installUsageStub(page, {
+    usage_regenerate: [{ err: { kind: 'not-started' } }, { ok: ran }],
+    usage_extent: [none, none, { store: BASIC }],
+  }, { 'flowDash.activeTab': 'usage' });
+  await page.clock.setFixedTime(TODAY);
+  await page.goto(INDEX_HTML, { waitUntil: 'load' });
+  const triggers = async () => (await usageCallsOf(page, 'usage_regenerate')).map((args) => (args as { trigger: string }).trigger);
+  await expect.poll(triggers).toEqual(['launch']);
+  await page.locator('#fileInput').setInputFiles(CONSTANT_CSV);
+  await expect(page.locator('#usageViewStatus')).toHaveText(NO_USAGE_FILE);
+  expect(await triggers()).toEqual(['launch']);
+
+  const usageTab = page.locator('#tabStrip').getByRole('button', { name: 'Usage', exact: true });
+  await usageTab.click();
+  await expect.poll(triggers).toEqual(['launch', 'open']);
+  await expect(tile(page, 'Turns').locator('.kpi-value')).toHaveText('6');
+  await expect(page.locator('#usageViewStatus')).toHaveText('1 weekly allowance reading skipped because its value could not be read.');
+  await usageTab.click();
+  await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  expect(await triggers()).toEqual(['launch', 'open']);
 });

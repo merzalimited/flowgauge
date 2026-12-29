@@ -1,17 +1,11 @@
 import { beforeEach, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
-import vm from 'node:vm';
-import { PIECES } from '../build-concat.mjs';
+import { loadPage, pageSource } from './page-source.mjs';
+import { closeTo } from './test-numbers.mjs';
 
 process.env.TZ = 'Europe/London';
 
 // ── AI Flow Coach — Layer-1 detector `failureDemandSpike` ──
-// Counterpart of tests/failure-demand.spec.ts; the two tests that stay in the browser there
-// (computeFailureDemand's rising-share golden and buildFailureDemandBuckets' partial-period test)
-// are also copied here.
-//
 // Failure demand (Seddon) proxied as bug/defect/incident INTAKE share: of all items
 // CREATED in a period, what fraction are failure-demand types. A RISING share
 // trailing-vs-baseline fires the card. Pure deterministic detector — no LLM.
@@ -24,27 +18,19 @@ process.env.TZ = 'Europe/London';
 //   computeFailureDemand (the detector, over crafted rows)
 //   buildFailureDemandBuckets (the intake axis: partial drop + interior gap-fill)
 
-const sources = PIECES.filter(name => [
-  'script/02c-transition-flow.js', 'script/02d-percentiles.js', 'script/02e-completion-reopen.js',
-  'script/02f-date-calculations.js', 'script/02g-workflow-classification.js',
-  'script/02h-normalized-issues.js', 'script/02i-duration-calculations.js', 'script/02l-duration-display.js',
-  'script/04-csv-parsing.js', 'script/04b-work-item-types.js', 'script/05-filtering.js', 'script/05b-throughput-pool.js',
-  'script/06-metrics.js', 'script/06a-metric-results.js', 'script/07-breakdown.js',
-].includes(name)).map(name => readFileSync(resolve('src', name), 'utf8')).join('\n');
-const context = vm.createContext({ state: {} });
-vm.runInContext(sources, context);
-const { computeFailureDemand, buildFailureDemandBuckets } = vm.runInContext(
-  '({ computeFailureDemand, buildFailureDemandBuckets })', context);
+const sources = pageSource([
+  '02c-transition-flow', '02d-percentiles', '02e-completion-reopen', '02f-date-calculations',
+  '02g-workflow-classification', '02h-normalized-issues', '02i-duration-calculations', '02l-duration-display',
+  '04-csv-parsing', '04b-work-item-types', '05-filtering', '05b-throughput-pool', '06-metrics',
+  '06a-metric-results', '07-breakdown',
+]);
+const { context, page } = loadPage(sources,
+  ['computeFailureDemand', 'buildFailureDemandBuckets'], { state: {} });
+const { computeFailureDemand, buildFailureDemandBuckets } = page;
 
 // A fresh page per browser test meant a fresh `state`; each test below starts from the default fields the
 // coverage cutoff reads (the page's defaults are an empty map and list).
 const freshState = () => { context.state = { statusCategoriesById: {}, rows: [] }; return context.state; };
-const plain = value => structuredClone(value);
-
-function closeTo(actual, expected, digits) {
-  assert.equal(typeof actual, 'number');
-  assert.ok(Math.abs(actual - expected) < 0.5 * 10 ** -digits, `${actual} should be close to ${expected}`);
-}
 
 // ── Layer B: computeFailureDemand detector over crafted rows ──────────────────
 // Each "week" object {total, bugs} becomes `total` rows created on that week's Monday
@@ -64,7 +50,7 @@ function detect(weeks, extra = {}) {
     }
   });
   context.state.rows = rows;
-  return plain(computeFailureDemand(rows, { windowDays: 28 }));
+  return structuredClone(computeFailureDemand(rows, { windowDays: 28 }));
 }
 
 const W = (total, bugs) => ({ total, bugs });
@@ -188,7 +174,7 @@ describe('buildFailureDemandBuckets — intake axis', () => {
       { created: new Date(2024, 0, 1), type: 'Bug' },    // wk0: 1/1
       { created: new Date(2024, 0, 15), type: 'Story' }, // wk2: 0/1
     ];
-    const r = plain(buildFailureDemandBuckets(rows).buckets.map(b => ({ num: b.num, den: b.den, n: b.n })));
+    const r = structuredClone(buildFailureDemandBuckets(rows).buckets.map(b => ({ num: b.num, den: b.den, n: b.n })));
     assert.strictEqual(r.length, 3);                          // wk0, the manufactured gap, wk2
     assert.deepStrictEqual(r[0], { num: 1, den: 1, n: 1 });
     assert.deepStrictEqual(r[1], { num: 0, den: 0, n: 0 });    // interior zero — a real quiet week
@@ -216,7 +202,7 @@ describe('computeFailureDemand — N-day windows', () => {
   test('failure-demand share ignores a partial first week', () => {
     const rows = fixtureD(new Date(2026, 2, 7));
     assert.equal(rows.length, 120);
-    const r = plain(computeFailureDemand(rows, { windowDays: 14 }));
+    const r = structuredClone(computeFailureDemand(rows, { windowDays: 14 }));
 
     // Recent [21 Feb, 7 Mar) and prior [7 Feb, 21 Feb) each hold 10 weekdays × 2 features = 20 created, no bugs:
     // 0% vs 0%, flat. The 8 Jan bugs fall before both windows.
@@ -229,7 +215,7 @@ describe('computeFailureDemand — N-day windows', () => {
 
   test('failure-demand trend needs arrivals in the recent window', () => {
     const rows = fixtureD(new Date(2026, 3, 4));
-    const r = plain(computeFailureDemand(rows, { windowDays: 14 }));
+    const r = structuredClone(computeFailureDemand(rows, { windowDays: 14 }));
 
     // The intake axis runs to the cutoff Sat 4 Apr 00:00, so the recent window [21 Mar, 4 Apr) holds no arrivals:
     // 0 created < minPoolN 8, no comparison.

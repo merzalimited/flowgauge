@@ -1,16 +1,17 @@
+import { openPricing } from './_usage-view';
 import { test, expect, type Page } from '@playwright/test';
 import fs from 'fs';
 import path from 'path';
-import { INDEX_HTML, expectDrawnIcon, iconTurn, installUsageStub, usageCallsOf, showUsageTab, leaveUsageTab, pickUsageRange, pickUsageSubview, expectUsageScope, type UsageScript } from './_helpers';
+import { INDEX_HTML, expectDrawnIcon, iconTurn, installUsageStub, usageCallsOf, showUsageTab, leaveUsageTab, pickUsageRange, expectUsageScope, type UsageScript } from './_helpers';
 
 // EXACT OUTPUT COUNTS FROM CLAUDE CODE TELEMETRY, in the Usage view (src/script/01f-usage-view.js),
 // desktop only: built once with the view, above its figures, a disclosure that starts folded holds Claude
 // Code's telemetry settings to copy (Flowgauge never writes them), their notes and the disclosure that
 // the reports carry more than token counts (account ids, session id, prompt/reply lengths, tool names
 // and, from Claude's desktop app, the folders a session ran in) and that whatever holds port 14318
-// whenever Flowgauge is not listening (closed, usage file not started, or the port taken first)
-// receives them instead; outside it, always shown, a line fed by usage_telemetry_status and the
-// unmatched-reports line. Pinned against the plan's copy and the stubbed status values:
+// whenever Flowgauge is not listening (closed, usage file not started, a delete waiting for
+// Regenerate, or the port taken first) receives them instead; outside it, always shown, a line fed by
+// usage_telemetry_status and the unmatched-reports line. Pinned against the plan's copy and the stubbed status values:
 //   - the line refreshes once when the view opens, then every 10 s of page clock time only while the view
 //     is open and the page is visible; returning to the Usage tab never adds a second poll. Mutation: drop the poll and the
 //     poll test goes red;
@@ -44,13 +45,12 @@ const unmatchedLine = (page: Page) => page.locator('#usageTelemetryUnmatched');
 const lostLine = (page: Page) => page.locator('#usageTelemetryLost');
 const statusCalls = async (page: Page) => (await usageCallsOf(page, 'usage_telemetry_status')).length;
 
-// `figures` is false where no figures mount, so the view has no sub-view switch to pick from.
-async function openView(page: Page, script: UsageScript, figures = true) {
+async function openView(page: Page, script: UsageScript) {
   await page.clock.install({ time: LAST_MS });
   await installUsageStub(page, { usage_extent: { store: BASIC }, ...script });
   await page.goto(INDEX_HTML, { waitUntil: 'load' });
   await showUsageTab(page);
-  if (figures) await pickUsageSubview(page, 'Activity & Details');
+  await openPricing(page);
 }
 
 test.describe('Usage view: exact output counts from Claude Code telemetry (desktop)', () => {
@@ -77,7 +77,7 @@ test.describe('Usage view: exact output counts from Claude Code telemetry (deskt
     await expect(section(page)).toContainText('Add these four lines to the "env" section of your Claude Code settings (~/.claude/settings.json) and keep whatever is already in it; if there is no "env" section yet, add the whole block:');
     const notes = page.locator('#usageTelemetryNotes');
     await expect(notes).toContainText('Needs Claude Code 2.1.212 or newer; restart Claude Code after saving. If Claude Code already sends telemetry somewhere else, this replaces that destination. Leave OTEL_EXPORTER_OTLP_COMPRESSION unset.');
-    await expect(notes).toContainText('Claude Code’s telemetry reports carry more than token counts: your email, account ids and session id, prompt and reply lengths, which tools ran and, from Claude’s desktop app, the folders a session ran in, but not your prompt text unless you turn that on in Claude Code. Flowgauge discards all of it. Whenever Flowgauge is not listening (it is closed, its usage file is not started, Recording is paused, or another program took port 14318 first), whatever program holds port 14318 receives those reports instead.');
+    await expect(notes).toContainText('Claude Code’s telemetry reports carry more than token counts: your email, account ids and session id, prompt and reply lengths, which tools ran and, from Claude’s desktop app, the folders a session ran in, but not your prompt text unless you turn that on in Claude Code. Flowgauge discards all of it. Whenever Flowgauge is not listening (it is closed, its usage file is not started, Delete usage data is waiting for you to press Regenerate, Recording is paused, or another program took port 14318 first), whatever program holds port 14318 receives those reports instead.');
     await section(page).getByRole('button', { name: 'Copy the telemetry settings' }).click();
     await expect.poll(() => page.evaluate(() => (window as unknown as { __clipboard: string[] }).__clipboard)).toEqual([SNIPPET]);
     await expect(page.locator('#usageTelemetryCopyFeedback')).toHaveText('Copied');
@@ -190,15 +190,17 @@ test.describe('Usage view: exact output counts from Claude Code telemetry (deskt
     const setup = section(page).locator('details');
     await setup.locator('summary').click();
     await expect(telemetryLine(page)).toHaveText(LISTENING_LINE);
+    await page.keyboard.press('Escape');
     await pickUsageRange(page, 'All time');
+    await openPricing(page);
     await expectUsageScope(page, { range: 'All time' });
     await expect(setup).toHaveAttribute('open');
     await expect(telemetryLine(page)).toHaveText(LISTENING_LINE);
   });
 
   test('the section shows beside the no-usage-file notice', async ({ page }) => {
-    await openView(page, { usage_extent: { err: { kind: 'no-usage-file' } }, usage_telemetry_status: { ok: { ...LISTENING, listening: false, received: 0, lastReceived: null, recovered: 0, reason: 'usage-file-off' } } }, false);
-    await expect(page.locator('#usageViewStatus')).toHaveText('There is no usage file yet. Nothing is read until you press Regenerate.');
+    await openView(page, { usage_extent: { err: { kind: 'no-usage-file' } }, usage_regenerate: [{ err: { kind: 'not-started' } }, { err: { kind: 'not-started' } }], usage_telemetry_status: { ok: { ...LISTENING, listening: false, received: 0, lastReceived: null, recovered: 0, reason: 'usage-file-off' } } });
+    await expect(page.locator('#usageViewStatus')).toHaveText('There is no usage file. Regenerate it to read the Claude Code, Codex and Antigravity logs on this computer.');
     await expect(section(page)).toBeVisible();
     await expect(telemetryLine(page)).toHaveText('Not listening: the usage file is off; press Regenerate.');
   });

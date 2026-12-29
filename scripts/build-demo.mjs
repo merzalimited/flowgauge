@@ -9,7 +9,7 @@
  *
  * After building, the output checks fail the build on an empty or unshrunk file, a surviving
  * HTML comment, a source-map reference or a missing copyright meta. JavaScript comments, line
- * breaks, size and the self-contained contract are checked by tests/demo-build.spec.ts.
+ * breaks, size and the self-contained contract are checked by scripts/lib/demo-build.test.mjs.
  *
  * Usage:
  *   node scripts/build-demo.mjs            # → dist/index.html
@@ -24,11 +24,9 @@
  */
 
 import { spawnSync } from 'child_process';
-import { statSync, mkdirSync, mkdtempSync, rmSync, readFileSync, writeFileSync, copyFileSync, existsSync } from 'fs';
-import os from 'os';
+import { statSync, mkdirSync, readFileSync, copyFileSync, existsSync } from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { shouldMangleToplevel } from './mangle-toplevel.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(__dirname, '..');
@@ -39,7 +37,7 @@ const outDir = path.resolve(root, process.env.OUTDIR ?? 'dist');
 mkdirSync(outDir, { recursive: true });
 
 // INFILE lets a caller build from a source OTHER than the working-tree index.html
-// (path.resolve honours an absolute path as-is). tests/demo-build.spec.ts uses this to
+// (path.resolve honours an absolute path as-is). scripts/lib/demo-build.test.mjs uses this to
 // build from the COMMITTED source, since the deploy cp's the minified artifact over
 // index.html before running the suite — the working tree is not a reliable source there.
 const input = process.env.INFILE ? path.resolve(root, process.env.INFILE) : path.join(root, 'index.html');
@@ -76,39 +74,17 @@ try {
 // post-build statSync(input) read the minified size and false-trip the shrink guard.
 const before = statSync(input).size;
 
-// MANGLE_TOPLEVEL=1 → ALSO mangle top-level/global names (state, getCycleTime, …), used for
-// the DESKTOP embed (src-tauri/build.rs stages this artifact in a release build). Safe there
-// and ONLY there: the desktop bundle is never a test target — the Playwright suite evals page
-// globals BY NAME against the raw index.html, never this artifact — and index.html has no
-// inline on* handlers and no window['name'] global lookups (the two things that break under
-// global renaming; both locked at 0 by tests/desktop-no-inline-handlers.spec.ts and
-// scripts/lib/desktop-embed-minify.test.mjs). The PUBLIC WEB
-// demo must NOT use this: its deploy gate runs the suite against the minified artifact and
-// would break on the renamed globals (that asymmetry is why this is a flag, not the default).
-// One config file stays the single source of truth; the flag only deepens `mangle`.
-// `reserved` keeps the cross-<script>-boundary vendor globals intact: Chart/Papa/Dexie are
-// declared in the inlined vendor scripts and consumed by our app script — renaming either
-// side would break that contract (terser minifies each <script> block independently).
-// Cross-platform trigger: a `--toplevel` CLI arg (works in every shell incl. Windows cmd.exe)
-// or the legacy `MANGLE_TOPLEVEL=1` env var (kept for backward compat). The npm `tauri:build`
-// script + CI pass `--toplevel` — an inline `VAR=1 node …` prefix is POSIX-only and silently
-// errors under cmd.exe, npm's default shell on Windows.
-const TOPLEVEL = shouldMangleToplevel(process.env.MANGLE_TOPLEVEL) || process.argv.includes('--toplevel');
-let effectiveConfig = configFile;
-let derivedConfigDir = null;
-
 console.log(`Building demo artifact…`);
 console.log(`  input : ${input}`);
 console.log(`  output: ${output}`);
 console.log(`  tool  : node → ${MINIFIER} (local install)`);
-console.log(`  mangle: ${TOPLEVEL ? 'locals + TOP-LEVEL (desktop embed)' : 'locals only (web)'}`);
 
 // Invoke the minifier CLI directly under the Node binary, NOT via `npx`. On Windows the
 // npx launcher is `npx.cmd`, and Node's post-CVE-2024-27980 hardening refuses to spawnSync
 // a `.cmd`/`.bat` without `shell:true` → `EINVAL` — and THIS tester-build path runs on
 // Windows, on the laptop's Windows machine or on windows-latest (the release build), so it IS
 // exercised. Running `<node> cli.js …` sidesteps the `.cmd` launcher
-// entirely, keeps `shell:false` so args (the temp-dir config path, a repo root that may
+// entirely, keeps `shell:false` so args (a repo root that may
 // contain spaces) need no manual quoting, and enforces the "resolve the LOCAL install, never
 // fetch" invariant the version guard above already assumes.
 const minifierCli = path.join(root, 'node_modules', 'html-minifier-terser', 'cli.js');
@@ -120,29 +96,11 @@ if (!existsSync(minifierCli)) {
   process.exit(1);
 }
 
-let derived = null;
-if (TOPLEVEL) {
-  derived = JSON.parse(readFileSync(configFile, 'utf8'));
-  derived.minifyJS.mangle = { toplevel: true, reserved: ['Chart', 'Papa', 'Dexie'] };
-  // A transient build input — written to a PRIVATE temp dir (not outDir) so it can never
-  // race a concurrent build that shares dist/, nor linger beside the shipped artifact.
-  derivedConfigDir = mkdtempSync(path.join(os.tmpdir(), 'fg-minify-cfg-'));
-  effectiveConfig = path.join(derivedConfigDir, 'minify-config.toplevel.json');
-}
-
-let result;
-try {
-  if (derived) writeFileSync(effectiveConfig, JSON.stringify(derived));
-  result = spawnSync(
-    process.execPath,
-    [minifierCli, '--config-file', effectiveConfig, input, '-o', output],
-    { cwd: root, stdio: 'inherit' },
-  );
-} finally {
-  // The derived top-level config is a transient build input, not an artifact — drop it on
-  // every exit path so it never lands beside the shipped output.
-  if (derivedConfigDir) rmSync(derivedConfigDir, { recursive: true, force: true });
-}
+const result = spawnSync(
+  process.execPath,
+  [minifierCli, '--config-file', configFile, input, '-o', output],
+  { cwd: root, stdio: 'inherit' },
+);
 
 if (result.error) {
   console.error('spawnSync error:', result.error);
@@ -173,7 +131,7 @@ if (after >= before) {
 // neutralises it inside JS strings, so a survivor is a real HTML comment) and
 // `sourceMappingURL`. A bare `/*` is deliberately NOT checked: it legitimately appears inside
 // JS/CSS string and regex literals, so scanning for it would false-fail the build on innocuous
-// source copy; tests/demo-build.spec.ts checks that JavaScript comments are stripped.
+// source copy; scripts/lib/demo-build.test.mjs checks that JavaScript comments are stripped.
 const built = readFileSync(output, 'utf8');
 const unminified = [];
 if (built.includes('<!--')) unminified.push('an HTML comment (<!--)');
@@ -191,7 +149,7 @@ if (unminified.length) {
 // copyright claim must travel as DOM the minifier keeps. Fail if the machine-readable
 // <meta name="copyright"> didn't survive, so a future minifier/config change can't silently
 // ship the artifact with no ownership notice. (The visible footer © is locked separately by
-// tests/page-footer.spec.ts; the meta survival is also asserted in tests/demo-build.spec.ts.)
+// tests/page-footer.spec.ts; the meta survival is also asserted in scripts/lib/demo-build.test.mjs.)
 if (!/name=["']?copyright["']?/i.test(built)) {
   console.error(
     `\nBuild FAILED: the deploy artifact is missing the copyright <meta> tag — the ownership ` +

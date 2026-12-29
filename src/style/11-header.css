@@ -7,8 +7,6 @@
   /* First Tab stop: clipped until focused, then top centre of the sticky chrome in the primary button look. */
   .skip-link { position: absolute; top: var(--space-2); left: 50%; transform: translateX(-50%);
     z-index: var(--z-local); text-decoration: none; }
-  /* The badge's 30% accent fill is too close to whatever ink its button lends it, so it is solid here. */
-  [data-omarchy="on"] .snapshot-btn .count { background: var(--accent); color: var(--on-accent); }
   /* Header + .viewmode-strip pin as ONE unit. Sticking them independently at
      top:0 buried the strip under the header. One wrapper stacks them in document
      order — no measured offset to drift when the header's height changes (<=700px
@@ -238,6 +236,7 @@
   .snapshot-btn { margin-right: var(--space-2); }
   .snapshot-btn .count {
     background: rgb(var(--accent-rgb) / 0.3);
+    color: var(--text);
     font-size: var(--fs-2xs);
     margin-left: var(--space-0-5);
   }
@@ -291,7 +290,7 @@
     transition: background-color var(--dur-fast) var(--ease);
   }
   .board-switcher-pick:hover, .board-switcher-pick:focus-visible { background: var(--accent-tint); }
-  .board-switcher-current { background: var(--accent-tint); box-shadow: var(--ring-selected); }
+  .board-switcher-current { background: var(--selection-tint); box-shadow: var(--ring-selected); }
   .board-switcher-name { font-size: var(--fs-sm); font-weight: var(--fw-semibold); overflow-wrap: anywhere; }
   .board-switcher-meta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); }
   .board-switcher-source { font-size: var(--fs-xs); }
@@ -300,6 +299,8 @@
   .board-switcher-status { margin: var(--space-2) 0 0; font-size: var(--fs-sm); color: var(--text-dim); }
   .board-switcher-status:empty { margin: 0; }
   .board-switcher-status.is-error { color: var(--bad); }
+  .board-switcher-actions { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-2); margin-top: var(--space-2); }
+  #boardSwitcherConnect { min-height: var(--space-5); }
   /* Try again, desktop only: after #fileStatus while a saved copy can load fresh. Its caption hides where the
      strip's do and its outcome line at the phone width, where the tip and the announcement still carry it. */
   .board-sync { display: inline-flex; align-items: center; gap: var(--space-2); min-width: 0; }

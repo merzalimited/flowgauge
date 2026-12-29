@@ -1,18 +1,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
-import vm from 'node:vm';
+import { loadPage, pageSource } from './page-source.mjs';
 
 let workflow;
 function loadWorkflow() {
   if (!workflow) {
-    const sources = ['02f-date-calculations.js', '02g-workflow-classification.js', '03b-settings-restoration.js']
-      .map(name => readFileSync(resolve('src/script', name), 'utf8')).join('\n');
-    workflow = vm.runInNewContext(`${sources}\n;({ mapJiraStatusCategory, isCancelledStatusName,
-      inferCategoryForStatus, categorizeStatusForFallback, inferStatusOrderFromTransitions,
-      promoteCommittedTodos, deriveDefaultWorkflowDefinition, deriveStatusCategoriesFromStages, buildStageIndexOf,
-      validateWorkflowDefinition })`);
+    const sources = pageSource(['02f-date-calculations', '02g-workflow-classification', '03b-settings-restoration']);
+    workflow = loadPage(sources, ['mapJiraStatusCategory', 'isCancelledStatusName', 'inferCategoryForStatus', 'categorizeStatusForFallback',
+      'inferStatusOrderFromTransitions', 'promoteCommittedTodos', 'deriveDefaultWorkflowDefinition',
+      'deriveStatusCategoriesFromStages', 'buildStageIndexOf', 'validateWorkflowDefinition']).page;
   }
   return workflow;
 }
@@ -163,7 +159,7 @@ test('Workflow definition preserves category rank and detection order', () => {
     assert.equal(empty.commitmentStageIndex, 0);
     assert.equal(empty.doneStageIndex, 0);
   }
-  // Same conflicting detection/rank arrangement as prototype-named-status-seed.spec.ts.
+  // Same conflicting detection/rank arrangement as the 'toString' status cases in workflow-stages.test.mjs.
   const prototypeDefinition = deriveDefaultWorkflowDefinition(
     Object.freeze({ 'Code Review': 'active', toString: 'active', 'In Development': 'active', Done: 'done' }),
     Object.freeze(['Code Review', 'toString', 'In Development', 'Done'].map(id => Object.freeze({ id, name: id }))),
@@ -289,7 +285,6 @@ test('validateWorkflowDefinition enforces an exact partition of the detected set
   assert.strictEqual(v.badCat, false);
 });
 
-// Browser cases kept as the one test per function: tests/localization.spec.ts and tests/predictability-metrics.spec.ts.
 test('pure isCancelledStatusName: localized tokens true, English non-cancelled false', () => {
   const { isCancelledStatusName } = loadWorkflow();
   const out = {

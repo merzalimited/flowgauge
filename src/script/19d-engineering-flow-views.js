@@ -45,7 +45,24 @@ function engineeringPooledMembers() {
   return state.githubProject ? [engineeringShownMember()] : githubEngineeringMembers(state);
 }
 
-// The repositories those two cards offer in their select: a Project's. A repository load pools, and offers none.
+// A human review remains evidence even outside the selected date range or while the pull request was a draft.
+function hasHumanReview() {
+  return engineeringPooledMembers().some(member => {
+    const read = member.engineeringFlow?.reviews;
+    return read?.status === 'read' && read.pullRequests.some(pull => pull.firstResponseAt != null);
+  });
+}
+
+/** @param {ChangeLeadView} view */
+function productionStatus(view) {
+  const coverage = view.records?.coverage || [];
+  if (coverage.some(member => member.status === 'read')) return null;
+  if (view.gaps.length) return engineeringGapSentences(view.gaps).join(' ');
+  if (coverage.some(member => member.status === 'no-production' && member.capped)) return engineeringGapSentences(view.absent).join(' ');
+  return 'Inactive on this repo';
+}
+
+// Only Projects restrict the duration samples to a single repository.
 function engineeringSelectableRepositories() {
   return state.githubProject ? githubEngineeringMembers(state).map(member => member.nameWithOwner) : [];
 }

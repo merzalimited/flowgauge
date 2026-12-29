@@ -1,14 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
-import vm from 'node:vm';
+import { loadPage, pageSource } from './page-source.mjs';
 
 // 02c supplies MS_PER_DAY, which 05b's gapFilledPeriodAxis reads.
-const source = ['02c-transition-flow', '02d-percentiles', '05b-throughput-pool', '06-metrics', '06c-engineering-flow']
-  .map(name => readFileSync(resolve(`src/script/${name}.js`), 'utf8')).join('\n');
+const source = pageSource(['02c-transition-flow', '02d-percentiles', '05b-throughput-pool', '06-metrics', '06c-engineering-flow']);
 const { reviewResponseRecords, engineeringTrend, changeLeadTimeRecords, deploymentFrequencyRecords, percentile } =
-  vm.runInNewContext(`${source}\n;({ reviewResponseRecords, engineeringTrend, changeLeadTimeRecords, deploymentFrequencyRecords, percentile })`);
+  loadPage(source, ['reviewResponseRecords', 'engineeringTrend', 'changeLeadTimeRecords', 'deploymentFrequencyRecords', 'percentile']).page;
 
 const NO_WINDOW = { from: null, to: null };
 const READ_AT = Date.parse('2026-09-01T00:00:00Z');

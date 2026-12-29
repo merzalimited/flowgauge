@@ -29,9 +29,9 @@
 // caller address, which it uses only as an ephemeral rate-limit key). The page reads no override:
 // specs serve it on ANALYTICS_HOST and intercept this URL test-side.
 const ANALYTICS_ENDPOINT = 'https://flowgauge-events.zain-gulel.workers.dev';
-// MIRRORED in workers/events-relay.js (ALLOWED_EVENTS), tests/analytics-events.spec.ts and
-// tests/analytics-events-drift.spec.ts. Adding an event means updating the page, Worker and
-// both specs, then redeploying the Worker
+// MIRRORED in workers/events-relay.js (ALLOWED_EVENTS), tests/analytics-events.spec.ts,
+// scripts/lib/analytics-events-drift.test.mjs and tests/analytics-events-drift.spec.ts. Adding an
+// event means updating the page, Worker, that Node test and both specs, then redeploying the Worker
 // (`npx wrangler deploy -c wrangler.events.toml` from workers/) — the beacon is
 // fire-and-forget (no response is ever read), so a page-only addition would be
 // silently 400-dropped in prod and read as a permanent, misleading zero.
@@ -48,8 +48,9 @@ const analyticsFired = new Set();            // once per page load per event —
 // cut. It describes our marketing, never the visitor — an addition to the
 // name-only line above, reasoning in docs/RESEARCH-tracking-and-measurement.md (Line B).
 // MIRRORED in workers/events-relay.js (ALLOWED_CHANNELS), with the approved list pinned by
-// tests/analytics-events-drift.spec.ts. Update the page, Worker and that spec together,
-// and redeploy the Worker as for the event names.
+// scripts/lib/analytics-events-drift.test.mjs (page source and Worker) and
+// tests/analytics-events-drift.spec.ts (live page). Update the page, Worker, that test and that
+// spec together, and redeploy the Worker as for the event names.
 // `owner` is the ONE value that names no marketing channel: it names the link the owner
 // opens the live app through. It excludes nothing HERE — the events still fire and are still
 // recorded — because the subtraction happens when the dataset is read (docs/ADMIN.md §6). Why a

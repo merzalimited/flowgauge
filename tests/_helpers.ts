@@ -1,78 +1,20 @@
 import { test, expect, type Page, type Browser, type Locator, type FileChooser } from '@playwright/test';
 import path from 'path';
 import fs from 'fs';
-import { Parser } from 'htmlparser2';
 import AxeBuilder from '@axe-core/playwright';
 
+export { externalSubresources } from '../scripts/lib/artifact-html.mjs';
+export { figure } from '../scripts/lib/figure.mjs';
+
 // Shared fixture paths for the idle-prebuild deferred-chart specs
-// (idle-prebuild.spec.ts, chart-registry.spec.ts) — both loaded the same
+// (idle-prebuild.spec.ts, 'Deferred chart registry' in chart-lifecycle.spec.ts) — both loaded the same
 // full-TiS fixture against the same index.html; defined once here so the two
 // specs can't silently diverge.
 export const INDEX_HTML = 'file://' + path.resolve(__dirname, '..', 'index.html');
 export const FIXTURE_CSV = path.resolve(__dirname, '..', 'fixtures', 'jira_anonymised.csv');
 export const SHOWCASE_CSV = path.resolve(__dirname, '..', 'fixtures', 'jira_demo_showcase.csv');
 export const SMALL_FIXTURE_CSV = path.resolve(__dirname, '..', 'fixtures', 'jira_anonymised_small.csv');
-
-// Where an opened artifact sits: a file URL, which names no host. Any src or href that resolves to a
-// host therefore loads from another machine, whatever its scheme.
-const ARTIFACT_BASE = 'file:///artifact/index.html';
-
-// Every <script>/<link>/<img> whose src, href or xlink:href a browser would load from another machine.
-// The HTML parser owns tag spelling and character references and the URL parser owns resolution,
-// so an unquoted, entity-encoded or protocol-relative tag cannot slip past the way it would past a
-// text pattern. A value the URL parser refuses is reported too: it does not belong in the artifact.
-export function externalSubresources(html: string): string[] {
-  const found: string[] = [];
-  // Not a markup rule but the parser's blind spot: a browser ends a raw-text element at its own end
-  // tag written with a trailing slash and htmlparser2 does not, so it would read none of the tags
-  // after it. The check covers the whole document on purpose, so it also fires on that spelling
-  // inside a comment or a string: the reader cannot tell those apart reliably and fails loudly
-  // instead.
-  if (/<\/(?:script|style|title|textarea)\//i.test(html)) {
-    found.push('raw-text end tag with a trailing slash: the reader cannot see past it');
-  }
-  const parser = new Parser({
-    onopentag(name, attributes) {
-      if (!['script', 'link', 'img'].includes(name)) return;
-      for (const attribute of ['src', 'href', 'xlink:href']) {
-        const value = attributes[attribute];
-        if (value === undefined) continue;
-        const resolved = URL.canParse(value, ARTIFACT_BASE) ? new URL(value, ARTIFACT_BASE) : null;
-        if (resolved === null || resolved.host !== '') found.push(`<${name} ${attribute}="${value}">`);
-      }
-    },
-  });
-  parser.write(html);
-  parser.end();
-  return found;
-}
-
-// The content of every <meta> carrying this name, in document order.
-export function metaContents(html: string, name: string): string[] {
-  const found: string[] = [];
-  const parser = new Parser({
-    onopentag(tag, attributes) {
-      if (tag !== 'meta' || attributes.name?.toLowerCase() !== name) return;
-      if (attributes.content !== undefined) found.push(attributes.content);
-    },
-  });
-  parser.write(html);
-  parser.end();
-  return found;
-}
-
-// A substring check on a figure passes on a larger number ('79%' is inside '179%', '79.5%' and '-79%'),
-// so a figure check matches the figure whole: a numeral at either edge may not run on into another digit,
-// a decimal or thousands part, or (at the start) a sign. Whitespace runs match any run, because Playwright
-// normalises the received text only for string expectations.
-export function figure(text: string): RegExp {
-  const body = text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+');
-  const before = /^\d/.test(text) ? '(?<![\\d\\-−])(?<!\\d[.,])'
-    : /^[+\-−.,]\d/.test(text) ? '(?<![\\d.,])'
-    : /^\p{Sc}\d/u.test(text) ? '(?<![\\d\\-−.,])' : '';
-  const after = /\d$/.test(text) ? '(?![\\d]|[.,]\\d)' : /\d[.,]$/.test(text) ? '(?!\\d)' : '';
-  return new RegExp(before + body + after);
-}
+export const CONSTANT_CSV = path.resolve(__dirname, '..', 'fixtures', 'jira_constant_throughput.csv');
 
 export async function openTools(page: Page): Promise<void> {
   const btn = page.locator('#toolsBtn');
@@ -87,7 +29,7 @@ export const MINIMUM_TARGET_CORNERS = [[-11.9, -11.9], [11.9, -11.9], [-11.9, 11
 
 // Keyboard-operability of an upload control: press Enter on the focused button
 // and capture the file chooser it opens. Factored out of the two upload specs
-// (accessibility, storefront-cta-demotion) that share this race-prone shape.
+// (accessibility, page-footer) that share this race-prone shape.
 //
 // Two ordered guards kill the ~1-in-N flake seen under parallel suite load:
 //   1. Register the filechooser waiter FIRST. Playwright enables file-chooser
@@ -120,100 +62,162 @@ export async function stubDesktopRuntime(page: Page): Promise<void> {
   });
 }
 
-// The Tauri v2 runtime for the usage-file specs (usage-file-panel, usage-view), stubbed before the
-// page parses and answering each command from a per-test table; a list answers its entries in turn
-// and repeats the last, and an unlisted command answers null, as the other desktop stubs do.
-// `hold` keeps the answer pending until the test calls window.__usageRelease(index), which settles the
-// index-th held answer in the order they were held (no index settles every held answer).
-//
-// The usage commands answer as Rust does: `{ store: text }` on usage_extent sets the store the view
-// reads and answers its extent, usage_summary answers the summary of the query it is sent over that
-// store as the page receives it, and usage_page answers the page of the list it is sent, all worked out by
-// the reference engine in the browser's own time zone. A usage_extent list
-// repeats its last entry. A usage_summary list holds one entry per call, in order and never repeated, an
-// entry of `{}` answering from the store; a call past the list is refused. A script with no usage_summary
-// answers every call from the store. A usage_read entry, `text` or a string `ok` as its file's text, is the
-// older spelling of a usage_extent script.
-export type UsageAnswer = { ok?: unknown; err?: unknown; text?: string; hold?: boolean; store?: string };
-export type UsageScript = Record<string, UsageAnswer | UsageAnswer[]>;
+// One entry of a desktop script. `ok` is what the command answers and `err` what it rejects with. `hold` keeps the
+// answer pending until it is released, `later` delivers it one macrotask after the call instead of at once, and
+// `repeat` lets the last entry of a command listed in `once` answer its later calls too.
+export type DesktopStep = { ok?: unknown; err?: unknown; hold?: boolean; later?: boolean; repeat?: boolean };
 
-const USAGE_REFERENCE_ENGINE = fs.readFileSync(path.resolve(__dirname, '_usage-reference-engine.js'), 'utf8');
+// One domain's own replies. `entry` names the script entry that answers a command, the command itself by default.
+// `once` lists the commands that refuse a call past their list. `reply` runs when a call arrives, `n` counting the
+// calls that entry has answered from 1: a value answers it, a throw refuses it, a function is run for the answer when
+// it is delivered, and undefined leaves the call to the script.
+export type DesktopAnswers<S extends DesktopStep> = {
+  entry?: (cmd: string) => string;
+  once?: string[];
+  reply?: (call: { cmd: string; args: any; step: S | undefined; n: number }) => unknown;
+};
 
-export async function installUsageStub(page: Page, script: UsageScript, settings: Record<string, string> = {}) {
-  await page.addInitScript({ content: `${USAGE_REFERENCE_ENGINE}\nwindow.usageReferenceEngine = usageReferenceEngine;` });
-  await page.addInitScript(([script, settings]: [UsageScript, Record<string, string>]) => {
-    for (const [key, value] of Object.entries(settings)) localStorage.setItem(key, value);
-    const w = window as unknown as Record<string, any>;
+// The Tauri v2 runtime, stubbed before the page parses and answering each command from `script`: a list answers its
+// entries in turn and repeats the last, each answer a fresh copy, and an unlisted command answers null. Every call is
+// recorded as { cmd, args } on the window array named by `calls`. A test drives the rest through window.__desktop:
+//   held()               how many answers have been held so far, released or not
+//   release(which, err)  settles held answers, rejecting them with `err` when given: a number is the index-th held, a
+//                        command its oldest still held, and nothing every one
+//   script(updates)      replaces the entries it names and starts each from its first answer
+//   progress(message)    posts a message on every core.Channel the page made
+// `answers` runs in the page, so it can use only `arg` and what the page holds. It goes into the same init script
+// because Playwright leaves the order of several undefined.
+export async function installDesktopScript<S extends DesktopStep, A = undefined>(page: Page, script: Record<string, S | S[]>,
+  { calls, answers, arg }: { calls: string; answers?: (arg: A) => DesktopAnswers<S>; arg?: A }) {
+  const install = (script: Record<string, S | S[]>, callsName: string, answers: ((arg: A) => DesktopAnswers<S>) | undefined, arg: A) => {
+    const w = window as unknown as Record<string, unknown>;
     const calls: { cmd: string; args: unknown }[] = [];
-    w.__usageCalls = calls;
-    const answered: { cmd: string; answer: unknown }[] = [];
-    w.__usageAnswers = answered;
-    const cursors: Record<string, number> = {};
-    const held: (() => void)[] = [];
-    w.__usageHeld = () => held.length;
-    w.__usageRelease = (index?: number) => {
-      if (index === undefined) { for (const settle of held) settle(); return; }
-      if (held[index] === undefined) throw new Error(`no answer is held at index ${index}`);
-      held[index]();
+    w[callsName] = calls;
+    const places: Record<string, number> = {};
+    const held: { cmd: string; released: boolean; settle: (err?: unknown) => void }[] = [];
+    const channels: { onmessage?: (message: unknown) => void }[] = [];
+    const releaseOne = (h: typeof held[number], err: unknown) => {
+      if (h.released) return;
+      h.released = true;
+      h.settle(err);
     };
-    const listOf = (entry: UsageAnswer | UsageAnswer[] | undefined) => (entry === undefined ? undefined : Array.isArray(entry) ? entry : [entry]);
-    const table: Record<string, UsageAnswer[] | undefined> = {};
-    for (const cmd of Object.keys(script)) table[cmd] = listOf(script[cmd]);
-    const textOf = (a: UsageAnswer) => (typeof (a.text ?? a.ok) === 'string' ? (a.text ?? a.ok) as string : undefined);
-    if (table.usage_extent === undefined && table.usage_read !== undefined) {
-      table.usage_extent = table.usage_read.map((a) => (textOf(a) === undefined ? a : { ...a, store: textOf(a) }));
-    }
-    let store: string | null = null;
-    const engine = () => (w.__usageEngine ??= w.usageReferenceEngine());
-    // Mirrors Rust's `UsageQuery` refusal: a Day before 1970 or a zone entry before 0 fails to deserialise, and the invoke rejects with a message, not a `UsageFailure`.
-    const refusedQuery = (query: any) => {
-      const dates = [query.range, query.baseline, query.comparison].flatMap((span) => (span?.kind === 'between' ? [span.from, span.to] : [])).concat(query.today, query.costDay ?? []);
-      return dates.some((date: string) => date < '1970-01-01') || query.zone.some(({ fromMs }: { fromMs: number }) => fromMs < 0);
+    w.__desktop = {
+      held: () => held.length,
+      release: (which?: number | string, err?: unknown) => {
+        if (which === undefined) { for (const h of held) releaseOne(h, err); return; }
+        if (typeof which === 'number' && held[which] === undefined) throw new Error(`no answer is held at index ${which}`);
+        const one = typeof which === 'number' ? held[which] : held.find((h) => h.cmd === which && !h.released);
+        if (one) releaseOne(one, err);
+      },
+      script: (updates: Record<string, S | S[]>) => {
+        for (const [cmd, entry] of Object.entries(updates)) { script[cmd] = entry; places[cmd] = 0; }
+      },
+      progress: (message: unknown) => { for (const channel of channels) channel.onmessage?.(message); },
     };
-    const answerOf = (cmd: string, a: UsageAnswer, args: any) => {
-      if ((cmd === 'usage_summary' || cmd === 'usage_page') && args?.query && refusedQuery(args.query)) throw `invalid args \`query\` for command \`${cmd}\`: a date before 1970 or a zone entry before 0`;
-      if (a.err !== undefined) throw a.err;
-      if (cmd === 'usage_extent' && a.store !== undefined) {
-        store = a.store;
-        return engine().extent(store);
-      }
-      if (cmd === 'usage_summary' && a.ok === undefined) {
-        if (store === null) throw { kind: 'stub', error: 'usage_summary was called before usage_extent set a store' };
-        return engine().wire(engine().summary(args.query, store), args.query, store);
-      }
-      if (cmd === 'usage_page' && a.ok === undefined) {
-        if (store === null) throw { kind: 'stub', error: 'usage_page was called before usage_extent set a store' };
-        return engine().page(engine().summary(args.query, store), args.query, args.list, args.offset);
-      }
-      return a.ok;
-    };
+    const domain = answers?.(arg) ?? {};
+    class Channel { constructor() { channels.push(this); } }
     w.__TAURI__ = {
       core: {
+        Channel,
         invoke: (cmd: string, args: unknown) => {
           calls.push({ cmd, args });
-          const list = table[cmd] ?? (cmd === 'usage_summary' || cmd === 'usage_page' ? [{}] : undefined);
-          if (list === undefined) return Promise.resolve(null);
-          const i = cursors[cmd] || 0;
-          cursors[cmd] = i + 1;
-          if (i >= list.length && cmd === 'usage_summary' && table[cmd] !== undefined) {
-            return Promise.reject({ kind: 'stub', error: `${cmd} has no scripted answer left for call ${i + 1}` });
+          const key = domain.entry?.(cmd) ?? cmd;
+          const list = script[key] === undefined ? [] : [script[key]].flat() as S[];
+          const n = (places[key] || 0) + 1;
+          places[key] = n;
+          const step: S | undefined = list[Math.min(n, list.length) - 1];
+          if (step && n > list.length && !step.repeat && domain.once?.includes(cmd)) {
+            return Promise.reject({ kind: 'stub', error: `${cmd} has no scripted answer left for call ${n}` });
           }
-          const a = list[Math.min(i, list.length - 1)];
+          let deliver: () => unknown;
+          try {
+            const own = domain.reply?.({ cmd, args, step, n });
+            if (own === undefined && step?.err !== undefined) throw step.err;
+            const answer = own !== undefined ? own : step ? structuredClone(step.ok) : null;
+            deliver = typeof answer === 'function' ? answer as () => unknown : () => answer;
+          } catch (error) { deliver = () => { throw error; }; }
           return new Promise((resolve, reject) => {
-            let outcome: { value: unknown } | { error: unknown };
-            try {
-              const value = answerOf(cmd, a, args);
-              if (cmd === 'usage_extent' || cmd === 'usage_summary') answered.push({ cmd, answer: value });
-              outcome = { value };
-            } catch (error) { outcome = { error }; }
-            const settle = () => ('error' in outcome ? reject(outcome.error) : resolve(outcome.value));
-            if (a.hold) held.push(settle);
+            const settle = (err?: unknown) => {
+              if (err !== undefined) { reject(err); return; }
+              try { resolve(deliver()); } catch (error) { reject(error); }
+            };
+            if (step?.hold) held.push({ cmd, released: false, settle });
+            else if (step?.later) setTimeout(() => settle(), 0);
             else settle();
           });
         },
       },
     };
-  }, [script, settings] as [UsageScript, Record<string, string>]);
+  };
+  await page.addInitScript({ content: `(${install})(${JSON.stringify(script)}, ${JSON.stringify(calls)}, ${answers}, ${JSON.stringify(arg)});` });
+}
+
+let usageReferenceEngineSource: string | undefined;
+
+// Gives the page window.usageReferenceEngine, which a stub calls to answer the usage commands from a store.
+export async function injectUsageReferenceEngine(page: Page) {
+  usageReferenceEngineSource ??= fs.readFileSync(path.resolve(__dirname, '_usage-reference-engine.js'), 'utf8');
+  await page.addInitScript({ content: `${usageReferenceEngineSource}\nwindow.usageReferenceEngine = usageReferenceEngine;` });
+}
+
+// The desktop script for the usage-file specs. window.__usageRelease(index) settles the index-th held answer in the
+// order they were held, and with no index every held answer.
+//
+// The usage commands answer as Rust does: `{ store: text }` on usage_extent sets the store the view reads and answers
+// its extent, usage_summary answers the summary of the query it is sent over that store as the page receives it, and
+// usage_page answers the page of the list it is sent, all worked out by the reference engine in the browser's own time
+// zone. A usage_extent list repeats its last entry. A usage_summary list holds one entry per call, in order, an entry of
+// `{}` answering from the store; a call past the list is refused unless the last entry is marked `repeat`. A script with
+// no usage_summary answers every call from the store. A usage_read entry, `text` or a string `ok` as its file's text, is
+// the older spelling of a usage_extent script.
+export type UsageAnswer = DesktopStep & { text?: string; store?: string };
+export type UsageScript = Record<string, UsageAnswer | UsageAnswer[]>;
+
+export const usageAnswers = (settings: Record<string, string>): DesktopAnswers<UsageAnswer> => {
+  for (const [key, value] of Object.entries(settings)) localStorage.setItem(key, value);
+  const w = window as unknown as Record<string, any>;
+  w.__usageHeld = w.__desktop.held;
+  w.__usageRelease = w.__desktop.release;
+  const answered: { cmd: string; answer: unknown }[] = [];
+  w.__usageAnswers = answered;
+  let store: string | null = null;
+  const engine = () => (w.__usageEngine ??= w.usageReferenceEngine());
+  // Mirrors Rust's `UsageQuery` refusal: a Day before 1970 or a zone entry before 0 fails to deserialise, and the invoke rejects with a message, not a `UsageFailure`.
+  const refusedQuery = (query: any) => {
+    const dates = [query.range, query.baseline, query.comparison].flatMap((span) => (span?.kind === 'between' ? [span.from, span.to] : [])).concat(query.today, query.costDay ?? []);
+    return dates.some((date: string) => date < '1970-01-01') || query.zone.some(({ fromMs }: { fromMs: number }) => fromMs < 0);
+  };
+  return {
+    once: ['usage_summary'],
+    reply: ({ cmd, args, step }) => {
+      const reads = cmd === 'usage_summary' || cmd === 'usage_page';
+      if (!reads && cmd !== 'usage_extent') return undefined;
+      if (reads && args?.query && refusedQuery(args.query)) throw `invalid args \`query\` for command \`${cmd}\`: a date before 1970 or a zone entry before 0`;
+      if (step?.err !== undefined || (step === undefined && !reads)) return undefined;
+      let answer: unknown;
+      if (cmd === 'usage_extent' && step?.store !== undefined) {
+        store = step.store;
+        answer = engine().extent(store);
+      } else if (reads && step?.ok === undefined) {
+        if (store === null) throw { kind: 'stub', error: `${cmd} was called before usage_extent set a store` };
+        const summary = engine().summary(args.query, store);
+        answer = cmd === 'usage_summary' ? engine().wire(summary, args.query, store) : engine().page(summary, args.query, args.list, args.offset);
+      }
+      if (cmd !== 'usage_page') answered.push({ cmd, answer: answer === undefined ? step?.ok : answer });
+      return answer;
+    },
+  };
+};
+
+export async function installUsageStub(page: Page, script: UsageScript, settings: Record<string, string> = {}) {
+  const textOf = (a: UsageAnswer) => (typeof (a.text ?? a.ok) === 'string' ? (a.text ?? a.ok) as string : undefined);
+  const { usage_extent: extent, usage_read: read } = script;
+  const files = [extent ?? [], read ?? []].flat();
+  if (files.some((a) => a.store !== undefined || textOf(a) !== undefined)) await injectUsageReferenceEngine(page);
+  const table = extent === undefined && read !== undefined
+    ? { ...script, usage_extent: [read].flat().map((a) => (textOf(a) === undefined ? a : { ...a, store: textOf(a) })) }
+    : script;
+  await installDesktopScript(page, table, { calls: '__usageCalls', answers: usageAnswers, arg: settings });
 }
 
 // The arguments of every call installUsageStub recorded for `cmd`, in order (null for none).
@@ -233,14 +237,39 @@ export async function releaseUsage(page: Page, index: number) {
   await page.evaluate((index) => (window as unknown as { __usageRelease: (index: number) => void }).__usageRelease(index), index);
 }
 
-// The desktop's fifth view tab: clicking it shows the Usage view.
+// Clicking the desktop's Usage view tab shows the Usage view. The view tabs need a board, so one is loaded first when none is.
 export async function showUsageTab(page: Page) {
+  if (!await page.locator('body').evaluate((body) => body.classList.contains('has-data'))) {
+    // Cleared first, because the input ignores a repeat.
+    await page.locator('#fileInput').setInputFiles([]);
+    await page.locator('#fileInput').setInputFiles(CONSTANT_CSV);
+    await expect(page.locator('body')).toHaveClass(/\bhas-data\b/);
+  }
   await page.locator('#tabStrip').getByRole('button', { name: 'Usage', exact: true }).click();
   await expect(page.locator('#usageView')).toBeVisible();
 }
 
+// Ejecting the loaded board hides the Usage view and the view tabs and returns to the start screen.
+export async function ejectToStart(page: Page) {
+  await page.locator('.file-chip__eject').click();
+  await expect(page.locator('#emptyState')).toBeVisible();
+  await expect(page.locator('#usageView')).toBeHidden();
+}
+
+// Loads a GitHub repository, a board Usage has no work items for.
+export async function loadRepositoryBoard(page: Page) {
+  const read: unknown = JSON.parse(fs.readFileSync(path.resolve(__dirname, '..', 'fixtures', 'github-repository-current.json'), 'utf8')).metricRead;
+  expect(await page.evaluate((read) => {
+    const { ok } = commitDataset({ ...GITHUB_REPOSITORY_SOURCE.map(read as GithubRepositoryRead).dataset!, fresh: true });
+    renderDashboard();
+    setFileStatus('', 'Repository');
+    return ok;
+  }, read)).toBe(true);
+  await expect(page.locator('body')).toHaveClass(/\bhas-data\b/);
+}
+
 // The Usage scope bar's picks. A repository is picked from the Repository panel's row of that exact name; a range is a
-// pill (7d, 9d, 30d) or a More ranges choice; a tool is the Tool pill of that exact name.
+// pill (7d, 14d, 30d) or a More ranges choice; a tool is the Tool pill of that exact name.
 export async function pickUsageRepo(page: Page, label: string) {
   const panel = page.locator('#usageRepoPanel');
   if (await panel.isHidden()) await page.locator('#usageRepo').click();
@@ -248,7 +277,7 @@ export async function pickUsageRepo(page: Page, label: string) {
   await expect(panel).toBeHidden();
 }
 
-export async function pickUsageRange(page: Page, range: '7d' | '9d' | '30d' | 'All time' | 'From a date') {
+export async function pickUsageRange(page: Page, range: '7d' | '14d' | '30d' | 'All time' | 'From a date') {
   if (range === 'All time' || range === 'From a date') await page.locator('#usageRangeMore').selectOption({ label: range });
   else await page.locator('#usageRangePills').getByRole('button', { name: range, exact: true }).click();
 }
@@ -294,7 +323,7 @@ export async function hoverTooltip(page: Page, name: string, index: number) {
 
 // The scope in force: the repository the trigger names, the pressed range pill or the More ranges choice, and the
 // pressed tool pill.
-export async function expectUsageScope(page: Page, scope: { repo?: string; range?: '7d' | '9d' | '30d' | 'All time' | 'From a date'; tool?: string }) {
+export async function expectUsageScope(page: Page, scope: { repo?: string; range?: '7d' | '14d' | '30d' | 'All time' | 'From a date'; tool?: string }) {
   if (scope.repo !== undefined) await expect(page.locator('#usageRepo')).toHaveText(scope.repo);
   if (scope.range === 'All time' || scope.range === 'From a date') {
     await expect(page.locator('#usageRangeMore option:checked')).toHaveText(scope.range);
@@ -304,7 +333,7 @@ export async function expectUsageScope(page: Page, scope: { repo?: string; range
   if (scope.tool !== undefined) await expect(page.locator('#usageToolPills button[aria-pressed="true"]')).toHaveText(scope.tool);
 }
 
-// Leaving Usage for another view tab hides the Usage view.
+// Leaving Usage for another tab hides the Usage view.
 export async function leaveUsageTab(page: Page, tab = 'now') {
   await page.locator(`#tabStrip button[data-tab="${tab}"]`).click();
   await expect(page.locator('#usageView')).toBeHidden();
@@ -513,6 +542,41 @@ export async function expectConnectCardReachable(page: Page): Promise<void> {
   expect(width, 'the card keeps its 640px width beside the page scrollbar').toBe(640);
 }
 
+// The scroll pass runs as ONE in-page evaluate, not ~2 Playwright round-trips per
+// canvas. The old per-canvas `scrollIntoViewIfNeeded({ timeout: 1500 })`
+// swallowed its timeout, so under parallel-worker contention enough canvases could
+// each burn 1.5s to consume the entire 30s test budget — the test then died
+// wherever it stood, in whichever caller lost the CPU lottery, which is why the
+// flake never repeated on the same spec twice.
+// The rAF yield between scrolls is LOAD-BEARING: deferChartBuild's
+// IntersectionObserver only delivers on a rendering update, so a synchronous
+// scroll loop would return with every chart still unbuilt. The setTimeout is a
+// liveness floor — if rAF is ever throttled, the loop must still progress rather
+// than hang the evaluate (a hang would re-create the exact timeout it fixes).
+// Scrolls to the canvas `canvasId`, or with null to every visible canvas in turn.
+async function scrollCanvasesIntoView(page: Page, canvasId: string | null): Promise<void> {
+  await page.evaluate(async (only) => {
+    const targets = only !== null ? [document.getElementById(only)!] : Array.from(document.querySelectorAll('canvas')).filter((c) => {
+      // Mirrors Playwright's isVisible(): a non-zero bounding box, and not
+      // visibility:hidden. Bounding-box (not getClientRects().length) is the
+      // faithful port — a 0x0 canvas still yields one client rect, so a
+      // length check would scroll to canvases isVisible() rejects.
+      // Off-tab panes are display:none — not deferred, so nothing to trigger.
+      const r = c.getBoundingClientRect();
+      return r.width > 0 && r.height > 0 && getComputedStyle(c).visibility !== 'hidden';
+    });
+    for (const c of targets) {
+      c.scrollIntoView({ block: 'center' });
+      await new Promise<void>((resolve) => {
+        let settled = false;
+        const done = () => { if (!settled) { settled = true; resolve(); } };
+        requestAnimationFrame(() => requestAnimationFrame(done));
+        setTimeout(done, 100);
+      });
+    }
+  }, canvasId);
+}
+
 // In-viewport-first chart entrances (index.html deferChartBuild): a chart's
 // FIRST build is held until its <canvas> nears the viewport, so the entrance
 // plays where the user is looking and the off-screen build cost is skipped.
@@ -528,38 +592,8 @@ export async function expectConnectCardReachable(page: Page): Promise<void> {
 // chart can never be silently missed (the failure mode of a stale id list:
 // buildAllCharts skips it, every assertion on it reads an unbuilt chart, and the
 // suite goes red for a non-bug).
-// The scroll pass runs as ONE in-page evaluate, not ~2 Playwright round-trips per
-// canvas. The old per-canvas `scrollIntoViewIfNeeded({ timeout: 1500 })`
-// swallowed its timeout, so under parallel-worker contention enough canvases could
-// each burn 1.5s to consume the entire 30s test budget — the test then died
-// wherever it stood, in whichever of buildAllCharts' ~60 callers lost the CPU
-// lottery, which is why the flake never repeated on the same spec twice.
-// The rAF yield between scrolls is LOAD-BEARING: deferChartBuild's
-// IntersectionObserver only delivers on a rendering update, so a synchronous
-// scroll loop would return with every chart still unbuilt. The setTimeout is a
-// liveness floor — if rAF is ever throttled, the loop must still progress rather
-// than hang the evaluate (a hang would re-create the exact timeout it fixes).
 export async function buildAllCharts(page: Page): Promise<void> {
-  await page.evaluate(async () => {
-    const visible = Array.from(document.querySelectorAll('canvas')).filter((c) => {
-      // Mirrors Playwright's isVisible(): a non-zero bounding box, and not
-      // visibility:hidden. Bounding-box (not getClientRects().length) is the
-      // faithful port — a 0x0 canvas still yields one client rect, so a
-      // length check would scroll to canvases isVisible() rejects.
-      // Off-tab panes are display:none — not deferred, so nothing to trigger.
-      const r = c.getBoundingClientRect();
-      return r.width > 0 && r.height > 0 && getComputedStyle(c).visibility !== 'hidden';
-    });
-    for (const c of visible) {
-      c.scrollIntoView({ block: 'center' });
-      await new Promise<void>((resolve) => {
-        let settled = false;
-        const done = () => { if (!settled) { settled = true; resolve(); } };
-        requestAnimationFrame(() => requestAnimationFrame(done));
-        setTimeout(done, 100);
-      });
-    }
-  });
+  await scrollCanvasesIntoView(page, null);
   // Wait until every deferred chart on the visible view has built — no per-chart
   // record still carries a pending observer (in-view scroll trigger) OR a queued
   // idle rebuild (state.chartRuntime[name] = { built, observer, idleRebuild }).
@@ -586,6 +620,27 @@ export async function buildAllCharts(page: Page): Promise<void> {
       { timeout: 5000, message: 'buildAllCharts: deferred charts on the visible view never finished building' },
     )
     .toEqual([]);
+  await page.evaluate(() => window.scrollTo(0, 0));
+}
+
+// buildAllCharts for the one chart a test reads, named by its CHART_REGISTRY key.
+// Idle time may still build others.
+export async function buildChart(page: Page, name: string): Promise<void> {
+  const canvasId = await page.evaluate((n) => CHART_REGISTRY[n]?.canvasId, name);
+  if (!canvasId) throw new Error(`buildChart: '${name}' is not a registered deferred chart`);
+  // Waited for, not read once: a chart first built inside a closed fold stays 0x0 until Chart.js resizes it.
+  await expect(page.locator(`#${canvasId}`), `buildChart: '${name}' canvas #${canvasId} is missing or not visible`).toBeVisible();
+  await scrollCanvasesIntoView(page, canvasId);
+  await expect
+    .poll(
+      () =>
+        page.evaluate((n) => {
+          const rt = state.chartRuntime[n] as ChartRuntime | undefined;
+          return !!rt?.built && !rt.observer && !rt.idleRebuild;
+        }, name),
+      { timeout: 5000, message: `buildChart: '${name}' never finished building` },
+    )
+    .toBe(true);
   await page.evaluate(() => window.scrollTo(0, 0));
 }
 
@@ -643,7 +698,7 @@ export async function holdIdlePrebuild(page: Page): Promise<void> {
   });
 }
 
-// Shared by idle-prebuild.spec.ts and chart-registry.spec.ts: load the
+// Shared by idle-prebuild.spec.ts and chart-lifecycle.spec.ts: load the
 // full-TiS fixture with the idle pre-build queue frozen (holdIdlePrebuild),
 // so Now-tab charts start in the deterministic "below the fold, deferred,
 // nothing built" state.
@@ -698,6 +753,19 @@ export async function loadDashboard(page: Page, csv: string = FIXTURE_CSV): Prom
   await expect(page.locator('#dashboardContent')).toBeVisible({ timeout: 10_000 });
 }
 
+// The dashboard is already visible from the first dataset, so visibility cannot show that the asynchronous read has
+// committed. The rows object is compared too, because the same file name may be loaded twice.
+export async function uploadCsv(page: Page, file: string | { name: string; mimeType: string; buffer: Buffer }) {
+  const prior = await page.evaluateHandle(() => state.rawRows);
+  // Chromium fires no change event when the same file is set again, so clear the input first.
+  await page.locator('#fileInput').setInputFiles([]);
+  await page.locator('#fileInput').setInputFiles(file);
+  await expect.poll(
+    () => page.evaluate((rows) => (state.rawRows === rows ? 'still the previous dataset' : state.currentCsvName), prior),
+    { timeout: 10_000 },
+  ).toBe(typeof file === 'string' ? path.basename(file) : file.name);
+}
+
 // Every advisory except board-disclosure starts collapsed in the notification bell
 // (startsInline in the ADVISORIES table). Expand advisory `id` inline through the same
 // setNotifCollapsed(id, false) the bell panel's "Show" button makes, then re-render via
@@ -715,7 +783,7 @@ export async function expandAdvisory(page: Page, id: string): Promise<void> {
   }, id);
 }
 
-// Shared by idle-prebuild.spec.ts and chart-registry.spec.ts: unfreeze and run
+// Shared by idle-prebuild.spec.ts and chart-lifecycle.spec.ts: unfreeze and run
 // the held idle slices until the queue drains — charts build via the
 // registry-constructed rebuild on the idle path (runIdlePrebuildSlice).
 export async function drainIdleQueue(page: Page): Promise<void> {

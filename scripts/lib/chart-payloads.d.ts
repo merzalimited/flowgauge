@@ -84,6 +84,7 @@ interface MountedChart<T = unknown> {
   isDatasetVisible(index: number): boolean;
   setDatasetVisibility(index: number, visible: boolean): void;
   stop(): void;
+  reset(): void;
   resize(): void;
   update(mode?: string): void;
   draw(): void;
@@ -92,8 +93,12 @@ interface MountedChart<T = unknown> {
 declare const Chart: {
   new<T>(canvas: HTMLCanvasElement, config: MountConfiguration<T>): MountedChart<T>;
   getChart(canvas: HTMLCanvasElement): MountedChart|undefined;
-  defaults: {color: string; font: {family: string; size: number}; borderColor: string};
+  defaults: {
+    color: string; font: {family: string; size: number}; borderColor: string;
+    transitions: Record<string, {animation: {duration: number; easing: string; delay(ctx: ChartAnimationContext): number}}>;
+  };
 };
+interface ChartAnimationContext {chart: MountedChart; dataIndex?: number; datasetIndex?: number;}
 interface ChartRuntime {built: boolean; observer: IntersectionObserver|null; idleRebuild: (() => void)|null;}
 interface ChartEmptyMessage {lead?: string; rest: string;}
 interface ScatterPoint {x: number|Date; y: number; row?: NormalizedIssue; key?: string; _rawY?: number; _clipped?: boolean; count?: number; items?: ScatterPoint[];}

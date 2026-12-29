@@ -173,7 +173,7 @@ export default [
       // Page code never calls a native JS dialog, in any spelling. The desktop dialog plugin turns
       // alert/confirm into plugin calls the capability denies: alert() rejects and confirm() returns an
       // always-truthy Promise, which headless Chromium never shows. Fix = in-page UI, never a dialog
-      // permission (tests/desktop-dialog-guard.spec.ts pins the capability). The property ban below
+      // permission (scripts/lib/desktop-dialog-guard.test.mjs pins the capability). The property ban below
       // catches the dialog names on any object, because every window alias (top, parent, frames, self,
       // globalThis, opener) reaches the same native dialog, so no host list is needed or can be complete.
       'no-restricted-globals': ['error', ...DIALOGS.map((name) => ({ name, message: DIALOG_MESSAGE }))],
@@ -184,21 +184,17 @@ export default [
         { selector: `ObjectPattern > Property[key.name=/${DIALOG_NAME_PATTERN}/]`, message: DIALOG_MESSAGE },
         { selector: `ObjectPattern > Property[key.value=/${DIALOG_NAME_PATTERN}/]`, message: DIALOG_MESSAGE },
         // Canvas and UI colours have one source, the design tokens; an alpha argument is the one
-        // tolerated literal. tests/chart-theme-tokens.spec.ts catches a colour assembled at run time.
+        // tolerated literal. tests/chart-presentation.spec.ts catches a colour assembled at run time.
         ...COLOUR_SELECTORS.map((selector) => ({ selector, message: COLOUR_MESSAGE })),
         ...HTML_SAFETY_SELECTORS,
       ],
     },
   },
 
-  // First-party Node tooling: build, verification, and one-off development scripts, plus the hook
-  // shells that gate every Bash and Agent tool call — programs the agent platforms spawn, living in
-  // dot-directories that read like configuration.
+  // First-party Node tooling: build and verification scripts.
   {
     files: [
       'scripts/**/*.mjs',
-      'tools/**/*.mjs',
-      '.@(claude|codex)/hooks/**/*.mjs',
     ],
     languageOptions: {
       ecmaVersion: 'latest',

@@ -1,27 +1,18 @@
-import { test } from 'node:test';
+import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
-import vm from 'node:vm';
-import { PIECES } from '../build-concat.mjs';
 import { installHeadlineFixture } from '../../tests/_headline-fixture.mjs';
+import { loadPage, pageSource } from './page-source.mjs';
 
 process.env.TZ = 'Europe/London';
 
-const sources = PIECES.filter(name => [
-  'script/00-safe-html.js', 'script/01-live-connect.js', 'script/01e-usage-model.js',
-  'script/02c-transition-flow.js', 'script/02d-percentiles.js',
-  'script/02e-completion-reopen.js', 'script/02f-date-calculations.js',
-  'script/02g-workflow-classification.js', 'script/02h-normalized-issues.js',
-  'script/02i-duration-calculations.js', 'script/02l-duration-display.js', 'script/00a-live-issue-mapping.js',
-  'script/03-state.js',
-  'script/04-csv-parsing.js', 'script/04b-work-item-types.js',
-  'script/05-filtering.js', 'script/05b-throughput-pool.js',
-  'script/06-metrics.js', 'script/06a-metric-results.js',
-  'script/07-breakdown.js', 'script/07a-demand-capability.js', 'script/09-abandoned-signals.js',
-  'script/13a-blocked-history.js', 'script/13b-headline-figures.js',
-  'script/13c-headline-tiles.js', 'script/13d-metric-tiles.js', 'script/18c-time-charts.js', 'script/20-helpers.js',
-].includes(name)).map(name => readFileSync(resolve('src', name), 'utf8')).join('\n');
+const sources = pageSource([
+  '00-safe-html', '00a-live-issue-mapping', '01-live-connect', '01e-usage-model', '02c-transition-flow',
+  '02d-percentiles', '02e-completion-reopen', '02f-date-calculations', '02g-workflow-classification',
+  '02h-normalized-issues', '02i-duration-calculations', '02l-duration-display', '03-state', '04-csv-parsing',
+  '04b-work-item-types', '05-filtering', '05b-throughput-pool', '06-metrics', '06a-metric-results', '07-breakdown',
+  '07a-demand-capability', '09-abandoned-signals', '13a-blocked-history', '13b-headline-figures',
+  '13c-headline-tiles', '13d-metric-tiles', '18c-time-charts', '20-helpers',
+]);
 
 // Author the fixture in the production realm so its dates keep native instanceof semantics.
 function headlineFixture(computeHeadlineFigures, getCycleTimeSeries, timeInStatusDefect, effectiveStatusCategory, isCompleted, inputs) {
@@ -114,12 +105,12 @@ function headlineFixture(computeHeadlineFigures, getCycleTimeSeries, timeInStatu
 }
 
 function freshFixture() {
-  return vm.runInNewContext(`${sources}\n;(${installHeadlineFixture.toString()})();\n;({
-    state,
-    fixture: (${headlineFixture.toString()})(
+  return loadPage(`${sources}\n;(${installHeadlineFixture.toString()})();`, [
+    'state',
+    `fixture: (${headlineFixture.toString()})(
       computeHeadlineFigures, getCycleTimeSeries, timeInStatusDefect, effectiveStatusCategory, isCompleted, globalThis.headlineFixture
-    ),
-  })`, { window: {}, structuredClone });
+    )`,
+  ], { window: {}, structuredClone }).page;
 }
 
 // The hand-worked figures. Percentiles use linear interpolation at index (p / 100)(n - 1).
@@ -255,9 +246,9 @@ function leadFiguresWithBackdatedItem(headlineLeadFigures, computeLeadTime, inpu
 }
 
 test('headline Lead figures leave out an item completed before its Created date', () => {
-  const { leadN, leadDist } = vm.runInNewContext(
-    `${sources}\n;(${installHeadlineFixture.toString()})();\n;(${leadFiguresWithBackdatedItem.toString()})(headlineLeadFigures, computeLeadTime, globalThis.headlineFixture)`,
-    { window: {}, structuredClone });
+  const { leadN, leadDist } = loadPage(`${sources}\n;(${installHeadlineFixture.toString()})();`,
+    [`...(${leadFiguresWithBackdatedItem.toString()})(headlineLeadFigures, computeLeadTime, globalThis.headlineFixture)`],
+    { window: {}, structuredClone }).page;
   // Six items are delivered, but the one completed before it was created has no Lead Time, so the
   // figures are those of Lead Times 1, 2, 4, 8 and 10 by linear interpolation at index (p / 100)(n - 1).
   assert.equal(leadN, 5);
@@ -277,9 +268,9 @@ function abandonedThresholdProbe(computeAbandonedSignals, inputs) {
 }
 
 test('a stored concentration threshold compares by coercion and an unreadable one never leads with composition', () => {
-  const results = vm.runInNewContext(
-    `${sources}\n;(${installHeadlineFixture.toString()})();\n;(${abandonedThresholdProbe.toString()})(computeAbandonedSignals, globalThis.headlineFixture)`,
-    { window: {}, structuredClone });
+  const { results } = loadPage(`${sources}\n;(${installHeadlineFixture.toString()})();`,
+    [`results: (${abandonedThresholdProbe.toString()})(computeAbandonedSignals, globalThis.headlineFixture)`],
+    { window: {}, structuredClone }).page;
   // Five abandoned items, three of them Bugs, are 60% Bug. Five dated events sit below the trend's gate of eight.
   const composition = { kind: 'type', key: 'Bug', count: 3, share: 60, total: 5 };
   const primaries = ['composition', 'composition', 'composition', 'composition', 'none', 'none', 'none'];
@@ -301,9 +292,9 @@ function blockedHistoryProbe(headlineBlockedHistory) {
 }
 
 test('an unavailable blocked history has no context field', () => {
-  const results = vm.runInNewContext(
-    `${sources}\n;(${blockedHistoryProbe.toString()})(headlineBlockedHistory)`,
-    { window: {}, structuredClone });
+  const { results } = loadPage(sources,
+    [`results: (${blockedHistoryProbe.toString()})(headlineBlockedHistory)`],
+    { window: {}, structuredClone }).page;
 
   assert.deepStrictEqual(structuredClone(results), [
     { blockedHistAvailable: false, blockedHistSentence: ' Historical blocked-time per item needs live changelog data, which a CSV export doesn’t carry.' },
@@ -331,9 +322,9 @@ function damagedBlockedHistoryProbe(headlineBlockedHistory) {
 }
 
 test('a damaged stored blocked record makes the blocked history unavailable with its reason and next action', () => {
-  const results = vm.runInNewContext(
-    `${sources}\n;(${damagedBlockedHistoryProbe.toString()})(headlineBlockedHistory)`,
-    { window: {}, structuredClone });
+  const { results } = loadPage(sources,
+    [`results: (${damagedBlockedHistoryProbe.toString()})(headlineBlockedHistory)`],
+    { window: {}, structuredClone }).page;
   const one = {
     blockedHistAvailable: false, blockedHistDamaged: true,
     blockedHistSentence: ' Historical blocked time is unavailable: 1 saved blocked record is damaged. Load the board from Jira again to rebuild it.',
@@ -359,9 +350,9 @@ function damagedBlockedTipProbe(computeHeadlineFigures, inputs) {
 }
 
 test('the currently blocked tip does not send a damaged blocked record to the CSV Flagged hint', () => {
-  const { blockedCount, blockedTip, blockedContext } = vm.runInNewContext(
-    `${sources}\n;(${installHeadlineFixture.toString()})();\n;(${damagedBlockedTipProbe.toString()})(computeHeadlineFigures, globalThis.headlineFixture)`,
-    { window: {}, structuredClone });
+  const { blockedCount, blockedTip, blockedContext } = loadPage(`${sources}\n;(${installHeadlineFixture.toString()})();`,
+    [`...(${damagedBlockedTipProbe.toString()})(computeHeadlineFigures, globalThis.headlineFixture)`],
+    { window: {}, structuredClone }).page;
 
   assert.equal(blockedCount, 0);
   assert.ok(blockedTip.includes('None right now.'), blockedTip);
@@ -425,9 +416,9 @@ function throughputWeekRows(inputs, deliveryDays) {
   return [...delivered, ...started];
 }
 
-const throughputProbeScript = (probe, call) => `${sources}\n;(${installHeadlineFixture.toString()})();\n${throughputWeekRows.toString()}\n;(${probe.toString()})(${call})`;
-const inProductionRealm = (probe, call) => structuredClone(
-  vm.runInNewContext(throughputProbeScript(probe, call), { window: {}, structuredClone }));
+const throughputProbeSource = `${sources}\n;(${installHeadlineFixture.toString()})();\n${throughputWeekRows.toString()}`;
+const inProductionRealm = (probe, call) => structuredClone(loadPage(
+  throughputProbeSource, [`result: (${probe.toString()})(${call})`], { window: {}, structuredClone }).page.result);
 
 // Weeks from Mon 3 Jun to Mon 1 Jul 2024 hold 2, 4, 0, 5 and 1 deliveries.
 const FIVE_WEEK_DELIVERY_DAYS = [5, 6, 10, 11, 12, 13, 24, 25, 26, 27, 28, 32];
@@ -966,4 +957,119 @@ test('lead-time trend counts quiet days between FROM and the first completion', 
   assert.deepStrictEqual({ currN: lead.currN, priorN: lead.priorN }, { currN: 10, priorN: 10 });
   // Throughput agrees on availability: 10 / 14 x 7 = 5.0 per week in each window.
   assert.equal(throughputContext, 'flat last 14 days: 5.0 vs 5.0 per week in the 14 days before');
+});
+
+// Authored in the production realm so the rows keep native Date semantics.
+function handedConfigurationProbe(computeHeadlineFigures, state, getCompleted, getLeadTimeSeries, getCycleTimeSeries, inputs) {
+  const { rows, configurations, settingsFor, now, coverageCutoffMs } = inputs;
+  const A = configurations.A;
+  // The three dataset facts equal the handed ones; only the completion rule differs.
+  Object.assign(state, { ...A.workflowConfig, inputFormat: 'snapshot', completionRule: 'statusCategory' });
+  state.rows = rows;
+  state.filtered = rows;
+  const dashboardCounts = () => ({
+    completed: getCompleted().length, lead: getLeadTimeSeries().series.length, cycle: getCycleTimeSeries().series.length,
+  });
+  const handedWith = (workflowConfig) => computeHeadlineFigures({
+    rows: state.filtered, allRows: state.rows, settings: settingsFor('snapshot'), workflowConfig, now, coverageCutoffMs, coverageFloorMs: null,
+  });
+  const handedCounts = () => {
+    const ctx = handedWith(A.workflowConfig);
+    return { completed: ctx.completed.length, lead: ctx.leadN, cycle: ctx.cycleN };
+  };
+
+  const step1 = { before: dashboardCounts(), handed: handedCounts(), after: dashboardCounts() };
+
+  state.filtered = rows.slice();
+  const step2 = { handed: handedCounts(), dashboard: dashboardCounts() };
+
+  const own = getCompleted();
+  const { completionRule, abandonedRule, statusCategoriesById, statusCategoriesKeyedByName, inferredCategoryBaseline } = state;
+  const ownConfig = { completionRule, abandonedRule, statusCategoriesById, statusCategoriesKeyedByName, inferredCategoryBaseline };
+  const sameArray = handedWith(ownConfig).completed === own;
+  return { step1, step2, sameArray };
+}
+
+function changedConfigurationProbe(computeHeadlineFigures, state, getCompleted, getLeadTimeSeries, getCycleTimeSeries, inputs) {
+  const { rows, configurations, settingsFor, now, coverageCutoffMs } = inputs;
+  const A = configurations.A;
+  Object.assign(state, { ...A.workflowConfig, inputFormat: 'snapshot', completionRule: 'statusCategory' });
+  state.rows = rows;
+  state.filtered = rows;
+  const dashboardCounts = () => ({
+    completed: getCompleted().length, lead: getLeadTimeSeries().series.length, cycle: getCycleTimeSeries().series.length,
+  });
+  const handed = () => {
+    const ctx = computeHeadlineFigures({
+      rows: state.filtered, allRows: state.rows, settings: settingsFor('snapshot'), workflowConfig: A.workflowConfig, now, coverageCutoffMs, coverageFloorMs: null,
+    });
+    return { completed: ctx.completed.length, lead: ctx.leadN, cycle: ctx.cycleN };
+  };
+
+  const warmed = dashboardCounts();
+  // Only the rule changes: no refresh, and state.filtered is not reassigned.
+  state.completionRule = 'resolutionDone';
+  const handedAfterChange = handed();
+  const dashboardAfterChange = dashboardCounts();
+  const sameArray = getCompleted() === getCompleted();
+  return { warmed, handedAfterChange, dashboardAfterChange, sameArray };
+}
+
+function editedCategoryMapProbe(state, getCompleted, getLeadTimeSeries, getCycleTimeSeries, inputs) {
+  const { rows, configurations } = inputs;
+  Object.assign(state, { ...configurations.A.workflowConfig, inputFormat: 'snapshot', completionRule: 'statusCategory' });
+  state.rows = rows;
+  state.filtered = rows;
+  const dashboardCounts = () => ({
+    completed: getCompleted().length, lead: getLeadTimeSeries().series.length, cycle: getCycleTimeSeries().series.length,
+  });
+
+  const warmed = dashboardCounts();
+  // The same map object is edited: no reassignment, no refresh, and state.filtered is not reassigned.
+  state.statusCategoriesById.Done = 'wait';
+  const afterEdit = dashboardCounts();
+  const sameArray = getCompleted() === getCompleted();
+  return { warmed, afterEdit, sameArray };
+}
+
+describe('computeHeadlineFigures: the workflow configuration is an input', () => {
+  test('a workflow configuration handed in over the dashboard selection is computed fresh and leaves the dashboard cohort untouched', () => {
+    const result = inProductionRealm(handedConfigurationProbe,
+      'computeHeadlineFigures, state, getCompleted, getLeadTimeSeries, getCycleTimeSeries, globalThis.headlineFixture');
+
+    const dashboard = { completed: 3, lead: 3, cycle: 3 };
+    const handed = { completed: 4, lead: 4, cycle: 4 };
+    assert.deepStrictEqual(result.step1, { before: dashboard, handed, after: dashboard });
+    assert.deepStrictEqual(result.step2, { handed, dashboard });
+    // The dashboard's own configuration is served the dashboard's cohort from the memo: the very array, not an equal one.
+    assert.strictEqual(result.sameArray, true);
+  });
+
+  test('the dashboard cohort is rebuilt when the dashboard\'s workflow configuration changes without a refresh', () => {
+    const result = inProductionRealm(changedConfigurationProbe,
+      'computeHeadlineFigures, state, getCompleted, getLeadTimeSeries, getCycleTimeSeries, globalThis.headlineFixture');
+
+    assert.deepStrictEqual(result.warmed, { completed: 3, lead: 3, cycle: 3 });
+    assert.deepStrictEqual(result.handedAfterChange, { completed: 4, lead: 4, cycle: 4 });
+    assert.deepStrictEqual(result.dashboardAfterChange, { completed: 4, lead: 4, cycle: 4 });
+    // The rebuilt memo is served: the very array, not an equal one.
+    assert.strictEqual(result.sameArray, true);
+  });
+
+  test('the dashboard cohort is rebuilt when a dashboard status category map is edited in place without a refresh', () => {
+    const result = inProductionRealm(editedCategoryMapProbe,
+      'state, getCompleted, getLeadTimeSeries, getCycleTimeSeries, globalThis.headlineFixture');
+
+    // Under the statusCategory rule a snapshot row is delivered when its category reads done. The map is keyed by
+    // name and differs from the inferred baseline only for Review (wait), so only Review rows take the map; Done
+    // rows take Jira's column. Delivered: D-1, D-2, D-3 (column Done); D-5 and D-6 read To Do, D-4 reads wait, the
+    // six cancelled items are not delivered. Lead and Cycle Time series follow: 3, 3, 3.
+    assert.deepStrictEqual(result.warmed, { completed: 3, lead: 3, cycle: 3 });
+    // Done now differs from the baseline (done), so every Done-status row takes the map and reads wait:
+    // D-1, D-2 and D-3 are no longer delivered and nothing else is, so all three series are empty.
+    assert.deepStrictEqual(result.afterEdit, { completed: 0, lead: 0, cycle: 0 });
+    assert.notDeepStrictEqual(result.afterEdit, result.warmed);
+    // The rebuilt memo is served: the very array, not an equal one.
+    assert.strictEqual(result.sameArray, true);
+  });
 });

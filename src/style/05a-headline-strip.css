@@ -187,11 +187,7 @@
     letter-spacing: 0.04em;
     font-family: inherit;
   }
-  .kpi-seg button.active {
-    background: var(--accent);
-    color: var(--bg);
-    font-weight: var(--fw-bold);
-  }
+  .kpi-seg button.active { font-weight: var(--fw-bold); }
   /* SLE confidence picker: the active level wears its confidence colour — the
      SLE is a COMMITMENT surface (it's where you quote), so colour grades the
      risk of the promise: 95/98 = the conservative

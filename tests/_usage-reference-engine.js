@@ -52,8 +52,6 @@ const USAGE_LINE_MAX_BYTES = 1024 * 1024;
 const USAGE_FILE_SCHEMA = 2;
 const USAGE_ALLOWANCE_MAX_RESET_SECONDS = 253402300799; // End of UTC year 9999.
 const USAGE_ALLOWANCE_TIMESTAMP = /^\d{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)$/;
-/** @type {readonly UsageUnpricedReason[]} */
-const USAGE_UNPRICED_REASONS = ['unknown-model', 'before-first-epoch', 'before-first-mapping', 'cache-write-ttl-unknown', 'unknown-runtime', 'long-context-unknown'];
 // The pick that keeps every Turn for a category filter. Not a string, since repository and branch are file
 // text and may be any string, and not null, which is the Unattributed filter.
 const USAGE_FILTER_ALL = Symbol('usage filter: all');
@@ -486,16 +484,15 @@ function usageFactCalendar(facts, i) {
   return (facts.calendar[i] = { week: startOfWeek(at).getTime(), month: usageLocalDay(at.getFullYear(), at.getMonth(), 1).getTime(), weekday: at.getDay(), hour: at.getHours() });
 }
 
-// Local calendar days, today inclusive: 7d, 9d and 30d walk back N-1 days; 'between' is from..to, both
-// local-midnight Dates. 'all' answers null bounds, which aggregateUsage resolves to the first and last
-// usage day.
+// Local calendar days, today inclusive: 7d and 30d walk back N-1 days, and 14d never reaches this engine because
+// the page sends its dates; 'between' is from..to, both local-midnight Dates. 'all' answers null bounds, which
+// aggregateUsage resolves to the first and last usage day.
 /** @param {UsageRange['preset']} preset @param {Date|null} from @param {Date} today @param {Date|null} [to] @returns {UsageBounds} */
 function usageRangeBounds(preset, from, today, to = null) {
   const end = startOfDay(today);
   /** @param {number} days */
   const back = (days) => new Date(end.getFullYear(), end.getMonth(), end.getDate() - days);
   if (preset === '7d') return { start: back(6), end };
-  if (preset === '9d') return { start: back(8), end };
   if (preset === '30d') return { start: back(29), end };
   if (preset === 'from') {
     // The active From control is seeded before render and refuses cleared dates.
@@ -506,49 +503,6 @@ function usageRangeBounds(preset, from, today, to = null) {
     return { start: startOfDay(/** @type {Date} */ (from)), end: startOfDay(/** @type {Date} */ (to)) };
   }
   return { start: null, end: null };
-}
-
-// The dayCount local calendar days ending the day before `start`, as a 'between' range: the period
-// before a range of that length. Stepped on dates, so a DST change between them cannot shift a bound.
-/** @param {Date} start @param {number} dayCount @returns {UsagePreviousRange} */
-function usagePreviousRange(start, dayCount) {
-  /** @param {number} offset */
-  const day = (offset) => usageLocalDay(start.getFullYear(), start.getMonth(), start.getDate() + offset);
-  return { preset: 'between', from: day(-dayCount), to: day(-1) };
-}
-
-/**
- * @typedef {{kind: 'unpriced-now'}|{kind: 'unpriced-before'}|{kind: 'none-before'}|
- *   {kind: 'change', direction: 'up'|'down'|'same', phrase: string}} UsageFigureChange
- * @typedef {{preset: 'between', from: Date, to: Date}} UsagePreviousRange
- * @typedef {{kind: 'all'}|{kind: 'unrecorded'|'partial', previous: UsagePreviousRange, firstDay: Date}|
- *   {kind: 'recorded', previous: UsagePreviousRange}} UsageChangeBasis
- */
-
-// A top figure's change on the previous period's figure. A null figure is one every Turn of which is unpriced.
-// A previous figure of zero or unpriced has no ratio: dividing by it would invent a percent, so it is its own kind.
-/** @param {number|null} current @param {number|null} previous @returns {UsageFigureChange} */
-function usageFigureChange(current, previous) {
-  if (current === null) return { kind: 'unpriced-now' };
-  if (previous === null) return { kind: 'unpriced-before' };
-  if (previous === 0) return { kind: 'none-before' };
-  const ratio = (current - previous) / previous;
-  const direction = ratio > 0 ? 'up' : ratio < 0 ? 'down' : 'same';
-  const percent = Math.round(Math.abs(ratio) * 100);
-  const word = direction === 'up' ? 'Up' : 'Down';
-  const phrase = direction === 'same' ? 'Same' : `${word} ${percent === 0 ? 'less than 1' : percent.toLocaleString()}%`;
-  return { kind: 'change', direction, phrase };
-}
-
-// What the previous period holds on record: `first` is the earliest Turn in ms. All time has no previous period.
-/** @param {UsageRange['preset']} preset @param {Date} start @param {number} dayCount @param {number} first @returns {UsageChangeBasis} */
-function usageChangeBasis(preset, start, dayCount, first) {
-  if (preset === 'all') return { kind: 'all' };
-  const previous = usagePreviousRange(start, dayCount);
-  const firstDay = startOfDay(new Date(first));
-  if (previous.to.getTime() < firstDay.getTime()) return { kind: 'unrecorded', previous, firstDay };
-  if (previous.from.getTime() < firstDay.getTime()) return { kind: 'partial', previous, firstDay };
-  return { kind: 'recorded', previous };
 }
 
 // A sum of priced Turns' dollars: whole billionths of a dollar while each Turn has an exact amount, with any Turn
@@ -675,37 +629,6 @@ function usageDailyBuckets(byDay, start, end) {
     days.push({ day, tally: byDay.get(day.getTime()) || usageTally() });
   }
   return days;
-}
-
-/**
- * @typedef {'day'|'week'|'month'} UsageCostGranularity
- * @typedef {{start: Date, from: Date, to: Date, partial: boolean, tally: UsageTally}} UsagePeriod
- */
-
-// Every day, Monday-start week or calendar month the range touches, oldest first, each with its tally (empty
-// when it has no Turns), its first and last day inside the range, and whether it is only partly inside it. It walks
-// `days`, so a clock change cannot shift it; `usage` holds the week and month tallies.
-/** @param {Pick<UsageAggregate, 'byWeek'|'byMonth'>} usage @param {NonNullable<UsageAggregate['days']>} days @param {UsageCostGranularity} granularity @returns {UsagePeriod[]} */
-function usageCostPeriods(usage, days, granularity) {
-  if (granularity === 'day') return days.map(({ day, tally }) => ({ start: day, from: day, to: day, partial: false, tally }));
-  const byPeriod = granularity === 'week' ? usage.byWeek : usage.byMonth;
-  /** @param {Date} day */
-  const periodStart = (day) => (granularity === 'week' ? startOfWeek(day) : usageLocalDay(day.getFullYear(), day.getMonth(), 1));
-  /** @param {Date} start */
-  const periodLength = (start) => (granularity === 'week' ? 7 : usageLocalDay(start.getFullYear(), start.getMonth() + 1, 0).getDate());
-  /** @type {Map<number, {start: Date, from: Date, to: Date, covered: number}>} */
-  const spans = new Map();
-  for (const { day } of days) {
-    const start = periodStart(day);
-    const span = spans.get(start.getTime());
-    if (span) {
-      span.to = day;
-      span.covered += 1;
-    } else {
-      spans.set(start.getTime(), { start, from: day, to: day, covered: 1 });
-    }
-  }
-  return [...spans].map(([key, { start, from, to, covered }]) => ({ start, from, to, partial: covered < periodLength(start), tally: byPeriod.get(key) ?? usageTally() }));
 }
 
 // Whether a Turn passes the runtime, repository and branch filters aggregateUsage applies; `repo`
@@ -994,65 +917,6 @@ function usageGithubRepository(repository) {
   if (typeof repository !== 'string' || !repository.startsWith('github.com/')) return null;
   const name = repository.slice('github.com/'.length);
   return githubRepositoryNameValid(name) ? name : null;
-}
-
-// Validate the complete native DTO before any metadata can supply attribution or a link.
-/** @param {unknown} read @param {UsageRepositoryChoice} selected @returns {read is UsagePullRequestRead} */
-function usagePullRequestReadValid(read, selected) {
-  /** @type {Record<string, unknown>} */
-  const value = Object(read);
-  if (!githubHasExactKeys(read, ['repository', 'defaultBranch', 'readAt', 'pullRequests'])
-    || !githubHasExactKeys(value.repository, ['id', 'installationId', 'nameWithOwner', 'isPrivate', 'isArchived', 'hasIssues'])
-    || !githubRepositoryChoiceValid(value.repository) || !githubIsInstant(value.readAt)
-    || value.repository.id !== selected.id || value.repository.nameWithOwner !== selected.nameWithOwner
-    || value.repository.installationId !== selected.installationId
-    || (value.defaultBranch !== null && (typeof value.defaultBranch !== 'string' || !value.defaultBranch.length))
-    || !Array.isArray(value.pullRequests)) return false;
-  const ids = new Set();
-  const numbers = new Set();
-  for (const rawPr of value.pullRequests) {
-    /** @type {Record<string, unknown>} */
-    const pr = Object(rawPr);
-    if (!githubHasExactKeys(rawPr, ['id', 'number', 'title', 'state', 'isDraft', 'createdAt', 'closedAt', 'mergedAt', 'headRefName', 'headRepository'])
-      || !githubRepositoryNodeIdValid(pr.id) || ids.has(pr.id)
-      || typeof pr.number !== 'number' || !Number.isSafeInteger(pr.number) || pr.number <= 0 || numbers.has(pr.number)
-      || typeof pr.title !== 'string' || typeof pr.isDraft !== 'boolean'
-      || !githubIsInstant(pr.createdAt) || typeof pr.headRefName !== 'string' || !pr.headRefName.length
-      || (pr.closedAt !== null && !githubIsInstant(pr.closedAt))
-      || (pr.mergedAt !== null && !githubIsInstant(pr.mergedAt))) return false;
-    const created = Date.parse(pr.createdAt);
-    const coherent = pr.state === 'OPEN' ? pr.closedAt === null && pr.mergedAt === null
-      : pr.state === 'CLOSED' ? pr.closedAt !== null && Date.parse(pr.closedAt) >= created && pr.mergedAt === null
-        : pr.state === 'MERGED' && pr.closedAt !== null && pr.mergedAt !== null
-          && Date.parse(pr.mergedAt) >= created && Date.parse(pr.closedAt) >= Date.parse(pr.mergedAt);
-    /** @type {Record<string, unknown>} */
-    const headRepository = Object(pr.headRepository);
-    if (!coherent || (pr.headRepository !== null && (!githubHasExactKeys(pr.headRepository, ['id', 'nameWithOwner'])
-      || !githubRepositoryNodeIdValid(headRepository.id) || !githubRepositoryNameValid(headRepository.nameWithOwner)))) return false;
-    ids.add(pr.id);
-    numbers.add(pr.number);
-  }
-  return true;
-}
-
-// The list the native side saved is shown only for the repository the page asked about, and only
-// when it passes the same checks as a fresh read.
-/** @param {unknown} read @param {string} name @returns {read is UsagePullRequestRead} */
-function usageSavedPullRequestReadValid(read, name) {
-  /** @type {Record<string, unknown>} */
-  const value = Object(read);
-  const repository = value.repository;
-  return githubRepositoryChoiceValid(repository) && repository.nameWithOwner.toLowerCase() === name.toLowerCase()
-    && usagePullRequestReadValid(read, repository);
-}
-
-// The native answer is the saved list with the login it was saved under, which the offline note names.
-/** @param {unknown} answer @param {string} name @returns {answer is {login: string, read: UsagePullRequestRead}} */
-function usageSavedPullRequestsValid(answer, name) {
-  /** @type {Record<string, unknown>} */
-  const value = Object(answer);
-  return githubHasExactKeys(answer, ['login', 'read']) && typeof value.login === 'string' && value.login.length > 0
-    && usageSavedPullRequestReadValid(value.read, name);
 }
 
 // Attribute each applicable Turn once. The picked range scopes the repository partition, while
@@ -1658,7 +1522,7 @@ function usageJoinDecodedWorkItems(rows, workItems, range, runtime, repo, branch
 
   // The summary as the page receives it, from the uncut `answer` to `query` over `text`: each long list cut to its first
   // page with its total, no repository paths, and each flow's outcome total, added Turn by Turn from `text`.
-  function wire(answer, query, text) {
+  function toolWire(answer, query, text) {
     const { costDay, session, pullRequests } = answer;
     const selection = selectionOf(query, text);
     const totals = pullRequests && pullRequestWork(query, selection).scoped.flowTotals;
@@ -1690,6 +1554,14 @@ function usageJoinDecodedWorkItems(rows, workItems, range, runtime, repo, branch
       pullRequests: pullRequests && { scoped: scopedOf(pullRequests.scoped), cohort: pullRequests.cohort },
       workItems: answer.workItems,
     }));
+  }
+
+  function wire(answer, query, text) {
+    const toolSummaries = [null, 'claude-code', 'codex', 'antigravity'].filter((runtime) => runtime !== query.runtime).map((runtime) => {
+      const other = { ...query, runtime };
+      return [runtime, toolWire(summary(other, text), other, text)];
+    });
+    return { ...toolWire(answer, query, text), toolSummaries };
   }
 
   // A page of `list` from `offset`, from the uncut `answer` to `query`, each list in the order `wire` answers it.

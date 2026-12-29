@@ -702,6 +702,78 @@ async fn staged_project_read_ends_with_the_value_the_single_read_gave() {
     );
 }
 
+#[tokio::test]
+async fn project_ci_reads_only_merges_in_the_last_thirty_days() {
+    use crate::github::test_support::{
+        ci_window_cache, ci_window_read_at, ci_window_server, fetch_project_with, read_count,
+        rest_ci_reads, CI_FUTURE, CI_OLD,
+    };
+    use crate::test_support::TempDir;
+
+    let tmp = TempDir::new("project-ci-window");
+    let cache = ci_window_cache(&tmp, "PR_73", "PR_81");
+    let read_at = ci_window_read_at();
+    let outside = json!({"kind":"outsidewindow","readAt":read_at});
+    for all_old in [false, true] {
+        let mut fixture = project_fixture();
+        let page = &mut fixture["responses"]["itemsPage2"];
+        for (item, index, at) in [
+            ("PVTI_reopen", 0, CI_OLD),
+            ("PVTI_restore", 1, CI_FUTURE),
+            ("PVTI_restore", 2, "2026-08-02T00:00:00Z"),
+            ("PVTI_renamed", 0, read_at.as_str()),
+        ] {
+            let links = &mut page2_item(page, item)["content"]["closedByPullRequestsReferences"];
+            links["nodes"][index]["mergedAt"] = json!(if all_old { CI_OLD } else { at });
+        }
+        let duplicate =
+            page2_item(page, "PVTI_renamed")["content"]["closedByPullRequestsReferences"].clone();
+        page2_item(page, "PVTI_noremoval")["content"]["closedByPullRequestsReferences"] = duplicate;
+        for pull in fixture["responses"]["revertBatch1"]["data"]["nodes"]
+            .as_array_mut()
+            .unwrap()
+        {
+            pull["createdAt"] = json!("2026-07-31T09:00:00Z");
+            pull["draftEvents"]["nodes"] = json!([]);
+        }
+        let server = ci_window_server(
+            project_answers(&fixture, |_, _| {}),
+            INSTALLATIONS_ANSWER + 1,
+            all_old,
+        );
+        let state = connected_session();
+        let (result, _) = fetch_project_with(&server.base, &state, Some(&cache)).await;
+        let mut read = result.unwrap();
+        let old = review_mut(&mut read.value, "PR_73");
+        assert_eq!(old["review"], json!({"kind":"recorded","rounds":7}));
+        assert_eq!(old["reverts"][0]["id"], "PR_120");
+        assert!(ci_of(&read, "PR_80").is_null());
+        assert!(lock_field(&state.project_ci_pending).is_none());
+        assert!(pending_ids(&state).is_none());
+        if all_old {
+            assert_eq!(rest_ci_reads(&server), 0);
+            assert!(read.ci_detail.is_none());
+            assert_eq!(read_count(&read.merged_detail, "ci_route_actions"), 0);
+            for id in ["PR_73", "PR_81", "PR_82", "PR_110"] {
+                assert_eq!(ci_of(&read, id), outside);
+            }
+            continue;
+        }
+        let requests = request_lines(&server);
+        assert_eq!(rest_ci_reads(&server), 6);
+        assert!(requests[11].contains("branch=fix%2Frestore-order"));
+        assert!(requests[14].contains("branch=feature%2Frename-column"));
+        assert_eq!(read.settled, ["PR_82", "PR_110"]);
+        assert_eq!(read_count(read.ci_detail.as_ref().unwrap(), "ci_cached"), 0);
+        assert_eq!(read_count(&read.merged_detail, "ci_route_actions"), 2);
+        assert_eq!(ci_of(&read, "PR_73"), outside);
+        assert_eq!(ci_of(&read, "PR_81"), outside);
+        for id in ["PR_82", "PR_110"] {
+            assert_eq!(ci_of(&read, id), ci_kind("nochecks"));
+        }
+    }
+}
+
 async fn core_stage(base: &str, state: &GithubSession) -> GithubProjectRead {
     project_fetch_impl(&client(), base, state, PROJECT_REF, &|_| {})
         .await
@@ -2282,8 +2354,42 @@ async fn a_head_repository_refused_in_the_batch_leaves_only_that_pull_requests_c
     );
 }
 
+// GitHub counts a closing pull request in a repository this sign-in cannot read and hides it,
+// with no error beside it. One read holds all three shapes, each on its own issue.
 #[tokio::test]
-async fn a_null_project_or_closing_connection_without_its_error_is_a_bad_page() {
+async fn a_closing_pull_request_hidden_with_no_error_leaves_only_that_issue_unreadable() {
+    let read = read_with(|key, body| {
+        if key == "itemsPage2" {
+            // A null entry with no error.
+            body["errors"].as_array_mut().unwrap().remove(0);
+            // An entry left out and still counted.
+            let open =
+                &mut page2_item(body, "PVTI_open")["content"]["closedByPullRequestsReferences"];
+            open["totalCount"] = json!(1);
+            open["nodes"] = json!([]);
+            // One of several left out.
+            page2_item(body, "PVTI_duplicate")["content"]["closedByPullRequestsReferences"]
+                ["nodes"]
+                .as_array_mut()
+                .unwrap()
+                .remove(0);
+        }
+    })
+    .await
+    .expect("the Project loads");
+    let mut expected = expected_read(&project_fixture());
+    for item in expected["items"].as_array_mut().unwrap() {
+        if item["id"] == "PVTI_open" || item["id"] == "PVTI_duplicate" {
+            item["issue"]["closingPrs"] = Value::Null;
+        }
+    }
+    expected["unreadableClosingPrs"] = json!(3);
+    expected["closingPrsCapped"] = json!(0);
+    assert_eq!(serde_json::to_value(&read).unwrap(), expected);
+}
+
+#[tokio::test]
+async fn a_null_project_or_a_malformed_closing_connection_is_a_bad_page() {
     let cases: Vec<(&str, AnswerEdit)> = vec![
         (
             "an event's null project with no error beside it",
@@ -2294,10 +2400,11 @@ async fn a_null_project_or_closing_connection_without_its_error_is_a_bad_page() 
             }),
         ),
         (
-            "a null closing pull request with no error beside it",
+            "more closing pull requests than GitHub counted",
             Box::new(|key: &str, body: &mut Value| {
                 if key == "itemsPage2" {
-                    body["errors"].as_array_mut().unwrap().remove(0);
+                    page2_item(body, "PVTI_reopen")["content"]["closedByPullRequestsReferences"]
+                        ["totalCount"] = json!(0);
                 }
             }),
         ),

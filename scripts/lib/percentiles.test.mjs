@@ -1,20 +1,16 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
-import vm from 'node:vm';
+import { loadPage, pageSource } from './page-source.mjs';
+import { closeTo } from './test-numbers.mjs';
 
 // Hand-computed golden masters for the shared percentile engine in 02d-percentiles.js.
 // Off-rank values distinguish interpolation defects from caller-wiring defects.
-const source = readFileSync(resolve('src/script/02d-percentiles.js'), 'utf8');
-const { percentile, percentiles, censoredPercentile } = vm.runInNewContext(`${source}\n;({ percentile, percentiles, censoredPercentile })`);
+const source = pageSource(['02d-percentiles']);
+const { percentile, percentiles, censoredPercentile } = loadPage(
+  source, ['percentile', 'percentiles', 'censoredPercentile'],
+).page;
 
 // Preserve the numeric-only contract and tolerance of Playwright's toBeCloseTo.
-function closeTo(actual, expected, digits) {
-  assert.equal(typeof actual, 'number');
-  assert.ok(Math.abs(actual - expected) < 0.5 * 10 ** -digits);
-}
-
 test('on-rank ranks of [10,20,30,40,50] land exactly on the data points', () => {
   // N=5, so idx = (p/100)*4. p in {0,25,50,75,100} gives integer idx -> no interp.
   const a = [10, 20, 30, 40, 50];
@@ -155,4 +151,23 @@ test('censoredPercentile: matches percentile uncensored, returns Infinity in the
   assert.equal(censoredPercentile(survivors, 10, 95), Infinity);
   closeTo(percentile(survivors, 85), 52.5, 5);
   assert.equal(censoredPercentile([], 5, 50), Infinity);
+});
+
+// existing behaviour
+test('percentile edges: mixed digit lengths, two values and ties match hand values', () => {
+  // Sorted by number [2,9,10,100]; idx 1.5 -> 9 + (10-9)*0.5
+  closeTo(percentile([2, 10, 9, 100], 50), 9.5, 9);
+  // idx 0.85 -> 10 + (20-10)*0.85
+  closeTo(percentile([10, 20], 85), 18.5, 9);
+  // Ties keep their ranks: idx 1.5 -> between 5 and 5; idx 2.55 -> 5 + (8-5)*0.55
+  closeTo(percentile([5, 5, 5, 8], 50), 5, 9);
+  closeTo(percentile([5, 5, 5, 8], 85), 6.65, 9);
+});
+
+// existing behaviour
+test('an invalid value at the requested rank gives NaN, never zero or a neighbour', () => {
+  // Each p50 reads a NaN at its own rank. This is not a promise that a NaN anywhere spoils every rank.
+  assert.equal(percentile([NaN], 50), NaN);
+  assert.equal(percentile([NaN, NaN], 50), NaN);
+  assert.equal(percentile([NaN, 10], 50), NaN);
 });

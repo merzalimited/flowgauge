@@ -21,18 +21,19 @@ families that exist:
 
 | Family | Tokens |
 |---|---|
-| Surface and text colour | `--bg` with its `--bg-rgb` channels (the sticky-chrome wash), `--surface`, `--surface-2`, `--border`, `--control-border` (the resting boundary of form inputs and dropdowns and the resting scrollbar thumb, an alias of `--text-faint` that clears 3:1 on every surface), `--text`, `--text-dim`, `--text-faint`; `--wash-rgb` (white channels for hover lifts and soft hairlines); `--backdrop` (the modal and detail dim, harder in the light theme) |
+| Surface and text colour | `--bg` with its `--bg-rgb` channels (the sticky-chrome wash), `--inset` (recessed panels), `--surface`, `--surface-2`, `--border`, `--control-border` (the resting boundary of form inputs and dropdowns and the resting scrollbar thumb, an alias of `--text-faint` that clears 3:1 on every surface), `--text`, `--text-dim`, `--text-faint`; `--wash-rgb` (white channels for hover lifts and soft hairlines); `--backdrop` (the modal and detail dim, harder in the light theme) |
 | Connector marks | `--github-mark-color`, white in dark and black in light. |
 | Standard look | `--standard-bg`, `--standard-accent-rgb`, `--standard-surface`, `--standard-border`, `--standard-text`, `--standard-text-dim`, `--standard-text-faint`: the standard look's own values, set in `:root` and `[data-theme="light"]`. The `:root` aliases `--bg`, `--accent-rgb`, `--surface`, `--border`, `--text`, `--text-dim` and `--text-faint` read them. Chart ink, on a canvas or not, copied images and the ink of a filled Act chip read these directly and never take an Omarchy theme |
-| Brand accent | `--accent`, `--accent-rgb` (channels for tints), `--accent-tint` (the standard faint accent wash for badges, selected rows and hovers), `--accent-hover`, `--accent-pressed`, `--accent-text` (the text-grade companion that darkens in the light theme), `--on-accent` (ink on a saturated brand accent fill), `--accent-2` with its `--accent-2-rgb` channels |
-| Data colour | `--accent-4` (the Monte Carlo data blue, which only coincides with the brand accent and is retuned independently of it) with its `--accent-4-rgb` channels; the percentile scale `--p50`, `--p70`, `--p85`, `--p95` with their `--pNN-rgb` channels, fast to slow; the confidence aliases `--conf50` to `--conf95`, the same scale reversed |
-| State colour | `--good`, `--warn`, `--bad`, for the state of the application itself; `--bad` and `--warn` also mark an Act or Watch verdict |
-| Workflow category | `--cat-todo-rgb`, `--cat-active-rgb`, `--cat-wait-rgb`, `--cat-done-rgb`, `--cat-abandoned-rgb` channels, retuned in each appearance independently of data blue and percentile colours; read by the cumulative flow diagram, the bug-status chart, the quality legend and the stage editor's column tops |
+| Brand accent | `--accent`, `--accent-rgb` (channels for tints), `--accent-tint` (badge and hover wash), `--accent-hover`, `--accent-pressed`, `--accent-text` (text grade), `--on-accent` (ink on a solid primary button) and `--accent-2` |
+| Selection | `--selection-rgb`, `--selection-ink` and `--selection-mark` default to the brand channels, text grade and accent. `--selection-tint` uses `--selection-alpha` for selected controls and rows. `--segment-tint` uses `--segment-alpha` for selected segments. |
+| Data colour | `--accent-4` with its `--accent-4-rgb` channels (data blue, independent of brand blue), `--chart-opened` and `--chart-closed` (bug bars and swatches), the percentile scale `--p50`, `--p70`, `--p85`, `--p95` with their `--pNN-rgb` channels, fast to slow, and the confidence aliases `--conf50` to `--conf95`, the same scale reversed |
+| State colour | `--good`, `--warn`, `--bad` for application state. `--bad` and `--warn` also mark an Act or Watch verdict. `--warn-edge` is the Watch chip border. |
+| Workflow category | `--cat-todo-rgb`, `--cat-active-rgb`, `--cat-wait-rgb`, `--cat-done-rgb`, `--cat-abandoned-rgb` channels, retuned in each appearance independently of data blue and percentile colours; read by the cumulative flow diagram, the bug-status chart, the quality legend, the stage editor's column tops and Epic progress |
 | Chart grid | `--chart-grid`, the gridline colour, overridden in the light theme |
 | Chart neutral | `--chart-neutral-rgb`, `--chart-neutral-soft-rgb`, `--chart-neutral-faint-rgb` channels for estimated, unmarked and out-of-scope canvas ink; theme-static, the same in every block |
 | Chart neutral exception | `--chart-neutral-exception-rgb` for unresolved Done-category bug bars: aliases the faint neutral (#919cab) in dark and the neutral (#545e6c) in light; colour-blind appearances inherit their theme alias |
 | Usage heatmap ramp | `--usage-heat-0` to `--usage-heat-4`, opaque steps from quiet to peak in one hue, each lighter or darker than the last so the ramp rises; the quiet to peak ratio over `--standard-surface` clears 3:1 in dark, light and colour-blind-safe appearances, which inherit the theme's values |
-| Usage repository flows | `--usage-flow-height` for the wide plot, `--usage-flow-surface`, `--usage-flow-popover`, `--usage-flow-text` and `--usage-flow-muted` for its surfaces and label ink, `--usage-flow-codex`, `--usage-flow-claude`, `--usage-flow-antigravity`, `--usage-flow-unknown`, `--usage-flow-matched`, `--usage-flow-unlinked`, `--usage-flow-other` and `--usage-flow-default` for source and destination ink, and `--usage-flow-orange-idle`, `--usage-flow-blue-idle`, `--usage-flow-active`, `--usage-flow-dim` and `--usage-flow-endpoint-dim` for inspection opacity. The plot palette follows the light and colour-vision tokens. The three tool hues are the owner's brand-aligned choice, Claude Code warm terracotta orange, Codex crisp blue and Antigravity violet, retuned in each appearance to clear 3:1 on the Usage surfaces; the colour-blind-safe sets separate Codex and Antigravity by lightness, and the orange idle opacity follows the orange tool. |
+| Usage tool colours and Token flow | `--usage-flow-height` for the wide plot, `--usage-flow-surface`, `--usage-flow-popover`, `--usage-flow-text` and `--usage-flow-muted` for its surfaces and label ink, `--usage-flow-codex`, `--usage-flow-claude`, `--usage-flow-antigravity` and `--usage-flow-unknown` for tool ink across the charts, table and session pills, and `--usage-flow-orange-idle`, `--usage-flow-blue-idle`, `--usage-flow-active`, `--usage-flow-dim` and `--usage-flow-endpoint-dim` for inspection opacity. The plot palette follows the light and colour-vision tokens. The three tool hues are the owner's brand-aligned choice, Claude Code warm terracotta orange, Codex crisp blue and Antigravity violet, retuned in each appearance to clear 3:1 on the Usage surfaces; the colour-blind-safe sets separate Codex and Antigravity by lightness, and the orange idle opacity follows the orange tool. |
 | Breakdown palette | `--bd-1-rgb` to `--bd-6-rgb` channels for the breakdown groups, retuned in each appearance, and `--bd-other-rgb` for the receding Other group |
 | Spacing | `--space-0-5`, `--space-1`, `--space-1-5`, `--space-2` to `--space-7` (2, 4, 6, 8, 12, 16, 24, 32, 40px); a half-step name sits between its neighbours |
 | Radius | `--r-xs`, `--r-sm`, `--r-md`, `--r-lg`, `--r-pill`; `50%` stays literal for circles |
@@ -40,21 +41,19 @@ families that exist:
 | Chrome | `--select-caret` (per theme), `--prose-max-w`, `--shell-max` (1340px, the one centred width the header row, the view-mode strip's content and `main` share, while the header and strip bands span the window), `--disabled-opacity`, `--blur-chrome` (the backdrop blur of the frosted sticky chrome, which the Linux desktop app does not use) |
 | Layer | `--z-local`, `--z-sticky` (the sticky chrome), `--z-popover` (anchored panels, the snapshot panel, and the coach chat bubble and window), `--z-dock` (the live refresh dock, above every popover), `--z-float` (the Analysis settings panel), `--z-drawer` (the filters drawer), `--z-backdrop` (the detail dim), `--z-modal` (the detail panel, the stage editor, the privacy modal and the coach chat at full screen), `--z-tip` (tooltips, icon tips and the chart date popover, above modals on purpose), in ladder order from lowest to highest; `--z-local` is a component-local raise inside its own stacking context, never a global rung |
 | Elevation | `--shadow-raised`, `--shadow-overlay`, `--shadow-modal`, each with a lighter variant in `[data-theme="light"]` |
-| Edge | `--focus-ring` (theme-aware keyboard focus colour, aliased to `--accent-text`), `--ring-focus` (its shadow ring), `--ring-accent`, `--ring-selected` (the 1px inner edge in `--accent-text` that marks a selected option), `--ring-border`, `--ring-surface` (rings) and `--stripe-start`, `--stripe-end` (accent stripes); they follow the theme through the colour tokens they read |
+| Edge | `--focus-ring` (keyboard focus uses `--selection-mark` by default and `--selection-ink` on the tint inside date filter pills and selected Usage pull request rows), `--ring-focus` (its shadow ring), `--ring-accent`, `--ring-hover`, `--ring-selected` (1px inner edge in `--selection-ink`), `--tab-underline`, `--stripe-selected`, `--ring-border`, `--ring-surface`, `--stripe-start` and `--stripe-end` (drag feedback) |
 | Motion | `--dur-fast`, `--dur-base`, `--dur-slow`, `--dur-sweep`, `--dur-stagger`, `--dur-instant`, `--delay-instant`, `--ease` |
 
 - A colour that differs by theme is a token overridden in the theme blocks. A per-site `[data-theme="light"] .x`
   override means the token is missing; add the token instead.
 - Colour says one thing at a time. The percentile scale and its confidence aliases colour only what shows a percentile
   or a forecast confidence: chart percentile lines and bands, the Aging chart's band key, the forecast ladder and
-  calendar, the distribution strip and its chips, the Service Level Expectation, the sprint headline, the Coach ladder
-  and the item detail's age band. A
-  chart that shows no percentile takes its ink from the data blue or the workflow category channels, except the bug
-  chart's Opened and Closed bars and the Abandoned over time bars, which take the 95th and 50th percentile colours to
-  say bad and good (the 95th for Opened and Abandoned, the 50th for Closed).
-  These flow bars use opaque text-grade `--p95` and `--p50` for both fill and border, through `pctText`,
-  clearing 3:1 against their actual card background in every theme and colour-blind-safe appearance. The one
-  exception is a partial week, whose fill is the same ink at 0.30 alpha while its border stays opaque.
+  calendar, the distribution strip and its chips, the Service Level Expectation, the sprint headline, the Coach ladder,
+  the item detail's age band and the Epic forecast bands and confidence markers. Charts without percentiles use data
+  blue or workflow category channels.
+  Bug flow bars take `--chart-opened` and `--chart-closed`, which alias `--p95` and `--p50` in colour-blind mode.
+  Abandoned over time uses `pctText(95)`. Flow bars clear 3:1 against the card in every appearance. Fill and border
+  use the same opaque ink except in a partial week, when the fill takes 0.30 alpha and the border stays opaque.
 - An unresolved Done-category bug remains a neutral slate exception, distinct from delivered-work category ink.
   Its `--chart-neutral-exception-rgb` fill at 0.75 alpha clears 3:1 against the actual chart surface in both light
   appearances; its border is opaque. Dark appearances retain the faint-neutral fill and border.
@@ -79,12 +78,12 @@ families that exist:
 
   | Appearance | To Do | Active | Waiting | Done | Abandoned |
   |---|---|---|---|---|---|
-  | Dark | #5e9edf | #9f8cf4 | #de78b0 | #37b7c8 | #8a94a5 |
-  | Light | #295f9f | #6040a0 | #a5266c | #086d7e | #58616d |
+  | Dark | #5e9edf | #9b87f5 | #de78b0 | #2fb8a6 | #8a94a5 |
+  | Light | #295f9f | #6d4de6 | #a5266c | #0f8573 | #58616d |
   | Dark + CVD | #b5efe6 | #c76486 | #e09fb2 | #278b84 | #9e9e9e |
   | Light + CVD | #1e6c67 | #7e1945 | #9e4766 | #003c39 | #58616d |
 
-  Colour-blind mode uses teal, rose and neutral category ink alongside the unchanged blue-to-orange percentile scale. Check category identity with the named legends, shapes and lightness as well as hue under deuteranopia and protanopia; this is not a universal perception guarantee. Light cyan, teal and abandoned-neutral category channels allow for the cumulative-flow ramp's existing lightened border.
+  Colour-blind mode uses teal, rose and neutral category ink alongside the unchanged blue-to-orange percentile scale. Check category identity with the named legends, shapes and lightness as well as hue under deuteranopia and protanopia; this is not a universal perception guarantee. Light teal and abandoned-neutral category channels allow for the cumulative-flow ramp's existing lightened border.
 
 - The state colours mark application state and an Act or Watch verdict, and nothing else. Application state is chrome
   outside every surface that presents data: a destructive control and every failed operation's message wherever it
@@ -95,7 +94,7 @@ families that exist:
   badges only: the Coach tag, bar and sparkline's primary series, the forecast's stability chip, by-date mark and
   by-date figure, and the sample guard's icon. `--good` marks no verdict.
 - A figure with no verdict mark carries no state colour: a tile or trend delta is `--text` or `--text-dim`, and no tile,
-  card, advisory banner, list or panel reads a state colour for a verdict. `tests/design-tokens.spec.ts` lists every
+  card, advisory banner, list or panel reads a state colour for a verdict. `scripts/lib/design-tokens.test.mjs` lists every
   rule that reads either family and fails on a reader outside the lists.
 - The light theme's text-grade `--good`, `--warn`, `--p50`, `--p70` and `--p85` clear 4.5 to 1 as small text on
   `--surface`, `--bg` and `--surface-2`, and on the tightest tinted site, the headline tile's gradient, which
@@ -104,11 +103,11 @@ families that exist:
   measured by the same spec against the pixels drawn. Ink on a fixed fill is `--standard-bg`, so it reads
   the same while following an Omarchy theme: the `--bad` fills (the danger button's hover and pressed fill, the Act badge
   and the sample guard's icon) and the confidence picker's active button on its `--conf*` fill.
-- A tint is `rgb(var(--x-rgb) / a)` over one of the channel tokens (`--accent-rgb`, `--standard-accent-rgb`, `--accent-2-rgb`,
+- A tint is `rgb(var(--x-rgb) / a)` over one of the channel tokens (`--accent-rgb`, `--standard-accent-rgb`, `--selection-rgb`,
   `--accent-4-rgb`, `--bg-rgb`, `--wash-rgb`, `--pNN-rgb`, `--cat-*-rgb`, `--chart-neutral-*-rgb`): the channel comes from
   the token, only the alpha is written at the site. The standard accent wash is `var(--accent-tint)`.
 - A spacing value is a step, a `calc()` composition of steps such as `calc(2 * var(--space-6))`, or a registered
-  component property such as `--coach-viz-w`, which its component's rule declares and `tests/design-tokens.spec.ts`
+  component property such as `--coach-viz-w`, which its component's rule declares and `scripts/lib/design-tokens.test.mjs`
   lists in `sheetFamilies`.
 - `--chrome-h` is not a token: the shell sets it on the root at runtime from the measured sticky chrome height, and
   rules read it as `var(--chrome-h, 0px)`, never a pixel constant.
@@ -126,49 +125,23 @@ families that exist:
   A token that resolves empty throws. No JavaScript copy of a colour exists: a new chart colour is a token plus,
   where no accessor reads it yet, a field in that seam. `npm run lint` forbids a colour literal in script, and
   markup written from script uses `var(--token)`; an alpha argument is the one tolerated literal, and section 2 lists the Omarchy solver's ends, which are numbers the lint does not match.
-  `tests/chart-theme-tokens.spec.ts` walks every built chart and proves its colours equal their tokens, which also
+  `tests/chart-presentation.spec.ts` walks every built chart and proves its colours equal their tokens, which also
   catches the one case the lint cannot see, a colour assembled from numbers at run time.
-- **Omarchy theme (desktop app only).** On Linux the desktop app can follow the user's Omarchy theme. While it does,
-  `applyAppearance()` in `src/script/17a-header-popovers.js` writes the 14 tokens of `OMARCHY_THEME_TOKENS` inline on
-  `html`: `--bg`, `--bg-rgb`, `--surface`, `--surface-2`, `--border`, `--text`, `--text-dim`, `--text-faint`, `--accent`,
-  `--accent-rgb`, `--accent-hover`, `--accent-pressed`, `--accent-text` and `--on-accent`. `omarchyPalette` in
-  `src/script/06e-omarchy-palette.js` works them out, and when there is no palette they are removed, which hands the page
-  back to the token blocks. With `--omarchy-cal-ink`, worked out as the Calendar ink bullet below says, they are the only
-  colour values written outside a token block.
-  - **Derived tokens follow.** Tokens that read these through `var()` follow the theme on their own, among them
-    `--accent-tint`, `--focus-ring`, `--control-border`, the rings and the accent stripes.
-  - **Kept standard.** `--p*`, `--conf*`, `--good`, `--warn`, `--bad`, `--cat-*`, `--bd-*`, `--chart-*`, `--accent-2*`,
-    `--accent-4*`, `--select-caret`, `--wash-rgb`, `--backdrop` and the shadows keep their token-block values. The
-    background glow is removed while following, by `[data-omarchy="on"] body`, because its teal `--accent-2` is not the
-    theme's.
-  - **Solved text.** The text tokens keep the theme's own value where it reaches 4.6:1 against each surface it sits on,
-    and otherwise move toward white in dark mode or black in light mode in 2% steps, up to 50 steps. Each text token
-    clears `--bg`, `--surface`, `--surface-2` and the accent washes it renders on; accent text also clears the stacked
-    current-row chip. While following a theme the snapshot count badge is solid accent with `--on-accent` ink. The 4.6:1
-    target sits above the 4.5:1 bar so compositing rounding cannot drop a colour below it. `--on-accent` is the ink of
-    white or black that contrasts more with the accent, mixed from `--bg` until it reaches 4.5:1 against the accent.
-    `--accent-hover` and `--accent-pressed` move the accent 12% and 22% away from that ink. When a colour cannot be
-    solved, or the mode contradicts the colours (a dark theme needs a foreground brighter than its background, a light
-    one the reverse), the palette is null and the standard look shows.
-  - **Calendar ink.** The Forecast calendar's day numbers sit on fixed percentile tints over the card's `--surface`, which
-    `--text` alone does not clear on every theme. After `refreshChartTheme()` has read the percentile channels for the
-    mode and colour-blind state now showing, `applyAppearance()` has `omarchyCalendarInk` move `--text` toward white or
-    black until it reaches 4.6:1 on all four tints and writes the result as `--omarchy-cal-ink`, which the four
-    `.mc-cal-day` band rules read ahead of `--text`. The tint alphas are `OMARCHY_CALENDAR_TINTS` in
-    `src/script/06e-omarchy-palette.js`, and a test pins them to the stylesheet. With no palette the token is removed and
-    the rules read `--text`.
+- **Omarchy theme (desktop app only).** On Linux the desktop app can follow the Omarchy mode and accent.
+  `omarchyPalette` in `src/script/06e-omarchy-palette.js` accepts six-digit hex colours and a dark or light mode
+  consistent with the order of background and foreground luminance. It keeps only the mode and accent.
+  - **Accent scope.** In `src/script/17a-header-popovers.js`, `applyAppearance()` sets the mode and colour-blind
+    attributes before reading the standard surfaces. It writes only `--selection-rgb`, `--selection-ink` and
+    `--selection-mark` on `html` and clears all three on the standard look. They colour selected controls, the active
+    tab underline and keyboard focus. Ordinary actions, hover, drag feedback, badges, calendar days, charts, copied
+    images, backgrounds and general text keep the standard palette of the effective mode.
+  - **Contrast.** The mark must clear 3:1 against the canvas, inset, card and track. Selection ink must clear
+    4.6:1 against these surfaces and their selection washes, including the selected segment. This leaves room
+    for rounding above the 4.5:1 text minimum. For each role, `omarchySolveInk` keeps the accent when it clears
+    the bar, otherwise moving in 2% steps towards white in dark mode or black in light mode.
   - **Mode.** `effectiveTheme()` in `src/script/03-state.js` returns the palette's mode while one is in force, else the
     saved `state.theme`, which a theme's mode never overwrites. When the effective mode changes, the dashboard and the
     Usage view redraw their canvases once; a change that keeps the mode is CSS alone.
-  - **Canvas stays standard.** Chart ink reads `--standard-text`, `--standard-text-dim` and `--standard-border` through
-    `refreshChartTheme`, copied charts fill `--standard-surface` through `themeSurfaceColor()`, and the KPI image reads
-    the standard text and border tokens. A chart therefore draws the same whichever look the page wears.
-  - **Charts outside a canvas stay standard too.** Coach sparklines and donuts, the Usage heatmap's cells (which read the opaque `--usage-heat-*` ramp, not an accent alpha), the Usage rankings' tracks and the blocker
-    clusters' bars and tracks read the `--standard-*` tokens for their ink; their labels and counts are page text and follow
-    the theme. A blocker row's escalation mark on its left edge repeats its bar's ink, so it reads `--standard-text` too. The Usage rankings' fill is the exception: it reads `--accent-text`, so it follows the theme while its track stays standard.
-  - **Known limit.** The fixed colours are not solved for any theme. On some built-in themes a chart, percentile or
-    status colour, or canvas ink, sits below 4.5:1 against the themed surface. Only the solved text tokens and the
-    calendar ink are held to the 4.5:1 bar while following.
   - **Menu.** The theme toggle's first option, `Omarchy`, is hidden unless the desktop app reports Omarchy. Choosing Dark
     or Light on Omarchy stores `standard` under `flowDash.omarchyLook`, and choosing Omarchy removes that key; any other
     stored value means follow. The three note texts are `OMARCHY_LOOK_NOTES` in `src/script/17a-header-popovers.js`.
@@ -239,10 +212,10 @@ Each area below keeps every rule in one file, and a new rule joins its area's fi
 | Light theme | `src/style/02-light-theme.css` | The `[data-theme="light"]` token block: the contrast-darkened text grades, the accent as text, the backdrop and the lighter elevation. |
 | Colour-blind and base | `src/style/03-colour-blind-and-base.css` | The `[data-cvd="on"]` colour-blind palette blocks, the visually hidden rule, the popup surface, the label, card-part and stacked-part type grammars, the reduce-motion rule, and the themed scrollbars and native colour scheme. |
 | Controls | `src/style/03a-controls.css` | The focus ring; the button, chip, segmented, themed-select and link-button grammars; the Filters and settings drawer, with its controls, filters, multi-select, completion rule, active-filters bar and filter pills; and the period toggle. |
-| Layout | `src/style/03b-layout.css` | The page canvas and its glow (`html` and `body`), `main`, the storefront's viewport fill, the dashboard grid, the page footer, the phone overrides for `main` and `body`, and the phone priority block and integrity cue. |
+| Layout | `src/style/03b-layout.css` | The flat page canvas (`html` and `body`), `main`, the storefront's viewport fill, the dashboard grid, the page footer, the phone overrides for `main` and `body`, and the phone priority block and integrity cue. |
 | Empty state | `src/style/04-empty-state.css` | The storefront, its faded chart preview and entrance rise, the reload prompt, and the phone overrides for the storefront. |
 | Connect | `src/style/04a-connect.css` | Every selector naming `live-`, `github-` or `connect-`: the Connect a source card, the live Jira board, GitHub, their header chips, and the live-credential banner. |
-| Usage | `src/style/04b-usage.css` | Every selector naming `usage`, `#usage` or `body.usage-open`: the Usage card, the desktop Usage tab's view, the Usage switch, and the rule that hides the Flow Coach while Usage is open. |
+| Usage | `src/style/04b-usage.css` | Every selector naming `usage`, `#usage` or `body.usage-open`: the desktop Usage tab's view with its settings, the Usage switch, and the rule that hides the Flow Coach while Usage is open. |
 | Stage editor | `src/style/05-stage-editor.css` | The ordered stage editor, the override hint, intro and grid, and the stage-editor modal. |
 | Headline strip | `src/style/05a-headline-strip.css` | The KPI tiles, clusters and groups, the SLE headline, the KPI rise, KPI context, clickable tiles, KPI labels, segments and chips, the distribution tile, the strip row `#kpiRow` and the headline details. |
 | Cards | `src/style/05b-cards.css` | The card frame, header, title, body and empty states, the header count and controls, the Deployment Frequency header, subtitles, the unavailable state, and the phone override for header controls. |
@@ -256,7 +229,7 @@ Each area below keeps every rule in one file, and a new rule joins its area's fi
 | Export | `src/style/10b-export.css` | The Export panel tiles, chart-chip grid and chrome. |
 | Header | `src/style/11-header.css` | The sticky header wrapper, skip link, header bar, brand, privacy pill, file chip, the view-mode strip with its breakdown lens, the header's action buttons, the Tools panel, the Boards switcher and its panel, and the phone overrides for the header and strip. |
 | Inferred badge | `src/style/13-inferred-badge.css` | The inferred-status badge in the header: its dot and its confirmed state. |
-| Aging detail | `src/style/14-aging-detail.css` | The aging detail panel, talking preview, blocked list, cause chips and detail empty state. |
+| Aging detail | `src/style/14-aging-detail.css` | The shared detail panel, aging details, talking preview, blocked list, cause chips and Epics. |
 | Blocker clusters | `src/style/14a-blocker-clusters.css` | The blocker clusters. |
 | Tabs | `src/style/15-tabs.css` | The tab strip, tab panes, pane intro and the phone tab strip. |
 | Flow Coach | `src/style/16-flow-coach.css` | The Flow Coach pane: the briefing list and its rows, the collapsible body, the Planned preview rows, the coach view switch, and the coach chat window and its provider picker. |
@@ -290,7 +263,7 @@ containing a 24×24 CSS-pixel square. A small drawn control may use a transparen
 control to reach that minimum without changing its visible size; neighbouring targets must remain usable.
 The chart card copy button (`.chart-copy-btn`) instead has a native box of at least 24×24 CSS pixels, with
 `--space-5` as its minimum inline and block size.
-The Currently blocked, Open bugs and Closed bugs info buttons use native 24px boxes with a centred 14px
+The Currently blocked, Open bugs now and Bugs closed info buttons use native 24px boxes with a centred 14px
 circle on `::after` that inherits the base button's paint and keyboard ring. The separate `::before` glyph
 uses the existing mono, size and weight tokens and shifts half a pixel left and down to centre its italic ink.
 An isolated button stacking context raises the glyph above the circle with `--z-local`. Token-based negative
@@ -308,8 +281,9 @@ also holds the "edited" marker. `tests/accessibility.spec.ts` pins both.
 
 **Popups.** Every popup paints one surface, the shared popup rule in `src/style/03-colour-blind-and-base.css`: a `--surface`
 background, a `1px` `--border` edge and `--shadow-overlay`. Its members are the anchored panels (`.snapshot-panel`:
-Tools, snapshots, export, notifications, appearance, the Boards switcher, and the live-board and GitHub menus), the tooltip popover, the icon tip
-the chart date popover, the Usage Pricing & data popover (`#usagePricingPop`), the Usage KPI popover (`.usage-kpi-pop`) and the Cost by model tip (`.usage-chart-tip`), and a new popup joins the selector list of that rule. The rule a popup keeps for itself
+Tools, snapshots, export, notifications, appearance, the Boards switcher, and the live-board and GitHub menus), the tooltip popover, the icon tip,
+the chart date popover, the Usage Repository and Branch panels (`#usageRepoPanel` and `#usageBranchPanel`),
+the Usage Pricing & data popover (`#usagePricingPop`), the Usage KPI popover (`.usage-kpi-pop`) and the Cost by model tip (`.usage-chart-tip`), and a new popup joins the selector list of that rule. The rule a popup keeps for itself
 adds position, size, padding, radius, motion and its layer rung: `--z-popover` for an anchored panel, `--z-tip` for a
 tooltip or a popover that must clear a modal. Two departures stay with the popup: the top border of the icon tip is the
 transparent bridge that lets the pointer reach it, so it draws the same edge with `--ring-border`, and a pinned tooltip
@@ -340,7 +314,7 @@ never a data hue; the other points are not dimmed. The outcome of the press sits
 **Header and Tools.** The top header keeps brand, the web privacy cue, the desktop Boards switcher, dataset identity and eject, web Upload,
 Appearance and native window controls under their existing gates. The sticky strip keeps the view tabs, Usage
 fifth on desktop, live-source chips and breakdown lens, followed by Customise, Tools, Filters and Notifications;
-on desktop it also shows with no board loaded and while Usage is shown, holding only the view tabs.
+it is hidden until a board loads, and while Usage is shown it holds only the five view tabs.
 Customise stays direct so hidden tiles can always be restored. Filters and Notifications are permanently
 symbol-only; Tools keeps its readable caption at every width, including the 1180px collapse.
 
@@ -374,7 +348,7 @@ outside the button base, with `--space-2` padding, `--r-md`, a 24px minimum and 
 and a destructive Delete at its top right. A row reads the board's name in `--fs-sm` `--fw-semibold`, then the source as
 an informational `.board-switcher-source` chip beside the account, then a Project's repositories, the saved time and
 any reload note, each in `--fs-xs` `--text-dim`; every line wraps anywhere. The board on screen is a
-`.board-switcher-current` row with `aria-current="true"`, `--accent-tint` and `--ring-selected`, reading `Showing now`;
+`.board-switcher-current` row with `aria-current="true"`, `--selection-tint` and `--ring-selected`, reading `Showing now`;
 a saved copy instead reads its saved-copy sentence, and is a `.board-switcher-pick` button while it can load fresh.
 The panel's `role="status"` line is `--fs-sm` `--text-dim`, and `--bad` for an error.
 After `#fileStatus`, a saved copy that can load fresh shows Try again, a `.snapshot-btn` with the `sync` drawing and
@@ -436,7 +410,7 @@ dataset replacement dismiss it. Ordinary phone refresh never detaches its contro
 
 **Page structure.** One `<h1>`, the app name, sits first in `<main id="main">` and is exposed through
 `.visually-hidden`, the one rule that hides text from sight while keeping it in the accessibility tree; pane titles are
-`<h2>` and card titles `<h3>`; in a pane with section headings, as Usage's Breakdowns and Work, the section heading is `<h3>` (`.usage-section-title`) and the cards under it are `<h4>`, keeping `.card-title`. The view switcher is `<nav aria-label="Dashboard view">`. The first Tab stop is the skip
+`<h2>` and card titles `<h3>`. A subordinate title such as Usage’s second plot uses `<h4>` and keeps `.card-title`. The view switcher is `<nav aria-label="Dashboard view">`. The first Tab stop is the skip
 link, `a.btn.btn-primary.skip-link` to `#main`, the one link that wears the button base: clipped inside the sticky
 chrome until focused, then top centre on `--z-local`. `main` clears the chrome with
 `scroll-margin-top: var(--chrome-h, 0px)`. `tests/accessibility.spec.ts` pins the heading count, the landmark and the
@@ -446,11 +420,11 @@ keyboard path.
 `src/style/03a-controls.css`, and a new one joins the selector list of its kind. The shape is `--space-1` by `--space-2`
 padding, a `1px` `--border` edge and `--r-pill`, on `--surface-2` with `--text` ink. The kinds are informational (a
 label), interactive (a button: hover strengthens the edge, keyboard focus is the global ring, disabled is
-`--disabled-opacity`, toggled off is `[aria-pressed="false"]`, transparent with `--text-faint` ink, and a pressed legend chip draws its edge in `--accent-text`, 5.33:1 dark and 6.57:1 light, which hover still takes to `--text-dim`), removable (a
+`--disabled-opacity`, toggled off is `[aria-pressed="false"]`, transparent with `--text-faint` ink, and a pressed legend chip draws its edge in `--selection-ink`, which hover still takes to `--text-dim`), removable (a
 trailing remove control, `--text-faint` at rest and `--surface` with `--text` on hover) and the count badge (a
 borderless pill, `--space-1` side padding, `--space-4` minimum width). A tone repaints fill, edge and ink together:
 accent (`--accent-tint`, the accent at 0.3, `--accent-text`), and the verdict tones: Act (`--bad` fill and edge, `--standard-bg`
-ink, the `exclamation` drawing), Watch (transparent, a `--warn` edge and ink, the `warning` drawing) and steady (the
+ink, the `exclamation` drawing), Watch (transparent, a `--warn-edge` border and `--warn` ink, the `warning` drawing) and steady (the
 base chip with `--text-dim` ink and the `check` drawing); the drawing inside a Coach tag, a by-date mark and a
 stability chip is 13px wide and high at stroke weight 2.6; a chip keyed to a percentile binds
 its `--pNN-rgb` channel at 0.1 and 0.3 with its `--pNN` ink, as the age band does. The header's local and categorised
@@ -462,8 +436,8 @@ colour and its comparison or target series in `--standard-text-dim`. A Coach fin
 drawing and the visible verdict word, lettered like the Coach tag, and the figure beside it is `--bad` on Act, `--warn` on Watch and `--text` on
 steady. The sample guard's `disable` icon is a `--bad` disc holding a `--standard-bg` exclamation and its `warn` icon a `--warn`
 triangle. A chip's own rule adds type and
-layout, and these departures: the active per-chart window chip (accent-filled, joined to its clear control); the
-per-chart filter pill's solid `--accent` edge and the date pill's accent edge; the distribution chips' percentile
+layout, and these departures: the active per-chart window chip (joined to its clear control), per-chart filter
+pill and date pill use `--selection-tint` with `--selection-ink` text and edge; the distribution chips' percentile
 colours; a dependency cause's `--text-dim` edge; the floating cluster count's accent edge and `--shadow-raised`; the file
 chip's zero block padding around its 24px eject target; the Coach count's solid `--text` fill with `--bg` ink. `.export-chip` is a tile
 surface despite its name. `tests/chip-grammar.spec.ts` pins the shape, tones and states and fails on a pill-shaped
@@ -476,15 +450,30 @@ in its actions until the next render.
 **Segmented controls.** A track of options with one selected, a sibling of the chip. The shared rule paints the track
 (`--surface-2`, a `1px` `--border` edge, `--r-md`) and the option transparent with `--text-dim` ink, hover `--text`,
 keyboard focus the global ring and disabled `--disabled-opacity`; the four rounded families' options take `--r-sm`,
-while the SLE picker's options declare no radius, so it stays flush and square. Selected is raised (`--surface`,
-`--accent-text`, `--shadow-raised` with `--ring-selected`) for a switch between views, the tab strip and the Coach
-view switch, and filled (`--accent`, `--on-accent`, with `--ring-selected`) for a setting, the breakdown, period,
-scatter-view and theme toggles. `--ring-selected` is the selection mark: against its track it measures 4.87:1 dark and
-5.79:1 light, and keyboard focus stays the 2px outer ring, so the two never look alike. Selected is the family's `.active` or `.is-active` class, in lockstep with `aria-pressed`. Each family keeps
+while the SLE picker's options declare no radius, so it stays flush and square. Selected segments take `--segment-tint`
+with `--selection-ink` and `--ring-selected`, including the Coach view switch. The active tab keeps a neutral
+`--text` label and uses `--tab-underline`, a 2px inset bottom line. Selection marks clear 3:1 against the track.
+Keyboard focus stays a separate 2px outer ring. Selected is the family's `.active` or `.is-active` class, in lockstep with `aria-pressed`. Each family keeps
 its size and type. The Throughput period and moving-average, theme and scatter-view options take `--space-5` as their minimum block size, a native 24px target. The SLE picker's selected option wears its confidence colour with `--standard-bg` ink. The Usage cost trend and
-Turns chart switches are `.period-toggle.usage-switch` families: their options are native buttons carrying
+daily chart switches are `.period-toggle.usage-switch` families: their options are native buttons carrying
 `data-usage-option`, never `data-period`, which the Throughput period listeners select; they keep the `--space-6` minimum
-height, and they hide with `hidden` when a day message stands in for the day charts. The daily chart's Cost, Tokens and Turns switch is the same family.
+height, and they hide with `hidden` when a message takes the place of the chart.
+
+**Epics.** Keep the list in a labelled, focusable table scroll region. Its first column pairs the Layers icon, name
+and key with the inspect action. Its other columns align the fixed `--space-1-5` progress track, one shared Today-based
+forecast timeline and the chosen date. The progress track uses the workflow channels and hides empty segments.
+The forecast shows the 50% to 95% band in confidence ink where available and marks the selected confidence only
+when it has a date. Waiting, last-child and delivered rows use text with an icon. Date pills and status filters reuse
+the filter-pill shape, with `--selection-ink` and `--selection-tint` for pressed filters. The confidence switch uses
+the period-toggle track. Labels use UI type, and numbers use tabular figures. Print gives the table its full width and
+shows every row.
+
+The Epic Inspector uses the shared detail panel with Progress, Finish forecast and Children cards. Include all
+four child filters and show zero counts. Forecast confidence takes native button cards in the segmented track,
+with the selected edge, confidence-coloured labels and no selected tint, which would take those labels below text
+contrast. Give all controls at least the `--space-5` hit area. The three sections stay in the panel's vertical body
+scroll at phone width. Carry focus by the invoked control through a refresh, then return it to the original Epic
+action when closing.
 
 **Appearance note.** `.appearance-note` is the line under the theme toggle that says which look is showing. It takes
 `--fs-sm` and `--text-dim` with zero margin, and stays hidden unless the desktop app reports Omarchy.
@@ -523,17 +512,17 @@ its result row or the forecast notice already says why. The Cycle Time card's un
 form, not of height: when the metric cannot be computed it keeps a heading and two paragraphs (`.cycle-unavailable`),
 because that copy carries emphasis and per-board figures, and it sits at content height like every other empty card. A
 subtitle that states a figure is cleared while its card is empty, because the message states it; a subtitle that is a
-definition stays. `tests/render-or-empty.spec.ts`, `tests/waste-card-pairing.spec.ts`,
+definition stays. `tests/chart-lifecycle.spec.ts`, `tests/waste-card-pairing.spec.ts`,
 `tests/quality-signals.spec.ts` and `tests/predictability-metrics.spec.ts` pin the pattern.
 
 **Chart list route.** A canvas mark takes no focus, so every chart whose marks open a drill-in carries a List button,
 the keyboard and touch route to the same panel. It is a `.btn.btn-ghost.chart-list-btn` at the end of the card's
 `.card-header-controls`, or at the end of the chart's title row where the chart has no card header, as on the Open bug
-backlog by status. Its visible text names what it lists (List items, List periods, List statuses) and its `aria-label`
+backlog by status. Its visible text names what it lists (List items, List periods, List weeks, List statuses) and its `aria-label`
 is that text, then " in ", then the chart's title. `.chart-list-btn` gives it a native 24px target and keeps it in
 sentence case inside an uppercase title row. The renderer sets its `onclick` and its `hidden`: it is hidden whenever
-the chart shows its empty state. The panel is a `renderListPanel` list with one row per bar, or per item the chart
-plots, in chart order, and choosing a row opens what a click on that mark opens. `tests/period-drilldown.spec.ts`,
+the chart shows its empty state. The panel uses `renderListPanel` in chart order, with one row per item or period.
+Choosing a row opens the same detail as clicking the corresponding mark. `tests/period-drilldown.spec.ts`,
 `tests/quality-cluster-drilldown.spec.ts` and `tests/scatter-clustering.spec.ts` pin the route.
 
 In Usage, the daily Cost trend uses the existing View data disclosure as its chart list route. Native date buttons in that table open the same dated session list as the chart columns. Week and Month keep plain dates.
@@ -564,7 +553,7 @@ under the chart carries them instead: each band label, with its ↑ where it is 
 `--text-dim`, in `--font-mono`, `--fs-sm` and `--fw-semibold`, `--space-1` and `--space-3` apart and
 `--space-2` below the chart. Histogram labels take the lowest row in which their measured text is clear
 (`assignClearRows`). A merged value row can be wider than any single label, so the scatter gutter measurement includes
-the merged rows of every band pair (`pctileMergedRows`). `tests/small-data-charts.spec.ts` pins the rule.
+the merged rows of every band pair (`pctileMergedRows`). `tests/scatter-clustering.spec.ts` pins the rule.
 
 **Flow bars.** Bugs opened versus closed, Abandoned over time and Deployment Frequency keep the 280px `.chart-wrap` as a
 `.flow-bar-frame`, with a dedicated `.flow-bar-viewport > .flow-bar-plot > canvas`. The frame uses a column
@@ -575,8 +564,8 @@ with minimum width derived from 16 CSS pixels per plotted period plus 128px for 
 is capped at 2. Every non-zero interactive bar remains at least 4px wide. A changed period or axis starts at
 the left; the same axis retains its native scroll position through appearance changes and tab returns.
 
-The stationary Bugs legend uses `.btn.btn-ghost` at `--fs-xs`, with `--space-1` gaps and
-10px `.flow-bar-swatch` squares with `--r-xs` corners. Swatches read `--p95` for Opened and `--p50` for
+In Weekly mode the stationary Bugs legend uses `.btn.btn-ghost` at `--fs-xs`, with `--space-1` gaps and
+10px `.flow-bar-swatch` squares with `--r-xs` corners. Swatches read `--chart-opened` for Opened and `--chart-closed` for
 Closed. Each button projects its chart series visibility through `aria-pressed`; hidden series have a
 struck-through label. The stationary `.flow-bar-hint` reads “Wide date ranges scroll horizontally. Focus the
 chart and use Left or Right Arrow, or drag the scrollbar.” It is `--font-ui`, `--fs-xs`, `--lh-snug`,
@@ -589,26 +578,29 @@ border, with partial weeks faded to `chartAccentRgba(0.30)`, the Throughput part
 Print fits every currently plotted bucket to the card as a full-range overview. It preserves counts, period,
 hidden-series choices and truncation disclosures; the interactive four-pixel minimum does not apply on paper.
 The screen hint hides and `.flow-bar-print-note`, with the same type and spacing, reads “Full-range overview.
-For individual daily bars in dense charts, use the interactive dashboard.” The frame avoids page breaks;
-its viewport permits visible overflow and the plot temporarily drops its minimum width. The media hooks stop
+For individual daily bars in dense charts, use the interactive dashboard.” Quality says “individual weeks” in
+place of “individual daily bars”. The frame avoids page breaks. Its viewport permits visible overflow and the plot temporarily drops its minimum width. The media hooks stop
 each visible chart's morph, resize it synchronously and draw without animation before printing and after
 returning to screen. Screen restores the wider plot at the start. Abandoned PNG export keeps the whole backing
 canvas at any scroll position; Bugs has no image export.
 
+**Usage progress.** While Usage reads the file, figures or pull requests, show a `--space-4` ring beside the
+title with a `--space-2` gap. Use a `--space-0-5` stroke in `--accent-text` with one open edge. Rotate it once per
+`--dur-sweep` using `--ease` and keep it still under reduced motion. The live status text names the work,
+so hide the ring from assistive technology.
+
 **Usage top figures.** The four headline cards read a figure of 1,000 or more rounded, and the rounded figure is the trigger of its exact value: a `.linklike.usage-exact` button with a dotted underline in `--text-faint` at rest and `--text` on hover, the figure's own type and colour, a 24px minimum target and the global focus ring. Its tip and accessible name carry the exact value, prefixed At least for a lower-bound figure; the ≥ marker stays outside the trigger. Below 1,000 a figure is written as it is, with no trigger. The average cost per day is a `.usage-average-cost` caption under the cost figure, in the caption role with its amount in `--text`. Each top tile's daily line (`.usage-trend`) is `--accent-4` with no fill, dots or baseline: one point per calendar day, zero on a day without usage, and a break on a day with only unpriced Turns, which a note under the line explains. A tile with no line says why in a `.usage-trend-note` caption in its place: a range under three days, a range past the day-by-day limit, or nothing to plot, including a wholly unpriced cost. Under each figure, one slot gap below it and above the average cost, a `.usage-change` caption gives the figure's change on the period of the same length before the picked range, under the same filters, in words: its phrase (`.usage-change-amount`: Up 28%, Down less than 1%, Same) in `--text`, the rest in `--text-dim`, and the previous figure (`.usage-change-from`), rounded as a top figure is with no exact-value trigger and behind ≥ when a lower bound, kept on one line. A change has no verdict, so it carries no state colour, arrow or icon. A tile with no change says why in the same caption, a previous period the usage file reaches only partly included, and All time draws none. One `#usageChangeBasis` line (`.usage-view-sub`) under the tiles names that period's dates, its data-quality counts and that today counts so far, or why no change shows. The cards run four across on the Usage tile grid, two at 1100px and one at 560px. Each card is a `.usage-kpi` holding a `.kpi` and, as its sibling because the `.kpi` clips its overflow, a `.usage-kpi-pop` popover (`role="tooltip"`, the shared popup surface, `--z-tip`) with its exact breakdown as one `.usage-kpi-table`, a `.usage-kpi-more` icon button in the label naming it through `aria-describedby`, and a scrolling `.usage-kpi-pop-body` that is a keyboard stop. The popover is `display: none` at rest, opens on hover or focus of its card, and Escape hides it, moving focus from inside it to the card's `.usage-kpi-more` button. It sits `--space-2` from the card, aligned to its left edge on the left cards and its right edge on the others (the whole width at one column), bridged by a `::before` so the pointer reaches it, and flips above the card when the room below is short and the room above larger (`data-above`); its height is held to the room on that side (`--usage-kpi-room`) and the table scrolls inside it. A cost card without a read says why in its place, and an empty selection paints four cards valued No usage with no popover button.
 
-Long Usage lists and tables show 100 items, then a `.usage-more` block: a `.usage-view-sub` status line with `role="status"` that stays mounted while it changes, and a `.btn-ghost` Show more button that is `aria-disabled` while loading and removed once every item is shown.
+Branch, Repository paths, a day’s sessions, a session’s Turns and the Cost trend and allowance data tables show 100 items, then a `.usage-more` block: a `.usage-view-sub` status line with `role="status"` that stays mounted while it changes, and a `.btn-ghost` Show more button that is `aria-disabled` while loading and removed once every item is shown.
 
 **Usage tables.** A lower-bound amount carries the marker ≥ before it (`.usage-lower-bound`), announced "At least"
 through `.visually-hidden`, in the amount's own type and colour. Missing output, unreported cache fields and unpriced
 Turns each make a sum a lower bound; unpriced Turns alone never make a priced-Turn mean one, and a cost with no priced
-Turn reads Unpriced with no marker. Each table holds one native disclosure, `.usage-reasons`, "Why some
-figures are incomplete", in its caption or, for Parent items, which has no caption, directly above its scrolling
-region; it names only the reasons its rows hold, a table with none omits it, and its paragraphs wrap at the scroll
+Turn reads Unpriced with no marker. When rows have incomplete figures, the table caption holds one native disclosure,
+`.usage-reasons`, "Why some figures are incomplete". It names only the reasons its rows hold. Its paragraphs wrap at the scroll
 wrapper's visible width (`container-type: inline-size` on `.usage-table-wrap`), as do the caption's own lines, which stay
 at the wrapper's left edge when the table scrolls sideways. The view's counts sit in
-one summary line, `#usageQuality`, first in Data & privacy at the foot of Activity & Details, whose disclosure holds the
-full explanation. The equivalent-cost
+one summary line, `#usageQuality`, in Pricing & data. Expand the line for the full explanation when figures are incomplete. The equivalent-cost
 label shows once per card in the page text: in the card header, the Equivalent cost tile's caption, the cost trend's card
 subtitle, or Cost by model's View data table caption; Cost by model also draws it as a Chart.js subtitle in its canvas,
 which its copied image carries. A partial period's row header carries `.usage-period-partial`,
@@ -616,10 +608,8 @@ a block that joins the caption role, so the mark sits under the period name. `.u
 of short notes under the plot; it joins the caption role, wraps with `--space-1` and `--space-3` gaps and hides itself when
 empty. Each note is a `.usage-chart-note`, and an opened `.usage-reasons` takes the full row. The trend's full note lines
 are not on the canvas; `chartExportCanvas` draws them beneath the plot only in the exported image.
-Disclosure summaries keep the credential disclosure's fit-content summary, 24px minimum target, muted text and global keyboard focus ring. Parent items uses an 850px minimum table width inside its
-keyboard-scrollable wrapper so phone columns remain readable; its scope stays the full loaded dataset.
-Independent quality counts remain visible in neutral `--text` and may overlap. Repository rows reuse native buttons
-for drilldown; scoped work reuses the card, table, wrapping controls and table-scroll wrapper.
+Disclosure summaries keep the credential disclosure's fit-content summary, 24px minimum target, muted text and global keyboard focus ring.
+Independent quality counts use neutral `--text` and may overlap.
 
 **Usage comparison waterfall.** Use the existing card title, caption and empty-state patterns, with `--surface`
 and `--border` on the card. The plot keeps the standard chart palette in Omarchy. Use `--standard-surface` behind
@@ -637,14 +627,12 @@ CSS pixels and the global focus ring. Click, Enter and Space toggle the inline d
 amounts or their data status. Keep the marks static, escape text placed in markup and interpolate only finite
 numeric geometry into style attributes.
 
-**Usage rankings.** Repositories, the main thread against subagents, and agent types are ranked cost bars, costliest first. Each is an `ol.usage-rank` inside the table-scroll wrapper, named by a `.usage-rank-caption` that holds its one `.usage-reasons` disclosure. A row is its label and Turn figures, its exact cost on the right, then the bar. The fill shows the row's cost over the ranking's scale: the largest repository for repositories, and the larger thread for the two role rankings. The fill reads `--accent-text`, the text-grade accent, so it clears 3:1 against its `--standard-border` track and the card in both standard looks, which `tests/usage-view.spec.ts` measures. An unpriced row draws no track, and a lower-bound amount keeps its ≥ marker. A repository's label is its drilldown `.btn.btn-ghost`; it wraps rather than truncates, and its transparent `::after` covers the isolated row on `--z-local`, so a press anywhere on the row opens the drilldown. Agent-role labels are text. How sessions were started uses the same rows in fixed Desktop app, Launcher, Terminal, Unattributed order, with recorded tokens after the Turn count. It spans the Breakdowns grid, uses its heading to name the list and scales all bars from zero to the largest priced amount shown.
-
-**Usage repository flows.** The chart follows the matching disclosure and precedes the detail tables in Recorded usage
-in this period. The wide plot uses `--usage-flow-height` (220px), `--usage-flow-surface`, `--space-3` insets and endpoint
-width, and `--space-4` node gaps. Both bottom-aligned stacks share one token-to-thickness scale. Source totals sit with
-their direct labels. Destination totals show where the run has room. The source order starts with Codex, Claude Code and Antigravity,
-and the destination order is Matched to a PR, Unlinked branches, Other unlinked, then Default branch. The endpoint labels use plot ink and
-a surface-colour outline for legibility over ribbons.
+**Usage Token flow.** Overview’s Token flow card follows the takeaway strip. It draws recorded tokens from each tool
+to Merged PRs, In-flight PRs, Main / coordinator, Unlinked branches and Other using the held pull request read.
+The wide plot uses `--usage-flow-height` (220px), `--usage-flow-surface`, `--space-3` insets and endpoint width,
+and `--space-4` node gaps. Both stacks share one token-to-thickness scale. Source totals sit with their direct
+labels. Destination totals show where the run has room. Endpoint labels use plot ink and a surface-colour outline
+for legibility over ribbons.
 
 A wide plot places each native flow button over its proportional ribbon with a same-document SVG clip path. Hover or
 keyboard focus singles out one ribbon and its endpoints, and shows its route, count and share of source in a
@@ -653,15 +641,12 @@ and remains visible as the pointer moves into it. Escape dismisses inspection. K
 The button name carries the full route and exact recorded count with the Usage lower-bound treatment where needed.
 Its accessible description gives the share of source.
 
-Show flow list sits at the end of the heading row and exposes the same controls as full-size `.btn.btn-ghost` rows with exact counts, wrapping route names and
-outcome swatches. The list starts visible if a ribbon has no pointer area or the sources cannot be labeled. At 700px
-and below or with a coarse pointer, the plot gives way to a single column of buttons with outcome-coloured tracks
-scaled to the repository total. Pressed feedback persists until Clear flow selection or a scope change clears it.
+If a ribbon has no pointer area or the sources cannot be labelled, show the controls as full-size `.btn.btn-ghost`
+rows with exact counts, wrapping route names and outcome swatches. At 700px and below or with a coarse or absent
+pointer, use a single column of buttons with outcome-coloured tracks scaled to the recorded token total.
 The plot and controls have no animation.
 
-**Usage Token flow.** Overview's Token flow card follows the takeaway strip and draws each tool's recorded tokens into
-Merged PRs, In-flight PRs, Main / coordinator, Unlinked branches and Other, from the held pull request read only, on the
-repository flow plot, list and inspection above. Merged PRs takes `--usage-flow-text`, In-flight PRs and Main /
+Merged PRs takes `--usage-flow-text`, In-flight PRs and Main /
 coordinator `--usage-flow-muted`, and Unlinked branches, Other and each Other reason `--usage-flow-unknown`, on nodes,
 swatches and list tracks. Each source label adds its cost and share of recorded tokens. The plot grows past
 `--usage-flow-height` so each destination keeps a `--space-7` slot, and a destination label wraps within it. A
@@ -669,8 +654,7 @@ transparent `.usage-flow-pick` button over each source node and label, and each 
 tool, or clears the filter when it is the filtered tool; both keep the global focus ring, and the picks are absent from
 the list. The heading row's controls hold a `.btn.btn-ghost` Filtered badge that clears the Tool filter and the Show
 Other reasons toggle, which expands Other into its reasons inside the card. A list-mode button shows the lower-bound ≥
-mark alone, since its name already says "at least". Without a read the card says why and offers the recovery the
-repository overview offers.
+mark alone, since its name already says "at least". Without a read the card offers Pick a repository or Refresh pull requests now.
 
 **Usage daily chart.** Overview's daily chart follows Token flow: a full-width chart card titled Daily cost and merged PRs
 with its switch in the header controls, its notes row (`.usage-chart-notes`) and a closed View data disclosure. Each tool
@@ -714,9 +698,9 @@ The selected Turn's time, model and counts update in a polite live region. The p
 with `--space-2` block and `--space-5` inline gaps and `--space-3` below. Terms use `--fs-sm` and `--text-dim`;
 values use `--text` and tabular numerals. The first two values use `--fs-lg` and `--fw-semibold`, the rest
 `--fs-base` and `--fw-medium`. Thin samples use `.usage-view-empty`. Caveats use `.usage-view-sub`.
-The card holds two plots in `.usage-pr-plots`, 2-up and 1-up at 1100px and below, each titled with an `<h4>`
-`.card-title`: "By merge date" plots one mark per priced pull request at its merge instant and equivalent cost, and
-"Cycle time vs equivalent cost" plots the same marks at their hours from creation to merge. Each standard-height
+The two columns of `.usage-pr-plots` stack at 1100px and below. Cost per Merged PR (`<h3>`) plots each priced
+merge at its merge instant and Equivalent cost. Cycle Time vs Equivalent Cost (`<h4>`) plots the same requests at
+their hours from creation to merge. Both headings use `.card-title`. Each standard-height
 `.chart-wrap` sits in a `.usage-pr-plot` on `--standard-surface` with `--space-3` clearance for targets near its edges.
 Both use the time scatter's grid and type and a zero-based Equivalent cost (USD) axis; the first has a local Merge date
 axis, the second a zero-based Cycle time (hours) axis. On the first, the 50th and 85th percentile lines use dashed
@@ -731,45 +715,56 @@ square in `--usage-flow-codex` with Codex, a triangle in `--usage-flow-antigravi
 in `--usage-flow-muted` with Single tool, and the same circle ringed in `--usage-flow-muted` by a `box-shadow` with
 Multi-tool. The key adds a neutral hollow circle when a cost is a lower bound. The canvas marks take their primary
 tool's shape and ink, about `--space-3` across, with 2px outlines and transparent interiors for lower bounds. A pull
-request with more than one tool carries a halo: a ring of radius 8.5 and stroke 1.3 in `--usage-flow-muted` around
-its mark.
-A transparent native `.btn.btn-icon.usage-pr-dot` keeps a 24px box (`--space-5`) centred on each mark, with the global
-focus ring and shared hoverable `data-icon-tip`. The button and tip name the same pull request and cost, and on the
-cycle plot its cycle time. Marks never overlap: taken in pull request number order, a mark whose box would leave the
-chart area or meet a mark already placed is drawn at the nearest free 24px cell of the chart area instead, and when a
-mark finds no free cell every mark is placed again in the nearest free cell, none kept at its true point; its
-button and halo sit at the same display centre while its name and tip keep its true values. A plot whose chart area
-holds fewer cells than marks grows taller as it lays out until each mark has a cell; each render starts the plots at
-their CSS height. The closed `View plotted pull requests` disclosure precedes the plots. Each full-width
+request with more than one tool carries a halo of radius 8.5px and stroke 2px, split into equal arcs in the
+participating tools’ colours.
+
+A transparent native `.btn.btn-icon.usage-pr-dot` keeps a 24px box (`--space-5`) with the global focus ring
+and shared hoverable `data-icon-tip`. The button and tip name the request and cost, plus cycle time on the
+cycle plot. On every draw and resize centre each target and halo on the mark’s continuous Chart.js coordinates.
+Coincident marks share a centre and keep separate keyboard stops. Hovering a point shows `--ring-hover` on
+both its marks without changing the inspector. Leaving the point clears the hover and keeps the pinned selection.
+
+The closed `View plotted pull requests` disclosure precedes the plots. Each full-width
 `.btn.btn-ghost` inside lists the date, title, cost and tools, wraps long text, and provides the same action as a mark.
 Every route selects the request: its dots, row and Inspector show it, and focus stays where it was. The routes are a
 mark on either plot, its list entry, a quick pick, and a row's `button.linklike.usage-pr-inspect`, which sits after the
 row's link, reads "Inspect" with a visually hidden number, and is pressed for the selected request; a click on the row
 outside the link selects it too. The selected request's marks on both plots take `aria-pressed="true"` and the
-`--ring-selected` ring, and its row takes `--accent-tint`, as a focused row does.
-When the request is outside the current table, a spanning row header shows its link, state and reason within the visible table width.
-The Inspector, `#usagePrCostResult`'s last child, is a region in a 1px `--border` box with `--r-md` corners and
+`--ring-selected` ring, and its row takes `--selection-tint`. A focused row without selection keeps `--accent-tint`, and a hovered dot uses `--ring-hover`.
+When search or the percentile filter hides the selected row, a spanning row header shows the link and reason within the visible table width.
+The full-width Inspector sits below both plots and above the table when a merged request has matched usage. It is a region in a 1px `--border` box with `--r-md` corners and
 `--space-3` padding. Its quick picks are `.btn.btn-ghost.usage-pr-pick` buttons, Highest cost, Fastest and Latest, each
 naming its number and dropped when an earlier pick names the same request; a pressed pick takes `--ring-selected`.
 Empty, it says how to pick a request. Filled, a `<p>` holds the request's link beside the hint "Esc to close" and a
 `.btn.btn-ghost` "Close inspector", then a `dl` of quiet `--text-dim` terms in a grid of 7 columns, 4 at 1100px and 2 at
 560px and below; a figure that cannot be computed says why in its place. Escape in the cost card or the tables, or the
-close button, clears the selection and returns focus to the control that made it. A visually hidden polite status line
+close button, clears the selection and returns focus to the control that made it or, if unavailable, to the first plot title. A visually hidden polite status line
 says what the Inspector now shows.
-The plots' notes give the pricing qualification, coverage limitations and unmatched-work lines, with incomplete
-figures in the shared reason disclosure. Each empty state uses a `.usage-view-empty` line that names the next step.
+The plots’ notes distinguish matched Turns up to each merge from unmatched Turns in the selected range.
+Show the matching reasons under Why Turns matched no pull request and incomplete figures in the shared reason disclosure. Each empty state uses a `.usage-view-empty` line that names the next step.
+
+**Merged Pull Requests.** The table and Inspector share all merges with matched usage in the selected merge range.
+An all-unpriced merge has an Unpriced row and no plotted mark. Search pull requests (`#usagePrSearch`) matches
+title, number or tool. Show above 85th percentile combines with the search. A `role="status"` line gives the
+filtered count. Both filters leave the summary and plots intact.
 
 A sortable column head holds a `button.linklike.usage-sort` with `data-usage-sort` inside its `th`, in the head's own
 type, `--text-faint` with a 1px dotted underline at rest, `--text` on hover, and a 24px minimum target. Only the active
 column's `th` carries `aria-sort`; its button reads `--text` with no underline and shows the order as one `arrow-up`
 drawing, turned 180 degrees for descending. An inactive head keeps the arrow's space, hidden, so columns do not shift. On a
 left-aligned head the arrow stands before the label and on a numeric head after it. A table with nothing to sort keeps
-plain heads. The Branch field stacks its search input, its select and a `.usage-view-sub` status line (`role="status"`)
-in one `.mc-input`, and the pull request search field is an `.mc-input` of the same width above the table with the same
-status line; both inputs take the `.mc-input` surface, boundary and focus border and use a placeholder in `--text-dim`. The
-"Unlinked work by reason" summary is an ordinary `.usage-table` in its own scroll wrapper before the branch table, with
-its Reason as the row header. Its figures and the totals above stay whole while a search narrows the rows. Selecting
-a repository flow leaves its detail table and the whole-selection disclosure of pull requests without matched usage.
+plain heads.
+
+**Usage filters.** Align Repository, Branch and Compare in `.usage-scope-fields`, with the same single-line height
+as the Range controls. Branch is one editable `#usageBranch` combobox with a scrollable `.usage-repo-panel` holding
+a listbox, status and paging. The input keeps focus while the arrow keys move `aria-activedescendant`.
+The active `.board-switcher-pick` takes `--selection-tint` and `--ring-selected`. Typing narrows the list. Click or
+Enter applies an option. Escape or leaving the picker restores the committed value. All branches clears it.
+
+Compare uses a native select. Its selected label wraps in the `aria-hidden` text layer `#usageCompareValue`
+in `--font-mono` at `--fs-md`. Show the previous period as `Previous 30d (Jul 17 – Aug 15)` for a 30-day range
+starting August 16. Custom labels show both periods, A for Compare start and Compare end, B for the selected range.
+Update both labels when the dates change. For All time, show Previous period unavailable and Custom period unavailable.
 
 **Weekly subscription allowance.** Reuse the full-width Usage chart card, its notes row and the closed
 View data disclosure with a named Usage table. The card names its Range and Tool scope. Missing observation
@@ -778,8 +773,39 @@ accent fill and border, with a 1px dashed 100% line in standard chart text ink (
 percentage axis extends to show any readings above 100%. The visible notes name limit days and explain gaps.
 The data table shows the exact daily peak, reported reset times in local time, and limit status.
 
-**Usage page.** Source order sets the page order at all widths and for keyboard focus. Start with filters, the sub-view switch and tiles,
-and the comparison waterfall and table when enabled. One of three sub-views shows below them, picked with the `usageSwitch` named `usageSubviews` in the sub-nav (`#usageView[data-subview]`, never persisted): Overview shows the takeaway strip, Token flow, the daily chart, Weekly subscription allowance and the cost trend; Delivery & PRs shows the repository overview, cost per merged pull request and Work; Activity & Details shows the heatmap and Cost by model row (`#usageActivityTop`, the heatmap open in its own card with a Quiet to Peak key and a busiest-hour caption, and scrolling inside its `.flow-bar-viewport` region when narrow), largest sessions, Breakdowns and Data & privacy (`#usageDataPrivacy`, a `.usage-section` under an `<h3>` heading: the data-quality line, the price-list dates, Price sources, a row of the Pause tracking switch, Export usage file (JSONL) and Export filtered Turns (CSV), their one status line, telemetry settings and the delete step). Pause tracking is a `.btn-ghost` with `role="switch"`, on while Recording is paused and then painted as a pressed ghost button, shown and hidden with the start screen's Recording control. The row of Pause tracking and both Exports (`#usageDataActions`) and its status line clear and hide while the view shows a notice or failure with no figures, except that the no-Turns-yet notice keeps the row with Pause tracking and without either Export. When a summary paints, the row shows Export usage file again, and Export filtered Turns when the store holds any Turn. The sub-nav ends with `Pricing & data` (`#usagePricingBtn`, a ghost button with the `info` icon), shown in every sub-view: its `#usagePricingPop` dialog hangs from the sub-nav's right edge on `--z-popover` and holds only the price-list dates and a `Go to Data & privacy` button, which shows Activity & Details and focuses the section's heading. It opens like the Repository panel, focusing that button, and closes on Escape, an outside click and focus leaving it, handing focus back to its trigger. A section root names its sub-view with `data-usage-subview`, and one rule per sub-view in `04b-usage.css` hides the others. A jump to a control (`data-usage-focus`) first shows that control's sub-view. The takeaway strip is one `.usage-takeaway` sentence in `--fs-base` and `--text`: the merged token share (only from a held pull request read) and the peak day, joined by a semicolon, with an Inspect merged PRs ghost button that opens Delivery & PRs. The words sit in `.usage-takeaway-text`; when they state a dollar figure, one `.usage-cost-label` follows them, and a message that only gives a reason carries none. `.talking-preview` summaries in the view keep the `--space-6`
+**Usage page.** Source order sets the page and keyboard order at every width. Start with the shared filters,
+sub-view switch and four figures, then the comparison waterfall and table when enabled. The `usageSubviews`
+switch sets `#usageView[data-subview]` in memory. Each root names its sub-view with `data-usage-subview`.
+The rules in `04b-usage.css` show only the selected sub-view.
+
+- Overview holds the takeaway strip, Token flow, daily chart, Weekly subscription allowance and Cost trend.
+- Delivery & PRs holds the paired plots, their inspector and Merged Pull Requests.
+- Activity & Details holds Weekday × Hour Activity and Cost by model in `#usageActivityTop`, then Largest sessions.
+  The heatmap card has a Quiet to Peak key and busiest-hour caption. Its `.flow-bar-viewport` scrolls when narrow.
+
+For a selected repository, place the GitHub disclosure (`#usageGithubDetails`) beside Refresh pull requests.
+Keep Pricing & data (`#usagePricingBtn`, a ghost button with the `info` icon) at the right edge in every sub-view.
+Its `#usagePricingPop` dialog sits on `--z-popover` below the sub-nav, with `--space-3` padding, `--r-lg` corners,
+a maximum width of 560px and vertical scrolling at 50vh. It remains mounted when results change. Open it with
+focus on Data & privacy. Native disclosures start closed.
+
+| Disclosure | Contents |
+|---|---|
+| Data & privacy | Folder and name fields, Regenerate usage file, Pause tracking and the last run’s status in `#usageSettings` |
+| Repository paths | Paths for All repositories when results are available |
+| Quality counts | Reasons for incomplete figures, when present |
+| Token and pricing notes | Notes for the displayed results, hidden when empty |
+| Price sources | Plain-text addresses below the price-list dates |
+| Export usage | Export usage file (JSONL) and, when the store has Turns, Export filtered Turns (CSV) |
+| Exact output counts from Claude Code telemetry | Settings, copy button and privacy warning. Listener status sits outside the disclosure |
+| Delete usage data | The delete button, confirmation with initial focus on Cancel, and result |
+
+Pause tracking is a `.btn-ghost` with `role="switch"`, pressed while Recording is paused and hidden until the usage
+file starts. It shares `#usageDataStatus` with the exports. A notice or failure without figures hides `#usageDataActions`
+and leaves settings and deletion in reach. Escape cancels an open confirmation before it closes the popup. Closing
+by Escape, outside click or focus leaving the popup and trigger returns focus to the trigger if it was inside.
+
+**Usage takeaway and charts.** The takeaway strip is one `.usage-takeaway` sentence in `--fs-base` and `--text`: the merged token share (only from a held pull request read) and the peak day, joined by a semicolon, with an Inspect merged PRs ghost button that opens Delivery & PRs. The words sit in `.usage-takeaway-text`; when they state a dollar figure, one `.usage-cost-label` follows them, and a message that only gives a reason carries none. `.talking-preview` summaries in the view keep the `--space-6`
 minimum height. No chart canvas sits inside a closed disclosure. The cost trend's View data disclosure is a
 `.talking-preview` under its notes row, closed by default. Cost by model keeps the 280px holder as its floor and grows it to 176px plus, for each model, its tick's lines at Chart.js's 1.2 line height and 8px. Each tick wraps the model name after a hyphen, underscore, dot, slash or space, or inside a part too long for a line, into the room Chart.js leaves left of the plot, with no label skipped, so no name is cropped, then adds one money line: the model's equivalent cost, behind ≥ when a lower bound, and its share of the models' cost, as the Equivalent cost popover gives them. Its hover tip (`#usageCostByModelTip`) is HTML on the shared popup surface, hidden from assistive technology: the model and its money line, then a `.usage-kpi-table` of each token class with a `.usage-kpi-dot` in that class's bar colour and its cost and share in tabular columns. Its View data disclosure holds the same figures as a table, whose caption carries the equivalent-cost label and whose model names stay on one line, scrolling inside the table when longer than its room. The view paints its filters and top figures first and the sections below them one at a time after, holding `aria-busy="true"` on `#usageView` until the last has painted. Usage is the desktop's fifth view tab and has no Close: the sticky chrome is the view's one sticky bar and the view's title scrolls with the page.
 
@@ -870,10 +896,34 @@ No accordion, severity stripe, badge or finding-count contribution belongs to th
   `--focus-ring` shows, so no form control suppresses that ring on keyboard focus, because the accent border alone is
   too close to the resting edge to signal focus. `tests/accessibility.spec.ts` pins both. Named exceptions: an open
   rename's accent edge (`.snapshot-name-input`) and the active states `.whatif-active` and `.group-active`.
+- **Quality on Now.** Keep the heading, selected dates, delivered count and **Data coverage** ghost button in a
+  wrapping row. Below it, place the chart on the left and a two-by-two tile grid on the right (`1.14fr 1fr`).
+  Stack the chart above the tiles at 1100px and use one tile per row at 560px. Both grids use `--space-3` gaps.
+  Give each chart and tile a `--surface` background, 1px `--border`, `--r-sm` corners and `--space-4` padding.
+  Tiles use a neutral 2px `--text-faint` top stripe, the shared tabular figure and a dim caption.
+- **Quality tiles.** In reading order, **Open bugs now** pairs its count with a workflow category strip where
+  available, **Bugs closed** with up to 12 recent weekly bars, then **Bug rate** and **Returned** with rings for
+  [coverage](METRICS.md#bug-rate-and-returned-coverage) when measurable. Use the Engineering bars and rings at
+  `--fs-3xl` height. Keep each native `.kpi-tile-action` and its info button or
+  **Partial** interactive chip as separately focusable siblings. Give the tile action a visible ring around the whole tile.
+- **Quality chart and detail.** The pressed segment selects **Weekly** flow bars or the **Backlog** line with
+  `--accent-4` points and no series legend. Keep chart info and **List weeks** in the title row. Both series,
+  the line and the week list open the same week in the shared detail panel. Show the status chart and **List
+  statuses** only inside **Open bugs now** when there are statuses to plot. Replacing or closing the panel
+  returns its chart to the hidden holder. Print the selected flow chart and tiles without the panel or status chart.
+- **Engineering flow strip.** Group native tile actions on one `--surface` with 1px `--border` dividers and
+  `--r-lg` outer corners. Use a compact label, tabular value, dim caption and an inset `--focus-ring`.
+  Keep three or four equal columns above 1100px, two at 1100px (an odd last action spans both) and one at 560px.
+  Production delivery uses a separate heading and four individually bordered actions at the same breakpoints.
+  Coverage and inactive explanations use ghost buttons. Each action opens its evidence in the detail panel.
+- **Engineering microvisuals.** Fit labelled bars in an 88 × 30px area that can shrink to 42px wide.
+  Scale heights to the largest observation and keep zero at zero. Use `--accent-4`, with a faded, diagonally
+  striped fill for partial weeks. A 32px ring repeats the clean percentage against `--border` and stays hidden
+  from assistive technology. Keep unavailable figures and unmeasured tiles free of illustrative graphics.
 - **Themed `<select>`.** A themed single-choice select carries token-styled surface/border/radius/font, a
   `:focus` accent border, and `appearance:none` with the per-theme `--select-caret` chevron from the shared
-  rule in `src/style/03a-controls.css`; a new themed select joins that rule, as the Review Response Time, Change Lead Time and
-  Deployment Frequency cards' `.engineering-repository-select` does with the sprint-length picker's chrome, and a long
+  rule in `src/style/03a-controls.css`; a new themed select joins that rule, as the Engineering flow and Production delivery
+  headings' `.engineering-repository-select` does with the sprint-length picker's chrome, and a long
   repository name shrinks that select to the header's room and is cut with an ellipsis. The token bakes each theme's
   `--text-dim` hex into its SVG, because a `data:` URI image cannot read `currentColor` or `var()`, so a
   `--text-dim` change updates the caret in the same edit. Each group sets its own `background-position` inset
@@ -921,10 +971,10 @@ The documented widths, each written as an inclusive `max-width` query:
 |---|---|
 | 560px | The Filters drawer goes full width, still starting below the sticky chrome as it does at every width (reading the measured `--chrome-h`, never a pixel constant); the view opening spans the full width and every headline card is one full strip width; the view tabs hide their icons so every label shows whole |
 | 640px | The per-group scatter small multiples (`.sm-grid`) go one column |
-| 700px | Header reflow, 16px gutters (`var(--space-4)`, pinned by `tests/responsive-narrow.spec.ts`), and [narrow-screen chart layout](ARCHITECTURE.md#charts-and-interaction); the view opening stacks, with Previous and Next right-aligned under the question; the Usage top figures and repository flow buttons go one column; the Aging chart's gutter holds ranks only and its band key shows |
+| 700px | Header reflow, 16px gutters (`var(--space-4)`, pinned by `tests/responsive-narrow.spec.ts`), and [narrow-screen chart layout](ARCHITECTURE.md#charts-and-interaction); the view opening stacks, with Previous and Next right-aligned under the question; the Usage Token flow buttons go one column; the Aging chart's gutter holds ranks only and its band key shows |
 | 860px | The Coach guides library becomes the grouped accordion; the CSS rule and `coachNarrowGuidesMedia` in `src/script/07b-coach.js` stay the same width |
 | 1000px | The per-group scatter small multiples (`.sm-grid`) cap at two columns |
-| 1100px | The wide layout turns narrow: the card grid (`.grid`) goes single-column, and each cluster and tile set switches to the layout its own rule sets at this width; the Usage Work tiles go two-up; headline figures retain native horizontal overflow |
+| 1100px | The wide layout turns narrow: the card grid (`.grid`) goes single-column, and each cluster and tile set switches to the layout its own rule sets at this width; the Usage top figures go two-up and the pull request plots stack; headline figures retain native horizontal overflow |
 | 1180px | Labelled actions in the header and the view-mode strip hide their `.sb-label` text and go icon-only, except Tools; grouped Tools actions retain full captions |
 | 1400px | The Monte Carlo grid (`.montecarlo-grid`) and the scatter-plus-histogram grid inside the Lead Time and Cycle Time cards (`.lt-grid`) go single-column |
 
@@ -942,7 +992,7 @@ sits on the breakpoint ladder") pins the ladder and goes red on any other width 
 - Phone header rules live inside the existing `@media (max-width: 700px)` block. The wordmark is 26px at every
   width, so there is no phone override to leak, and the icon-only action rule starts at 1180px rather than 700px
   because the row also carries the view tabs.
-- Closed phone chrome keeps the maintained budgets in `tests/mobile-header-budget.spec.ts`: phone header at most
+- Closed phone chrome keeps the maintained budgets in `tests/responsive-narrow.spec.ts`: phone header at most
   165px, desktop header at most 90px, phone strip at most 100px and combined sticky chrome at most 33% of the
   viewport. Revealing existing gated actions adds no extra strip row. Tools and direct controls remain reachable down to 320px. Final production
   screenshots and measured closed-chrome comparison belong to the pull request evidence, identified by dataset,
@@ -952,8 +1002,7 @@ sits on the breakpoint ladder") pins the ladder and goes red on any other width 
   rail's title and tabs (`.connect-source-rail-content`) stick, so the capped row scrolls the pane under them; in a
   short window, where the page scrolls, they stick below `--chrome-h`. The card and the drop zone use
   `overflow: clip`, which unlike `hidden` makes no scroll box for the rail to stick to. Each pane state fills
-  exactly one action: the Jira and GitHub panes through `watchConnectSourceNextStep` in
-  `src/script/01-live-connect.js`, the Usage pane with its one Regenerate. Every other action is a ghost, and Copy
+  exactly one action, through `watchConnectSourceNextStep` in `src/script/01-live-connect.js`. Every other action is a ghost, and Copy
   diagnostics is `.linklike` at `--fs-sm`. Its
   supported minimum is the desktop window's `minWidth` of 900px in `src-tauri/tauri.conf.json`. At that width the
   GitHub repository chooser, its list and its Load action stay inside the card at 426px wide, measured in Chromium,

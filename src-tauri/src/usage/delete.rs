@@ -1,8 +1,10 @@
 // Delete usage data: removes the store, its `-wal` and `-shm`, and the telemetry spool from the app
-// data folder, and nothing else. `usage.jsonl` stays as the backup and `usage-migrated.json` stays so
-// the backup is never migrated again.
+// data folder, and no other file. It first writes the empty `usage-deleted`: until Regenerate is
+// pressed, no log is read again and no `usage.jsonl` restored later is migrated. A successful Press
+// renames that file to `usage-delete-ended`, and nothing removes it. `usage.jsonl` stays as the
+// backup and `usage-migrated.json` stays so the backup is never migrated again.
 
-use super::database::{MARKER_FILE, STORE_FILE};
+use super::database::{DELETED_FILE, MARKER_FILE, STORE_FILE};
 use super::failure::UsageFailure;
 use super::single_flight;
 use super::store::USAGE_FILE;
@@ -12,6 +14,7 @@ use std::io;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
+use crate::jira_credentials::establish_restore_block;
 use crate::telemetry::{TelemetryListener, SPOOL_FILE};
 use serde::Serialize;
 
@@ -40,10 +43,11 @@ pub(crate) fn delete_usage_data(
 }
 
 // `remove` removes one regular file, a test seam. A backup path with no regular
-// `usage-migrated.json` refuses before anything changes, since a missing store would let
-// `usage.jsonl` migrate again. The listener is closed before any removal and left closed after it,
-// success or failure: only a later regenerate or Recording set to On starts it, so nothing appends
-// to the spool path this run examined.
+// `usage-migrated.json` refuses before anything changes, since a missing store would let the next
+// Regenerate migrate `usage.jsonl` again, and so does a `usage-deleted` that cannot be written and
+// synced, since the delete would then go unrecorded. The listener is closed before any removal and
+// left closed after it, success or failure: only a successful Press of Regenerate starts it again, so
+// nothing appends to the spool path this run examined.
 pub(crate) fn delete_usage_data_with(
     lock: &Mutex<()>,
     data_dir: &Path,
@@ -57,6 +61,10 @@ pub(crate) fn delete_usage_data_with(
         if backup != Backup::Missing && !marked {
             return Err(UsageFailure::UsageMigrationPending);
         }
+        // On Windows the helper needs the folder; on Unix it creates and syncs it.
+        #[cfg(windows)]
+        fs::create_dir_all(data_dir).map_err(|_| unrecorded())?;
+        establish_restore_block(&data_dir.join(DELETED_FILE)).map_err(|_| unrecorded())?;
         telemetry.pause();
         let removed = remove_files(data_dir, &remove);
         telemetry.resume();
@@ -65,6 +73,12 @@ pub(crate) fn delete_usage_data_with(
         telemetry.record_join(0, 0);
         Ok(UsageDeleted { removed, backup })
     })
+}
+
+fn unrecorded() -> UsageFailure {
+    UsageFailure::Io {
+        error: "Other".to_string(),
+    }
 }
 
 fn backup(path: &Path) -> Backup {

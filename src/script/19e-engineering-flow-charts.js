@@ -135,3 +135,25 @@ function renderDeploymentFrequencyChart(view) {
   });
   if (resetScroll) /** @type {HTMLElement} */ (chart.canvas.closest('.flow-bar-viewport')).scrollLeft = 0;
 }
+
+// The strip repeats the inspector's observations. An empty slot is a real zero.
+/** @param {number[]} values @param {string} label @param {boolean[]} [partial] */
+function engineeringBars(values, label, partial = []) {
+  if (!values.length) return '';
+  const max = Math.max(...values);
+  return html`<span class="engineering-bars" role="img" aria-label="${label}">${values.map((value, index) =>
+    html`<span class="${partial[index] ? 'partial' : ''}" style="height:${max ? value / max * 100 : 0}%"></span>`)}
+  </span>`;
+}
+
+/** @param {number} percent */
+function engineeringRing(percent) {
+  return html`<span class="engineering-ring" aria-hidden="true" style="background-image:conic-gradient(var(--accent-4) ${percent}%, var(--border) 0)"></span>`;
+}
+
+/** @param {HTMLElement} body */
+function resizeEngineeringCharts(body) {
+  for (const canvas of body.querySelectorAll('canvas')) {
+    Chart.getChart(canvas)?.resize();
+  }
+}

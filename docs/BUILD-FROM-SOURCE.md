@@ -59,7 +59,9 @@ Run all commands from the repository root unless noted otherwise.
    npm run tauri:build
    ```
 
-   `npm run tauri:build` minifies and top-level-mangles the frontend into `dist/index.html`, stages only the allowed assets, and compiles release bundles under `src-tauri/target/release/bundle/<format>/` for your current operating system:
+   **Connect with Jira** needs two build settings, `FLOWGAUGE_JIRA_RELAY_URL` and `FLOWGAUGE_JIRA_CLIENT_ID`, which name a sign-in relay and Atlassian app you run; [Self-host the Jira sign-in relay](SELF-HOSTED-JIRA-RELAY.md) sets them up. Leave both unset if you do not need it: the build works, **Connect with Jira** is refused, and connecting to Jira with an email and API token, CSV upload and GitHub all still work. `npm run tauri:dev` follows the same rule.
+
+   `npm run tauri:build` minifies the frontend into `dist/index.html`, stages only the allowed assets, and compiles release bundles under `src-tauri/target/release/bundle/<format>/` for your current operating system:
    - **macOS**: emits `.app` and `.dmg` bundles for your host architecture (for example Apple Silicon `aarch64`). To build a **Universal** (Intel + Apple Silicon) macOS bundle, add the Intel target from inside `src-tauri/` so it installs onto the pinned toolchain, then build from the repository root:
      ```bash
      cd src-tauri && rustup target add x86_64-apple-darwin
@@ -119,8 +121,9 @@ Local source builds are unsigned (macOS `.app` bundles are only ad-hoc signed). 
 
 | Symptom or refusal | Cause | How to recover |
 |---|---|---|
-| Release build refuses missing, unminified, or unmangled frontend | The release guard fails closed whenever `dist/index.html` is absent, still contains HTML comments, or was not top-level-mangled | Always build release bundles with `npm run tauri:build`. Never distribute a `tauri build --debug` bundle: debug bundles embed raw source and bypass the release guard. |
+| Release build refuses a missing or raw frontend | The release guard fails closed whenever `dist/index.html` is absent or still contains HTML comments | Always build release bundles with `npm run tauri:build`. Never distribute a `tauri build --debug` bundle: debug bundles embed the raw page and bypass the release guard. |
 | Cargo fails to compile `time 0.3.48` (conflicting `From` implementations) | A blanket `cargo update` upgraded `time` past its pinned `0.3.47` lockfile version | Inside `src-tauri/`, run `cargo update time --precise 0.3.47`, then re-run `npm run tauri:build`. |
+| **Connect with Jira** says "This copy of Flowgauge was built without Atlassian sign-in. Connect with email + API token instead." | The build had neither `FLOWGAUGE_JIRA_RELAY_URL` nor `FLOWGAUGE_JIRA_CLIENT_ID` set | Connect with an email and API token, or [set up your own relay](SELF-HOSTED-JIRA-RELAY.md) and rebuild with both settings. |
 | Linux window opens blank or flickers | WebKitGTK GPU or compositor interaction (especially on NVIDIA) | Work through these fixes in order until rendering is clean: (1) on NVIDIA, verify kernel parameter `nvidia_drm.modeset=1`; (2) launch with `__NV_DISABLE_EXPLICIT_SYNC=1`; (3) launch with `WEBKIT_DISABLE_DMABUF_RENDERER=1` (slower rendering); (4) as a last resort, launch with `WEBKIT_DISABLE_COMPOSITING_MODE=1`. |
 | Double-clicking the window header does not maximise on Omarchy / Hyprland | Hyprland tiles windows and suppresses app maximise requests (`suppress_event = "maximize"`), so Flowgauge shows a close-only bar | Use Hyprland's or Omarchy's own window-maximise shortcut instead. |
 | Saved Jira or GitHub sign-ins do not persist across restarts on Linux | The desktop session exposes a temporary rather than persistent Secret Service keyring collection | Configure a persistent Secret Service collection (such as a persistent GNOME Keyring collection) so saved sign-ins survive daemon restarts. |

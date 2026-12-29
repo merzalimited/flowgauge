@@ -12,10 +12,10 @@
   }
   .connect-source-rail {
     padding: var(--space-3);
-    background: var(--surface-2); border-right: 1px solid var(--border);
+    background: var(--inset); border-right: 1px solid var(--border);
   }
-  /* The title and tabs stick while the pane scrolls: the capped row in a tall window, the page
-     below the sticky header in a short one. The rail column still runs the card's full height. */
+  /* The title and tabs stick in the capped row or below the sticky header when the page scrolls.
+     The rail column still runs the card's full height. */
   .connect-source-rail-content {
     display: flex; flex-direction: column; gap: var(--space-1);
     position: sticky; top: calc(var(--chrome-h, 0px) + var(--space-3));
@@ -27,7 +27,7 @@
     padding: var(--space-2); background: transparent; border: 0; border-radius: var(--r-md);
   }
   .connect-source-tab:hover { background: rgb(var(--wash-rgb) / 0.03); }
-  .connect-source-tab[aria-selected="true"] { background: var(--surface); box-shadow: var(--stripe-start); }
+  .connect-source-tab[aria-selected="true"] { background: var(--surface); box-shadow: var(--stripe-selected); }
   .connect-source-tab:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
   .connect-source-name { font-weight: var(--fw-semibold); color: var(--text); }
   .connect-source-name, .connect-source-heading { display: flex; align-items: center; gap: var(--space-2); }
@@ -35,8 +35,7 @@
   .connect-source-heading .icon { width: 20px; height: 20px; }
   .connect-source .icon:has(use[href="#icon-github-mark"]) { color: var(--github-mark-color); }
   .connect-source-caption { font-size: var(--fs-sm); color: var(--text-dim); line-height: var(--lh-snug); }
-  /* Top padding matches the rail's so the pane heading lines up with the rail title; the saved
-     height keeps the Jira panel inside the connect row at 892px of page. */
+  /* Matching the rail's top padding aligns both headings and gives the Jira panel room in the capped row. */
   .connect-source-pane { padding: var(--space-3) var(--space-4); min-width: 0; }
   .live-connect h3 { margin: 0 0 var(--space-1); font-size: var(--fs-lg); }
   #liveConnectSignIn[hidden], #liveConnectedRow[hidden] { display: none; }
@@ -50,6 +49,7 @@
   .live-credential-saved summary:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
   .live-credential-saved p { margin: var(--space-1) 0 0; }
   .live-connect-sub { margin: 0 0 var(--space-3); font-size: var(--fs-sm); color: var(--text-dim); line-height: var(--lh-normal); }
+  #githubProjectName { overflow-wrap: anywhere; }
   .live-connect-form { display: flex; flex-direction: column; gap: var(--space-2); }
   .live-connect-form input {
     width: 100%; box-sizing: border-box;
@@ -84,10 +84,6 @@
     background: var(--accent); border-radius: var(--r-pill);
     transition: width var(--dur-base) var(--ease);
   }
-  /* Light mode: --accent (#6c91c2) on the light --border track is ~2.1:1 (fails WCAG
-     1.4.11's 3:1 for a non-text indicator); the darker --accent-text (#3a5f8c) clears it.
-     Dark mode keeps --accent (~3.9:1 on the dark track, passes). */
-  [data-theme="light"] .live-progress-fill { background: var(--accent-text); }
   .live-progress-indeterminate .live-progress-fill {
     width: 35%;
     animation: liveProgressSlide var(--dur-sweep) var(--ease) infinite;
@@ -125,11 +121,10 @@
   .live-refresh-dock .live-connect-status:empty { display: none; min-height: 0; margin-top: 0; }
   .live-refresh-dismiss { margin-top: var(--space-2); }
   .live-refresh-reconnect, #liveRefreshUseToken { margin-right: var(--space-2); }
-  /* Desktop cards use natural flow so cached recovery and short windows scroll as one page.
+  /* Desktop cards use natural flow so cached recovery and short or narrow windows scroll as one page.
      The ghost chart stays behind the card at the drop zone's floor. */
   body:not(.has-data) .empty-state:has(.live-connect) { position: relative; }
-  /* Card present (desktop): top-align the copy so the hero + the Load-sample / Upload-CSV
-     CTAs stay anchored at the top, clear of the floating card. */
+  /* Keep the headline above the connector stack when it floats over the chart. */
   body:not(.has-data) .empty-state:has(.live-connect) h2 { margin-top: var(--space-4); }
   /* The drop zone clips without scrolling, so the rail sticks to the page; as a flex item it must not
      shrink to the viewport and clip the in-flow card. */
@@ -139,11 +134,13 @@
     width: min(672px, 100%); z-index: var(--z-local);   /* the 640px card, the padding below, and the 24px themed bar
                                               the row takes when it scrolls; without it the scrollbar would
                                               narrow the card */
-    display: flex; justify-content: center; align-items: flex-start;
+    display: flex; flex-direction: column; align-items: center; gap: var(--space-2);
     animation: none;   /* the storefront-rise keyframe animates transform, which would fight the positioning */
     padding: var(--space-1); box-sizing: border-box;   /* the card's shadow must fit within this padding:
                                                          the scroll box clips anything beyond it */
   }
+  .connect-secondary-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--space-3); background: var(--surface); border-radius: var(--r-md); }
+  .connect-secondary-actions .btn { min-block-size: var(--space-5); }
   /* Auto margins centre without fighting storefront-rise's transform. The absolute width
      subtracts the padding box's 40px sides to retain the chart's in-flow width. */
   body:not(.has-data) .empty-state:has(#liveConnectStack) .empty-state-chart {
@@ -151,10 +148,8 @@
     width: min(900px, calc(100% - 80px));
   }
   body:not(.has-data) .empty-state #liveConnectStack :is(.live-connect-status, button, input, select) { scroll-margin-bottom: var(--space-4); }
-  /* Tall uncached windows cap long board lists below the hero except while history confirmation is open. */
-  @media not all and (max-height: 891px) {
-    /* The view tab strip shows on the desktop start screen; the band below the drop zone gives back its 48px. */
-    body:not(.has-data) main:has(#liveConnectStack) { padding-bottom: var(--space-6); }
+  /* Tall, wide uncached windows cap long board lists below the hero except while history confirmation is open. */
+  @media (min-width: 701px) and (min-height: 892px) {
     body:not(.has-data) .empty-state:has(#liveConnectStack):not(:has(#reloadCachedBtn)):not(:has(#github-continuation-preview:not([hidden]))) { flex: 1; padding-bottom: 0; }
     body:not(.has-data) .empty-state:has(#liveConnectStack):not(:has(#reloadCachedBtn)):not(:has(#github-continuation-preview:not([hidden]))) #liveConnectStack {
       --lc-top: clamp(264px, 30%, 392px);

@@ -1,9 +1,3 @@
-// Quality cluster: the bug snapshot, the bug flow and the Quality-signal cards.
-
-// Inner markup for the two Quality-cluster chart cells. The cluster's shell in
-// the Now pane ships with EMPTY cells (renderDashboard), so renderQualityKPIs'
-// restore guards create the supported canvases on first render and after a tracking
-// gap clears. Repository status snapshots keep a static source explanation instead.
 function bugSnapshotInnerHTML() {
   if (state.githubRepository) return html`<div class="quality-chart-title">Open bug backlog by status</div><p class="card-empty">${GITHUB_REPOSITORY_NO_STAGES}</p>`;
   const tip = 'Every bug open right now, by status: today’s quality backlog. A tall To Do stack is unstarted defect debt piling up. Click a status bar to list those bugs and clear the oldest first. Deliberately ignores the date filter (an old bug still open is still your problem) and the Issue Type filter, like the rest of this cluster.';
@@ -21,23 +15,28 @@ function bugSnapshotInnerHTML() {
     <div class="chart-wrap"><canvas id="bugStatusChart" role="img" aria-label="Open bugs by status: count of currently-unresolved bugs in each workflow status."></canvas></div>`;
 }
 function bugFlowInnerHTML() {
-  const tip = 'Bugs opened vs closed over time. Opened persistently above closed means the bug backlog is growing and quality debt is accumulating. Widen or clear the date range to see more history. If opened stays above closed, hold new bug intake until the gap closes.';
   return html`
     <div class="quality-chart-title">
-      Bugs opened vs closed over time
-      <button class="btn btn-ghost btn-icon info-btn" data-tip="${tip}" type="button" aria-label="About the bug flow chart"></button>
+      <span id="bugChartTitle">Bugs opened vs closed</span>
+      <button class="btn btn-ghost btn-icon info-btn" data-kpi-action="quality-flow" type="button" aria-label="About the bug flow chart"></button>
+      <div class="period-toggle" role="group" aria-label="Bug chart">
+        <button type="button" data-quality-mode="weekly" aria-pressed="true" class="active">Weekly</button>
+        <button type="button" data-quality-mode="backlog" aria-pressed="false">Backlog</button>
+      </div>
+      <button type="button" id="bugWeeks" class="btn btn-ghost chart-list-btn" hidden>List weeks</button>
     </div>
     <div class="card-subtitle" id="bugChartSubtitle"></div>
+    <div class="card-subtitle" id="bugChartScope"></div>
     <div class="chart-wrap flow-bar-frame">
       <div class="flow-bar-legend">
-        <button class="btn btn-ghost" type="button" data-flow-series="0" aria-pressed="true"><span class="flow-bar-swatch" style="background:var(--p95)" aria-hidden="true"></span><span class="flow-bar-label">Opened</span></button>
-        <button class="btn btn-ghost" type="button" data-flow-series="1" aria-pressed="true"><span class="flow-bar-swatch" style="background:var(--p50)" aria-hidden="true"></span><span class="flow-bar-label">Closed</span></button>
+        <button class="btn btn-ghost" type="button" data-flow-series="0" aria-pressed="true"><span class="flow-bar-swatch" style="background:var(--chart-opened)" aria-hidden="true"></span><span class="flow-bar-label">Opened</span></button>
+        <button class="btn btn-ghost" type="button" data-flow-series="1" aria-pressed="true"><span class="flow-bar-swatch" style="background:var(--chart-closed)" aria-hidden="true"></span><span class="flow-bar-label">Closed</span></button>
       </div>
       <div class="flow-bar-viewport" role="region" aria-label="Bugs opened versus closed chart" tabindex="0" aria-describedby="bugFlowHint">
         <div class="flow-bar-plot"><canvas id="bugChart" role="img" aria-label="Bugs opened versus closed over time."></canvas></div>
       </div>
       <p class="flow-bar-hint" id="bugFlowHint">Wide date ranges scroll horizontally. Focus the chart and use Left or Right Arrow, or drag the scrollbar.</p>
-      <p class="flow-bar-print-note">Full-range overview. For individual daily bars in dense charts, use the interactive dashboard.</p>
+      <p class="flow-bar-print-note">Full-range overview. For individual weeks in dense charts, use the interactive dashboard.</p>
     </div>`;
 }
 
@@ -72,26 +71,29 @@ function reviewRoundsEntryText(result, sourceLabel, repository) {
   return `Unavailable: ${why}`;
 }
 
-// Populates the Open/Closed stat strip in the Quality cluster, and when the
-// dataset carries too few bugs to evaluate at all, collapses the cluster to an
-// inline coaching note. Two temporal lenses share this cluster, deliberately:
-//   • windowed (getFilteredRowsExcept) — the date filter applies. Drives the
-//     "Closed" count and the opened-vs-closed flow chart, both FLOW measures.
-//   • all-time (getFilteredRowsIgnoringDate) — the date filter is ignored.
-//     Drives the "Open now" count and the by-status backlog snapshot, both STOCK
-//     measures: what's unresolved right now, which a historical window must not
-//     hide. (Previously "Open" was windowed, so a recent date range silently
-//     dropped older still-open backlog bugs — the bug this feature fixes.)
-// Both lenses ignore the Issue Type filter so Type = Story doesn't blank the cluster.
 /**
  * The CI figure as its notes read it: a note naming a field is shown only under the reason whose result carries it.
  * @typedef {ReturnType<typeof computeQualityFigures>} QualityFigures
  * @typedef {Omit<QualityFigures, 'ci'> & {ci: Extract<QualityFigures['ci'], {numerator: number}> & {logins?: string[]}}} QualitySignalFigures
  */
-function qualitySignalsHtml() {
+function qualitySelection() {
   const selected = getFilteredRowsIgnoringDate('type');
   const githubMarker = state.githubRepository || state.githubProject;
-  let { context, result, bugRate, reviews, reverts, ci } = /** @type {QualitySignalFigures} */ (computeQualityFigures(selected, state.dateRange, {
+  const bugs = selected.filter(isBug);
+  const coverage = chartCoverageBounds('bugs', Math.min(earliestDateMs(bugs, row => row.created),
+    earliestDateMs(bugs.filter(row => isCompleted(row)), getCompletionDate)));
+  // The dataset endpoint is an observed event. Convert it to an exclusive bound without extending a selected TO.
+  // A cancelled bug's Resolved counts here only, because datasetCoverageEnd also feeds the forecasts.
+  const nowMs = Date.now();
+  let reachMs = datasetCoverageEnd(nowMs)?.getTime() ?? -Infinity;
+  for (const row of state.rows) {
+    const resolvedMs = row.resolved?.getTime() ?? NaN;
+    if (isBug(row) && isCancelled(row) && resolvedMs > reachMs) reachMs = resolvedMs;
+  }
+  if (Number.isFinite(reachMs)) coverage.cutoffMs = Math.min(reachMs, state.dateRange.to ? +state.dateRange.to : Infinity, nowMs) + 1;
+  /** @type {QualityDependencies} */
+  const dependencies = {
+    coverage,
     completedRowsOf: getCompleted,
     isCompleted,
     isCancelled,
@@ -101,9 +103,25 @@ function qualitySignalsHtml() {
     stageIndexOf: state.stageIndexOf,
     categoryOf: status => state.statusCategoriesById[status] || null,
     bugPredicate: isBug,
+    keylessBugs: state.keylessRows.filter(isBug),
+    members: githubEngineeringMembers(state),
     ciPermissions: /** @type {QualityCiPermissions|null|undefined} */ (githubMarker?.ciPermissions),
     ciBudgetReset: githubMarker?.ciBudgetReset,
-  }));
+  };
+  return { selected, dependencies };
+}
+
+function selectedBugFlow() {
+  const { selected, dependencies } = qualitySelection();
+  return qualityBugFlow(selected, state.dateRange, dependencies);
+}
+
+function qualitySignalsHtml() {
+  const { selected, dependencies } = qualitySelection();
+  const githubMarker = state.githubRepository || state.githubProject;
+  const figures = /** @type {QualitySignalFigures} */ (computeQualityFigures(selected, state.dateRange, dependencies));
+  const { context, bugRate, reviews, reverts, ci, history, flow } = figures;
+  let { result } = figures;
   const scope = state.dateRange.from || state.dateRange.to
     ? `${state.dateRange.from ? formatScopeDate(state.dateRange.from) : 'earliest record'} to ${state.dateRange.to ? formatScopeDate(state.dateRange.to) : 'latest record'}`
     : 'All available history';
@@ -134,16 +152,21 @@ function qualitySignalsHtml() {
       'malformed-history': 'Some transition rows are malformed. Correct the transition export or reload the source.',
       'partial-history': 'Status history has a gap before delivery. Correct the transition export or reload the source.',
       'unknown-stage': 'A move uses a stage outside the configured workflow. Review the stage editor and reload the source if history is incomplete.',
-    })[/** @type {string} */ (returned.reason)] || `${returned.numerator} of ${returned.denominator} delivered item${returned.denominator === 1 ? '' : 's'} moved backward before first delivery. Earlier returns count in the delivery window; reopens after delivery do not. Stage order follows the configured workflow.`;
+    })[/** @type {string} */ (returned.reason)] || `${returned.numerator} of ${returned.denominator} delivered item${returned.denominator === 1 ? '' : 's'} moved backward before first delivery.`;
     bugNote = ({
       'no-deliveries': noDeliveriesNote,
-      'unknown-type': state.githubRepository
-        ? `Issue Type is missing or conflicting for work that may have been created in this window. Give those issues a single recognized type label, such as bug, then reload the ${/** @type {{kind?: 'repositories'}} */ (state.githubRepository).kind === 'repositories' ? 'repositories' : 'repository'}.`
-        : IS_DESKTOP
-          ? 'Issue Type is missing for work that may have been created in this window. Restore issue types or map GitHub type labels, then reload the source.'
-          : 'Issue Type is missing for work that may have been created in this window. Restore issue types, then reload the export.',
+      'unknown-type': figures.intake.undated.some(row => !row.type?.trim())
+        ? 'An item without an issue type has no Created date. Restore issue types and Created dates, then reload the source.'
+        : state.githubRepository
+          ? `Issue Type is missing or conflicting for work that may have been created in this window. Give those issues a single recognized type label, such as bug, then reload the ${/** @type {{kind?: 'repositories'}} */ (state.githubRepository).kind === 'repositories' ? 'repositories' : 'repository'}.`
+          : IS_DESKTOP
+            ? 'Issue Type is missing for work that may have been created in this window. Restore issue types or map GitHub type labels, then reload the source.'
+            : 'Issue Type is missing for work that may have been created in this window. Restore issue types, then reload the export.',
       'missing-bug-created': 'A known bug has no Created date. Restore Created dates and reload the source.',
     })[/** @type {string} */ (intake.reason)] || `${intake.numerator} ${intake.numerator === 1 ? 'bug' : 'bugs'} created in this window / ${intake.denominator} delivered item${intake.denominator === 1 ? '' : 's'}. Intake and delivery use separate dates, so this rate can exceed 100%.`;
+  }
+  if (state.githubProject && result?.reason && history.missing.length) {
+    note = note.split('. ')[0] + '. Reload the Project with complete Status history and review the configured stages.';
   }
   if (state.githubRepository) { result = null; note = GITHUB_REPOSITORY_NO_STAGES; }
   const combinedRepositories = /** @type {{kind?: 'repositories'}|null} */ (state.githubRepository)?.kind === 'repositories';
@@ -186,9 +209,8 @@ function qualitySignalsHtml() {
   /** @param {number} count @param {string} noun */
   const plural = (count, noun) => `${count} ${noun}${count === 1 ? '' : 's'}`;
   const reviewNote = pullRequestNotes('review rounds')[/** @type {string} */ (reviews.reason)] || 'Each merged closing pull request linked to these work items, dated by its own merge.';
-  const roundsMembers = githubEngineeringMembers(state);
-  const reviewEntries = reviews.entries.map(record =>
-    pullRequestEntry(record, reviewRoundsEntryText(qualityReviewRounds(record, roundsMembers), githubSource, record.repository)));
+  const reviewEntries = reviews.entries.map((record, index) =>
+    pullRequestEntry(record, reviewRoundsEntryText(reviews.evidence[index], githubSource, record.repository)));
   const reviewTip = "Counted from GitHub reviews: each change request by a person other than its author counts once, so two people sending back the same version count twice, and one approved with no changes asked reads 0. Bot reviews, the author's own and change requests later dismissed are left out. A line Review: rounds=<n> at the start of a line in its description, n the times it was sent back, is used instead.";
   let revertNote = ({
     ...pullRequestNotes('reverts'),
@@ -208,8 +230,8 @@ function qualitySignalsHtml() {
   /** @param {string} instant */
   const localTime = instant => new Date(instant).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
   const ciPhase = githubStagedReadPhase();
-  const ciReadOf = `${ci.entries.length - ci.notRead} of ${ci.entries.length} merged pull requests in this window`;
-  // A rate over part of the window is not defined, so the figure waits for every pull request in it.
+  const ciReadOf = `${ci.entries.length - ci.notRead} of ${ci.entries.length} merged pull requests covered by this scan`;
+  // A partial scan cannot establish the rate.
   const ciNotReadNote = {
     reading: `CI results read for ${ciReadOf}. The figure appears when all of them are read.`,
     stopped: `You stopped reading CI results with ${ciReadOf} read. Load the ${githubSource} again to read the rest.`,
@@ -221,12 +243,13 @@ function qualitySignalsHtml() {
   const ciRunning = ci.incomplete - ciUnplaceable;
   let ciNote = ({
     ...pullRequestNotes('CI failures before green'),
+    'outside-window': 'CI was not read because these pull requests merged outside the 30-day scan window.',
     'legacy-ci': !githubMergedNotRead() ? `This saved source predates check-run and commit-status evidence. Reload the ${githubSource}.`
       : ciPhase === 'reading' ? 'CI results are read after the merged pull requests.' : githubMergedNotReadSentence(githubSource),
     'checks-permission': `The Flowgauge Desktop app has no Checks: read on ${ci.logins?.join(', ')}. Each account owner approves the permission on GitHub, you re-authorise, then reload the ${githubSource}.`,
     'statuses-permission': `The Flowgauge Desktop app has no Commit statuses: read on ${ci.logins?.join(', ')}. Each account owner approves the permission on GitHub, you re-authorise, then reload the ${githubSource}.`,
     'unreadable-checks-permission': `The app could not read its own installations. Re-authorise on GitHub and reload the ${githubSource}.`,
-    'no-check-runs': 'No check runs or commit statuses on any merged pull request in this window. Set up continuous integration on the repository, or widen the date window.',
+    'no-check-runs': 'No check runs or commit statuses were found on the merged pull requests covered by this scan.',
     'ci-not-read': ciNotReadNote,
     'incomplete-checks': [
       ciRunning && `Check runs or commit statuses had not finished on ${plural(ciRunning, 'merged pull request')} when this was read; reload later.`,
@@ -271,32 +294,35 @@ function qualitySignalsHtml() {
     }
   };
   const ciEntries = ci.entries.map(entry => pullRequestEntry(entry.record, ciEvidence(entry)));
-  return html`<div class="quality-signal" data-signal="returned">
-    <div class="quality-signal-label">Returned</div>
-    <div class="quality-signal-value">${result && !result.reason ? `${/** @type {number} */ (result.percent).toFixed(1)}%` : 'Unavailable'}</div>
-    <div class="quality-signal-note">${scope} · ${note}</div>
-  </div>
-  <div class="quality-signal" data-signal="bug-rate">
-    <div class="quality-signal-label">Bug rate</div>
-    <div class="quality-signal-value">${bugRate && !bugRate.reason ? `${/** @type {number} */ (bugRate.percent).toFixed(1)}%` : 'Unavailable'}</div>
-    <div class="quality-signal-note">${scope} · ${bugNote}</div>
-  </div>
-  <div class="quality-signal" data-signal="review-rounds">
+  const revertValue = reverts.reason === 'legacy-reverts' && ciPhase === 'reading' && githubMergedNotRead() ? 'Still reading'
+    : reverts.reason ? 'Unavailable' : /** @type {number} */ (reverts.count);
+  const ciValue = (ci.reason === 'ci-not-read' || (ci.reason === 'legacy-ci' && githubMergedNotRead())) && ciPhase === 'reading'
+    ? 'Still reading' : ci.cleanPercent == null ? 'Unavailable' : `${ci.cleanPercent.toFixed(1)}% clean`;
+  const intake = figures.intake;
+  const bugRateRowNote = bugRate?.numerator != null ? bugRowNote(flow, [...new Set([...intake.bugs, ...context.completed])]) : '';
+  if (bugRateRowNote) bugNote += ` ${bugRateRowNote}.`;
+  const rates = [
+    { id: 'bug-rate', label: 'Bug rate', rate: bugRate, note: bugNote, rowNote: bugRateRowNote, known: intake.bugs, missing: intake.missing,
+      total: intake.total, coverage: `${intake.total - intake.missing.length} of ${intake.total} created items have an issue type` },
+    { id: 'returned', label: 'Returned', rate: result, note, rowNote: '', known: history.confirmed, missing: history.missing,
+      total: context.completed.length, coverage: `${context.completed.length - history.missing.length} of ${context.completed.length} deliveries have complete history` },
+  ];
+  const evidence = html`<div class="quality-signal" id="review-rounds" data-signal="review-rounds">
     <div class="quality-signal-label">
       Review rounds
       <button class="btn btn-ghost btn-icon info-btn" data-tip="${reviewTip}" type="button" aria-label="About review rounds"></button>
     </div>
     ${reviews.reason ? html`<div class="quality-signal-value">Unavailable</div>` : ''}
-    <div class="quality-signal-note">${scope} · ${reviewNote}</div>
+    <div class="quality-signal-note">${scope} · ${reviewNote}${githubMarker && reviews.entries.length ? ' Reviewer passes and unavailable counts are excluded from the median and 85th percentile.' : ''}</div>
     ${reviews.reason ? '' : html`<div class="quality-review-list" role="region" aria-label="Merged closing pull request review rounds" tabindex="0"><ul>${reviewEntries}</ul></div>`}
   </div>
-  <div class="quality-signal" data-signal="reverts">
+  <div class="quality-signal" id="reverts" data-signal="reverts">
     <div class="quality-signal-label">Reverts</div>
-    <div class="quality-signal-value">${reverts.reason === 'legacy-reverts' && ciPhase === 'reading' && githubMergedNotRead() ? 'Still reading' : reverts.reason ? 'Unavailable' : reverts.count}</div>
+    <div class="quality-signal-value">${revertValue}</div>
     <div class="quality-signal-note">${scope} · ${revertNote}</div>
     ${revertEntries.length ? html`<div class="quality-review-list" role="region" aria-label="Reverted merged closing pull requests" tabindex="0"><ul>${revertEntries}</ul></div>` : ''}
   </div>
-  <div class="quality-signal" data-signal="ci-failures">
+  <div class="quality-signal" id="ci-failures" data-signal="ci-failures">
     <div class="quality-signal-label">
       CI failures before green
       <button class="btn btn-ghost btn-icon info-btn" data-tip="${ciTip}" type="button" aria-label="About CI failures before green"></button>
@@ -304,26 +330,62 @@ function qualitySignalsHtml() {
     <div class="quality-signal-value">${(ci.reason === 'ci-not-read' || (ci.reason === 'legacy-ci' && githubMergedNotRead())) && ciPhase === 'reading' ? 'Still reading' : ci.reason ? 'Unavailable' : `${/** @type {number} */ (ci.percent).toFixed(1)}%`}</div>
     <div class="quality-signal-note">${scope} · ${ciNote}</div>
     <div class="quality-signal-note">${ciDefinition}</div>
+    ${githubMarker ? html`<div class="quality-signal-note">New loads read CI only for pull requests merged in the 30 days before the load. Older saved copies may cover more.</div>` : ''}
     ${ciEntries.length ? html`<div class="quality-review-list" role="region" aria-label="Merged pull request CI failures before green" tabindex="0"><ul>${ciEntries}</ul></div>` : ''}
   </div>`;
+  return { scope, context, flow, rates, intake, evidence, reviews, reverts, ci, ciValue, revertValue };
 }
 
-function renderQualitySignals() {
-  const holder = document.getElementById('qualitySignals');
-  if (holder) setHtml(holder, qualitySignalsHtml());
+/** @param {ReturnType<typeof qualitySignalsHtml>} figures @param {string} signal */
+function renderPullSummary({ reviews, reverts, ci, ciValue, revertValue }, signal) {
+  if (signal === 'review-rounds') {
+    const { rounds, entries, median, p85 } = reviews;
+    const counts = [0, 0, 0, 0];
+    for (const value of rounds) counts[Math.min(3, value)]++;
+    const bars = rounds.length ? engineeringBars(counts, `Pull requests with zero, one, two, or three or more rounds: ${counts.join(', ')}`) : '';
+    const coverage = entries.length ? `${rounds.length} of ${entries.length} measured` : 'Check selection and coverage';
+    renderEngineeringSummary(signal, median == null ? 'Unavailable' : `${median} median`,
+      p85 == null ? coverage : `85th percentile ${Number(p85.toFixed(2))} · ${coverage}`, bars);
+  } else if (signal === 'ci-failures') {
+    const note = ci.failedHeads == null ? '' : `${plural(ci.failedHeads, 'commit')} with failed checks · `;
+    renderEngineeringSummary(signal, ciValue, `${note}30-day scan on load`, ci.cleanPercent == null ? '' : engineeringRing(ci.cleanPercent));
+  } else {
+    const dates = new Map(reverts.targets.flatMap(target => target.reverts.map(revert => /** @type {const} */ ([revert.id, revert.mergedAt]))));
+    const days = /** @type {Map<string, number>} */ (new Map());
+    for (const date of [...dates.values()].sort()) {
+      const day = formatScopeDate(new Date(date));
+      days.set(day, (days.get(day) || 0) + 1);
+    }
+    const recent = [...days].slice(-12);
+    const bars = engineeringBars(recent.map(([, value]) => value), `Recent days with reverts: ${recent.map(([day, count]) => `${day}: ${count}`).join(', ')}`);
+    renderEngineeringSummary(signal, revertValue, 'Merged reverts · Selected dates', bars);
+  }
 }
 
-// A repository read's later evidence arrives for many minutes while someone reads the dashboard, so only
-// the named tile's text and list items change: its info button, a pinned tip, the list's focus and scroll,
-// and the other tiles' nodes all survive.
+/** @param {ReturnType<typeof qualitySignalsHtml>} figures */
+function renderQualitySignals(figures) {
+  const home = document.getElementById('engineeringEvidence');
+  if (!home) return;
+  const template = document.createElement('template');
+  setHtml(template, figures.evidence);
+  for (const card of template.content.querySelectorAll('.quality-signal')) {
+    renderPullSummary(figures, card.id);
+    const previous = document.getElementById(card.id);
+    if (previous) previous.replaceWith(card);
+    else home.append(card);
+  }
+}
+
+// Staged reads update just the named button and its evidence, wherever the inspector moved it.
 /** @param {string} signal */
 function renderQualitySignalInPlace(signal) {
-  const tile = document.querySelector(`#qualitySignals [data-signal="${signal}"]`);
-  if (!tile) return;
+  const tile = document.getElementById(signal);
+  if (!tile || !document.getElementById('engineeringEvidence')) return;
+  const figures = qualitySignalsHtml();
+  renderPullSummary(figures, signal);
   const template = document.createElement('template');
-  setHtml(template, qualitySignalsHtml());
-  const next = /** @type {Element} */ (template.content.querySelector(`[data-signal="${signal}"]`));
-  // A tile showing its list has no value; within one read a tile keeps or lacks it throughout.
+  setHtml(template, figures.evidence);
+  const next = /** @type {Element} */ (template.content.getElementById(signal));
   const value = tile.querySelector('.quality-signal-value');
   if (value) value.textContent = /** @type {Element} */ (next.querySelector('.quality-signal-value')).textContent;
   const nextNotes = next.querySelectorAll('.quality-signal-note');
@@ -335,102 +397,133 @@ function renderQualitySignalInPlace(signal) {
   else if (nextList) tile.append(nextList);
 }
 
+/** @typedef {ReturnType<typeof qualitySignalsHtml>['rates'][number]} QualityRateCard */
+/** @param {QualityRateCard} card */
+function qualityRateValue({ rate }) {
+  if (rate && 'partial' in rate) return `≥ ${rate.lowerPercent.toFixed(1)}%`;
+  return rate?.percent == null ? 'Unavailable' : `${rate.percent.toFixed(1)}%`;
+}
+
+/** @param {QualityRateCard} card @param {string} scope */
+function qualityRateTile(card, scope) {
+  const { id, label, rate, note, rowNote, missing, total } = card;
+  const partial = rate && 'partial' in rate;
+  const value = qualityRateValue(card);
+  const count = partial ? `${rate.numerator} ${id === 'bug-rate' ? 'opened' : 'returned'} / ${rate.denominator} delivered · ${id === 'bug-rate'
+    ? plural(missing.length, 'untyped item') : `${total - missing.length} of ${total} have full history`}${rowNote ? ` · ${rowNote}` : ''}` : note;
+  return html`<div class="quality-signal quality-stat-tile clickable" data-signal="${id}">
+    <div class="quality-signal-label">
+      ${label}
+      <button type="button" class="kpi-tile-action" data-kpi-action="${id}" aria-label="${label}, ${value}. ${rowNote ? `${rowNote}. ` : ''}Inspect items"></button>
+      ${partial ? html`<button type="button" class="quality-partial" data-kpi-action="${id}" aria-label="Partial ${label} coverage">Partial</button>` : ''}
+    </div>
+    <div class="engineering-reading">
+      <div class="quality-signal-value">${value}</div>
+      ${rate?.numerator != null && total ? engineeringRing(100 * (total - missing.length) / total) : ''}
+    </div>
+    <div class="quality-signal-note"><span class="visually-hidden">${scope} · </span>${count}</div>
+  </div>`;
+}
+
+/** @param {QualityFigures['flow']} flow */
+function qualityClosedPace(flow) {
+  return flow.pace == null ? 'Weekly average needs 7 complete days. Widen the window.'
+    : `${flow.pace.toFixed(1)} per week · ${flow.days} complete days`;
+}
+
+/** @param {NormalizedIssue[]} rows @param {string} [emptyNote] */
+function qualityOpenCategories(rows, emptyNote) {
+  if (state.githubRepository) return { note: 'Current backlog · all dates', track: '' };
+  const counts = new Map();
+  for (const row of rows) {
+    const category = effectiveStatusCategory(row) || 'unknown';
+    counts.set(category, (counts.get(category) || 0) + 1);
+  }
+  const categories = ['todo', 'active', 'wait', 'done', 'abandoned', 'unknown'].filter(category => counts.has(category));
+  const note = categories.map(category => `${counts.get(category)} ${category === 'todo' ? 'to do' : category === 'wait' ? 'waiting' : category}`).join(' · ');
+  const track = note ? html`<span class="quality-backlog-track" aria-hidden="true">
+    ${categories.map(category => html`<span data-cat="${category}" style="flex:${counts.get(category)}"></span>`)}
+  </span>` : '';
+  return { note: note || emptyNote || 'No open bugs across all dates', track };
+}
+
 function renderQualityKPIs() {
-  renderQualitySignals();
-  const allBugs = getFilteredRowsIgnoringDate('type').filter(isBug);
+  const stats = document.getElementById('bugCardStats');
+  const snapshot = document.getElementById('bugCardSnapshot');
+  const body = document.getElementById('bugCardBody');
+  const scope = document.getElementById('qualityScope');
+  if (!stats || !body || !snapshot || !scope) return;
+  const figures = qualitySignalsHtml();
+  const { flow, context, rates } = figures;
+  renderQualitySignals(figures);
+  scope.textContent = `${figures.scope} · ${context.completed.length} ${context.reason ? 'confirmed ' : ''}delivered`;
+  const coverage = /** @type {HTMLElement} */ (scope.nextElementSibling);
+  const gaps = rates.filter(card => card.rate?.percent == null).length;
+  coverage.textContent = gaps ? `Data coverage · ${plural(gaps, 'gap')}` : 'Data coverage';
 
-  const openBugs = getOpenBugs().length;
-  // Bucket on the same getCompletionDate rule as the cadence chart's Closed series,
-  // getCompleted(), and throughput (first entry into Done for timeline imports, else
-  // Resolved/SCC) — so an SCC-only closed bug (blank Resolved, populated Status Category
-  // Changed) is counted here too. Gating on b.resolved alone under-counted and contradicted
-  // the chart above (whose Closed series this tile's tooltip claims to share a rule with).
-  const closedBugs = getClosedBugs().length;
-
-  const openTip = 'Bugs unresolved right now, no matter when they were filed. The date filter deliberately doesn’t apply (an open bug is still open today); other filters do.';
-  const closedTip = 'Bugs closed within the date window, using the same completion rule as the rest of the dashboard. Ignores the Issue Type filter, like the whole bug cluster.';
-
-  const statsEl = document.getElementById('bugCardStats');
-  const snapEl = document.getElementById('bugCardSnapshot');
-  const bodyEl = document.getElementById('bugCardBody');
-  if (!statsEl || !bodyEl) return;
-  const groupEl = statsEl.closest('.kpi-group');
+  // Both the focused control and the inspector opener may be replaced on refresh.
   /** @param {Element|null} control */
-  const captureControl = control => {
-    if (!statsEl.contains(control)) return null;
-    // Contained, so not null.
-    const tile = /** @type {Element} */ (control).closest('.quality-stat-tile');
-    if (!tile || !/** @type {Element} */ (control).matches('.kpi-tile-action, .info-btn')) return null;
-    return { open: tile.classList.contains('tile-open'), info: /** @type {Element} */ (control).classList.contains('info-btn') };
+  const capture = control => {
+    const tile = control?.closest('.quality-stat-tile');
+    if (!tile || !stats.contains(tile)) return null;
+    return { index: Array.from(stats.children).indexOf(tile), info: control?.matches('.info-btn'), badge: control?.matches('.quality-partial') };
   };
   const active = document.activeElement;
-  const focusTarget = captureControl(tooltipSystem.popover?.contains(active) ? tooltipSystem.currentTrigger : active);
-  const returnTarget = captureControl(/** @type {Element|null} */ (state._panelReturnFocus));
-  if (statsEl.contains(tooltipSystem.currentTrigger)) tooltipSystem.unpin();
-  const restoreControls = () => {
-    /** @param {{open: boolean, info: boolean}} control */
-    const replacementFor = control => {
-      const tile = statsEl.querySelector(control.open ? '.tile-open' : '.tile-closed');
-      return (control.info ? tile?.querySelector('.info-btn')
-        : tile?.querySelector('.kpi-tile-action') || tile?.querySelector('.info-btn'))
-        || document.querySelector('.tab-strip button[data-tab="now"]');
-    };
-    if (returnTarget) state._panelReturnFocus = replacementFor(returnTarget);
-    if (focusTarget) /** @type {HTMLElement} */ (replacementFor(focusTarget)).focus({ preventScroll: true });
-  };
+  const focus = capture(tooltipSystem.popover?.contains(active) ? tooltipSystem.currentTrigger : active);
+  const opener = capture(/** @type {Element|null} */ (state._panelReturnFocus));
+  if (stats.contains(tooltipSystem.currentTrigger)) tooltipSystem.unpin();
 
-  // Tracking-gap gate: judged on the WHOLE dataset (date-independent), not the
-  // current window. If the team barely logs bugs, an empty chart would read as
-  // "few bugs = good!" — so collapse to a coaching note and hide the tiles +
-  // charts. (Previously gated on the windowed count, which mislabelled a merely
-  // quiet date window as a tracking gap.)
-  const LOW_SIGNAL = 3;
-  if (allBugs.length <= LOW_SIGNAL) {
-    if (groupEl) groupEl.classList.add('is-gap');
-    statsEl.innerHTML = '';
-    if (snapEl) snapEl.innerHTML = '';
-    destroyChart('bugs');
-    destroyChart('bugStatus');
-    setHtml(bodyEl, html`<p class="card-empty"><strong>Bug tracking gap.</strong> Only ${plural(allBugs.length, 'bug')} found in this data, too few to chart, so a low count here reflects how bugs are logged, not quality. Log defects with the type Bug, Defect or Incident to see them here.</p>`);
-    restoreControls();
-    return;
-  }
-
-  // Normal mode. These guards CREATE the canvases: the Now-pane shell ships
-  // with empty chart cells (renderDashboard), so the first pass through here
-  // injects them, and later passes re-inject after the tracking-gap coaching
-  // note blanked a cell. Once present, the canvases persist across refresh()
-  // calls — nothing rewrites this cluster's innerHTML except renderDashboard.
-  if (groupEl) groupEl.classList.remove('is-gap');
-  if (state.githubRepository) {
-    destroyChart('bugStatus');
-    if (snapEl) setHtml(snapEl, bugSnapshotInnerHTML());
-  } else if (snapEl && !document.getElementById('bugStatusChart')) setHtml(snapEl, bugSnapshotInnerHTML());
-  if (!document.getElementById('bugChart')) setHtml(bodyEl, bugFlowInnerHTML());
-
-  // Both bug tiles drill in (data-kpi-action, run by the delegated KPI-action handler),
-  // each only when it has a non-zero count (mirrors the blocked tile's "clickable only
-  // when actionable" rule). "Open bugs now" → the open-bug list (in-flight, 'aging'
-  // detail view); "Bugs closed" → the windowed closed-bug list (delivered, 'leadtime'
-  // detail view). The two sets are date-scoped differently — open is date-independent,
-  // closed honours the window — matching each tile's count.
-  setHtml(statsEl, html`
-    <div class="quality-stat-tile tile-open${openBugs > 0 ? ' clickable' : ''}">
+  const open = getOpenBugs();
+  const categories = qualityOpenCategories(open, noOpenBugsNote(flow));
+  const recent = flow.weeks.slice(-12);
+  const trend = recent.map(week => week.closed.length);
+  const openTip = 'Bugs unresolved right now, no matter when they were filed. The date filter deliberately doesn’t apply (an open bug is still open today); other filters do.';
+  const closedTip = 'Bugs closed within the date window, using the same completion rule as the rest of the dashboard. Ignores the Issue Type filter, like the whole bug cluster.';
+  const openRowNote = bugRowNote(flow, open, true);
+  const closedRowNote = bugRowNote(flow, flow.closed);
+  setHtml(stats, html`
+    <div class="quality-stat-tile tile-open clickable">
       <div class="quality-stat-label">
         <span>Open bugs now</span>
-        ${openBugs > 0 ? html`<button class="kpi-tile-action" type="button" data-kpi-action="open-bugs-list" aria-label="Open bugs now — click to list them"></button>` : ''}
+        <button class="kpi-tile-action" type="button" data-kpi-action="open-bugs-list" aria-label="Open bugs now, ${open.length}. ${openRowNote ? `${openRowNote}. ` : ''}Inspect items"></button>
         <button class="btn btn-ghost btn-icon info-btn" data-tip="${openTip}" type="button" aria-label="What is Open bugs"></button>
       </div>
-      <div class="quality-stat-value">${openBugs}</div>
+      <div class="engineering-reading">
+        <div class="quality-stat-value">${open.length}</div>
+        ${categories.track}
+      </div>
+      <div class="quality-signal-note">${[categories.note, openRowNote].filter(Boolean).join(' · ')}</div>
     </div>
-    <div class="quality-stat-tile tile-closed${closedBugs > 0 ? ' clickable' : ''}">
+    <div class="quality-stat-tile tile-closed clickable">
       <div class="quality-stat-label">
         <span>Bugs closed</span>
-        ${closedBugs > 0 ? html`<button class="kpi-tile-action" type="button" data-kpi-action="open-closed-bugs-list" aria-label="Bugs closed in the window — click to list them"></button>` : ''}
+        <button class="kpi-tile-action" type="button" data-kpi-action="open-closed-bugs-list" aria-label="Bugs closed in the window, ${flow.closed.length}. ${closedRowNote ? `${closedRowNote}. ` : ''}Inspect items"></button>
         <button class="btn btn-ghost btn-icon info-btn" data-tip="${closedTip}" type="button" aria-label="What is Closed bugs"></button>
       </div>
-      <div class="quality-stat-value">${closedBugs}</div>
+      <div class="engineering-reading">
+        <div class="quality-stat-value">${flow.closed.length}</div>
+        ${engineeringBars(trend, `Recent weekly closures: ${trend.join(', ')}`, recent.map(week => week.partial))}
+      </div>
+      <div class="quality-signal-note">${[qualityClosedPace(flow), closedRowNote].filter(Boolean).join(' · ')}</div>
     </div>
+    ${rates.map(card => qualityRateTile(card, figures.scope))}
   `);
-  restoreControls();
+  /** @param {NonNullable<ReturnType<typeof capture>>} target */
+  const replacement = target => {
+    const tile = stats.children[target.index];
+    return /** @type {HTMLElement} */ (tile.querySelector(target.info ? '.info-btn' : target.badge ? '.quality-partial' : '.kpi-tile-action')
+      || tile.querySelector('.kpi-tile-action'));
+  };
+  if (opener) state._panelReturnFocus = replacement(opener);
+  if (focus) replacement(focus).focus({ preventScroll: true });
+
+  if (state.githubRepository || !snapshot.querySelector('canvas')) {
+    destroyChart('bugStatus');
+    setHtml(snapshot, bugSnapshotInnerHTML());
+  }
+  if (flow.bugCount <= 3) {
+    destroyChart('bugs');
+    setHtml(body, html`<p class="card-empty"><strong>Bug tracking gap.</strong> Only ${plural(flow.bugCount, 'bug')} found in this data, too few to chart, so a low count here reflects how bugs are logged, not quality. Log defects with the type Bug, Defect or Incident to see them here.${flow.keylessBugs.length ? ` ${bugKeyGap(flow)}` : ''}</p>`);
+  } else if (!body.querySelector('canvas')) setHtml(body, bugFlowInnerHTML());
+  return flow;
 }

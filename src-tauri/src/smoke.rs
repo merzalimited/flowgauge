@@ -87,10 +87,9 @@ const SMOKE_PROBE_JS: &str = concat!(
   // no path; a rejection that is not one is recorded by its text.
   // The startup regenerate holds the lock usage_extent shares, and its length follows the history, so
   // the probe never waits it out: it records whether one is running. usageRegenerate
-  // (src/script/01c-usage-file.js) disables the panel's Regenerate button for exactly the life of a
-  // run, nothing else touches it, and nothing in this smoke starts one, so a disabled button here
-  // is the startup regenerate.
-  const regenerateRunning = document.getElementById('usageRegenerateBtn')?.disabled === true;
+  // (src/script/01c-usage-file.js) sets state.usage.regenerating for exactly the life of a run, and
+  // nothing in this smoke starts one, so a run under way here is the startup regenerate.
+  const regenerateRunning = state.usage.regenerating;
   progress('usage-read-start');
   try {
     // Page opens start at 1, so open 0 is never one the view's report claims.
@@ -104,13 +103,14 @@ const SMOKE_PROBE_JS: &str = concat!(
   }
   progress('usage-read-done', result.usageExtent);
   try {
-    // The Usage tab's own click, so the view reads the store as a user's open does. A failure
+    // Opened as a restored tab, not as a reader's click, which would start usage where it has never run. A failure
     // kind is read from state.usage.unreadable; the view marks no kind in the DOM.
     // A view still waiting on a busy read shows USAGE_WAITING in its status line, which reads as `waiting`, not `pending`.
     // `waiting` and `mounting` (tiles or the empty-range message present while #usageView is aria-busy) are not settled: the poll keeps going and
     // reports one only if the budget runs out. usageSmokeViewState (smoke/usage_view_state.js) reads the state.
     progress('usage-view-click');
-    document.querySelector('#tabStrip button[data-tab="usage"]').click();
+    state.activeTab = 'usage';
+    applyActiveTab();
     const USAGE_VIEW_MS = 45000;
     const viewStart = Date.now();
     let seen = usageSmokeViewState();

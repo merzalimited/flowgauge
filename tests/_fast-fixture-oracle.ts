@@ -2,7 +2,7 @@ import fs from 'fs';
 import path from 'path';
 
 // Independent oracle for the fast-delivery fixtures (cycle-fast-units.spec.ts,
-// lead-fast-units.spec.ts, aging-fast-units.spec.ts): durations straight from the CSV
+// lead-fast-units.spec.ts, aging-age.spec.ts): durations straight from the CSV
 // timestamps and a linear-interpolation percentile, never from the app's own functions.
 export const FAST_CSV = path.resolve(__dirname, '..', 'fixtures', 'jira_transitions_fast.csv');
 export const PINNED_CSV = path.resolve(__dirname, '..', 'fixtures', 'jira_transitions_fast_pinned.csv');

@@ -1,24 +1,20 @@
 // ── USAGE FILE — the user's own Claude Code and Codex token usage, desktop only ───────
-// The storefront card's Usage panel, self-gated like renderGithubConnectPanel. Rust reads the
-// Claude Code transcripts and Codex session logs and keeps one content-free usage file in the app
-// data folder (src-tauri/src/usage/store.rs, docs/desktop-shell.md); the panel drives usage_regenerate
-// and usage_export (src-tauri/src/usage/commands.rs) and shows their answers. The page reads the file
-// only through usage_extent and usage_summary (src-tauri/src/usage/commands.rs), while the Usage view is open
-// (01f-usage-view.js), and keeps nothing from it: localStorage holds the three
-// plain setting strings below and nothing a command returned. Every value Rust hands back reaches the
-// DOM through textContent.
+// Rust reads the Claude Code transcripts and Codex session logs and keeps one content-free usage file in
+// the app data folder (src-tauri/src/usage/store.rs, docs/desktop-shell.md). The settings under Data &
+// privacy in the Usage view (01f-usage-view.js) drive usage_regenerate and usage_export
+// (src-tauri/src/usage/commands.rs) and show their answers. The page reads the file only through
+// usage_extent and usage_summary (src-tauri/src/usage/commands.rs), while the Usage view is open, and
+// keeps nothing from it: localStorage holds the three plain setting strings below and nothing a command
+// returned. Every value Rust hands back reaches the DOM through textContent.
 
 const USAGE_CLAUDE_DIR_KEY = 'flowgauge.usageClaudeDir';
 const USAGE_CODEX_DIR_KEY = 'flowgauge.usageCodexDir';
 const USAGE_DISPLAY_NAME_KEY = 'flowgauge.usageDisplayName';
+const USAGE_SETTING_FIELDS = [['usageClaudeDir', USAGE_CLAUDE_DIR_KEY], ['usageCodexDir', USAGE_CODEX_DIR_KEY], ['usageDisplayName', USAGE_DISPLAY_NAME_KEY]];
 // A build whose Rust side lacks the usage commands answers null (the test stubs do the same).
 const USAGE_UNAVAILABLE = 'Usage file unavailable in this build.';
 const USAGE_MARKER_UNWRITTEN = 'Your usage history moved into the new usage file, but Flowgauge could not record that it did. It tries again each time it starts; if this stays, move any usage-migrated.json.tmp out of the app data folder.';
-const USAGE_NOT_STARTED_LINE = 'Usage file: not started. Nothing is read until you press Regenerate.';
-const USAGE_RECORDING_NOTES = {
-  on: 'Flowgauge reads new turns each time it starts and when you press Regenerate.',
-  paused: 'Paused: Flowgauge reads no logs and does not listen on port 14318. Your saved usage stays viewable and exportable.',
-};
+const USAGE_NOT_STARTED_LINE = 'Usage file: not started.';
 
 /** @param {string} key */
 function usageSetting(key) {
@@ -35,8 +31,9 @@ const USAGE_IO_KIND_RE = /^[A-Za-z]+$/;
 const USAGE_CHECK_RE = /^[a-z-]+$/;
 // The four files usage_delete removes (src-tauri/src/usage/delete.rs): the only names the page accepts back.
 const USAGE_DELETE_FILES = ['usage.sqlite3', 'usage.sqlite3-wal', 'usage.sqlite3-shm', 'usage-telemetry.jsonl'];
-const USAGE_DELETE_LISTENER_NOTE = 'The telemetry listener is closed now. A successful Regenerate, setting Recording to On, or restarting Flowgauge with Recording On opens it again.';
+const USAGE_DELETE_LISTENER_NOTE = 'Flowgauge reads no logs and keeps the telemetry listener closed, even after a restart, until you press Regenerate usage file.';
 const USAGE_DELETE_PARTIAL_LINE = 'Usage file: partly deleted. Delete usage data again to remove the rest.';
+const USAGE_DELETE_IN_FORCE_LINE = 'Usage file: on hold because Delete usage data was used. Nothing new is read until you press Regenerate usage file.';
 /** @param {unknown} name */
 const usageDeleteFileKnown = (name) => typeof name === 'string' && USAGE_DELETE_FILES.includes(name);
 /** @param {unknown} removed */
@@ -80,7 +77,8 @@ function usageWording(folderField, io, floor) {
       ['usage-migration-pending', 'Nothing was deleted: Flowgauge has no record that usage.jsonl was moved into the usage file, so deleting now would let a later read bring it back. If a usage-migrated.json.tmp is in the app data folder, move it out and open this view again; otherwise move usage.jsonl out of the app data folder. Then delete again.'],
       ['export-target-reserved', 'That file belongs to Flowgauge. Choose another name or folder for the export.'],
       ['nothing-selected', 'No Turns match the current filters, so nothing was exported. Widen the range or filters, then export again.'],
-      ['recording-paused', 'Recording is paused. Set Recording to On to read new usage.'],
+      ['delete-in-force', 'Nothing new is read because Delete usage data was used. Press Regenerate usage file to read new logs.'],
+      ['recording-paused', 'Recording is paused. Turn off Pause tracking under Pricing & data, then Data & privacy to read new usage.'],
       ['busy', 'A usage run is already in progress. Wait for it to finish, then try again.'],
       ['no-usage-file', 'There is no usage file yet. Regenerate it first.'],
       ['io', checked((f) => typeof f.error === 'string' && USAGE_IO_KIND_RE.test(f.error), (f) => io(/** @type {string} */ (f.error)))],
@@ -109,30 +107,48 @@ function usageFriendlyError(failure, folderField = 'above') {
   return liveFailureText(usageErrorWording(folderField), failure);
 }
 
-/** @param {string} msg @param {boolean} isError */
-function usageSetStatus(msg, isError) {
-  const el = /** @type {HTMLElement} */ (document.getElementById('usageFileStatus'));
-  el.textContent = msg;
-  el.classList.toggle('live-connect-error', isError);
+// Shows the latest run in the Usage view's settings. The run is held in state because launch's run can answer before the
+// view exists.
+function usagePaintRun() {
+  const button = document.getElementById('usageRegenerateBtn');
+  if (!button) return;
+  const { regenerating, run } = state.usage;
+  if (regenerating) button.setAttribute('aria-disabled', 'true');
+  else button.removeAttribute('aria-disabled');
+  /** @type {HTMLElement} */ (document.getElementById('usageFileLine')).textContent = run.fileLine;
+  /** @type {HTMLElement} */ (document.getElementById('usageFolderLines')).hidden = !run.folderLines.length;
+  for (const [i, id] of ['usageFolderLine', 'usageCodexFolderLine', 'usageAntigravityFolderLine'].entries()) {
+    /** @type {HTMLElement} */ (document.getElementById(id)).textContent = run.folderLines[i] ?? '';
+  }
+  const status = /** @type {HTMLElement} */ (document.getElementById('usageFileStatus'));
+  status.textContent = run.message;
+  status.classList.toggle('live-connect-error', run.isError);
+}
+
+/** @param {Partial<UsageState['run']>} change */
+function usageSetRun(change) {
+  Object.assign(state.usage.run, change);
+  usagePaintRun();
 }
 
 // One source's folder line: the folder read, or the folder looked in when it did not exist.
-/** @param {string} id @param {string} source @param {string} folder @param {boolean} found @param {string} [note] */
-function usageSetFolderLine(id, source, folder, found, note = '') {
-  /** @type {HTMLElement} */ (document.getElementById('usageFolderLines')).hidden = false;
-  /** @type {HTMLElement} */ (document.getElementById(id)).textContent = found
-    ? `${source} folder: ${folder}${note}`
-    : `${source} folder: none at ${folder}; nothing read from ${source}`;
+/** @param {string} source @param {string} folder @param {boolean} found @param {string} [note] */
+function usageFolderLine(source, folder, found, note = '') {
+  return found ? `${source} folder: ${folder}${note}` : `${source} folder: none at ${folder}; nothing read from ${source}`;
 }
 
-/** @param {UsageRunStatus} status */
-function usagePaintStatus(status) {
-  usageSetFolderLine('usageFolderLine', 'Claude Code', status.folder, status.claudeFound);
-  usageSetFolderLine('usageCodexFolderLine', 'Codex', status.codexFolder, status.codexFound);
+/** @param {UsageRunStatus} status @returns {Partial<UsageState['run']>} */
+function usageStatusLines(status) {
   const unsaved = status.antigravityWorkspaces === 'read' ? '' : `; conversation list ${status.antigravityWorkspaces === 'missing' ? 'not found' : 'could not be read'}, so Antigravity Turns without a saved folder show as Unattributed`;
-  usageSetFolderLine('usageAntigravityFolderLine', 'Antigravity', status.antigravityFolder, status.antigravityFound, unsaved);
   const lastRun = new Date(status.lastRun).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
-  /** @type {HTMLElement} */ (document.getElementById('usageFileLine')).textContent = `Usage file: ${status.rows} turns, ${status.unattributed} without a repository; ${status.skipped} unreadable lines skipped, ${status.unkeyed} not matched to a turn. Last run ${lastRun}.`;
+  return {
+    fileLine: `Usage file: ${status.rows} turns, ${status.unattributed} without a repository; ${status.skipped} unreadable lines skipped, ${status.unkeyed} not matched to a turn. Last run ${lastRun}.`,
+    folderLines: [
+      usageFolderLine('Claude Code', status.folder, status.claudeFound),
+      usageFolderLine('Codex', status.codexFolder, status.codexFound),
+      usageFolderLine('Antigravity', status.antigravityFolder, status.antigravityFound, unsaved),
+    ],
+  };
 }
 
 /** @param {number} [skipped] */
@@ -143,90 +159,85 @@ function usageAllowanceSkippedMessage(skipped = 0) {
     : `${skipped} weekly allowance readings skipped because their values could not be read.`;
 }
 
-// `onlyIfStarted` is launch's run: Rust reads nothing until the person has pressed Regenerate once
-// and answers `not-started` until then, and `recording-paused` while Recording is Paused; both are
-// idle states, not failures. So launch shows no
-// progress text, which would claim a read that may not happen. Export is disabled for the run too:
-// Rust answers `busy` to an export while a regenerate holds the lock. The panel is painted either
-// way; the answer is also returned for the Usage view: { status }, { unavailable: true } or
-// { error: failure }, the rejection as the command sent it.
-/** @param {boolean} onlyIfStarted @returns {Promise<{status: UsageRunStatus} | {unavailable: true} | {error: unknown}>} */
-async function usageRegenerate(onlyIfStarted) {
-  const buttons = /** @type {HTMLButtonElement[]} */ ([document.getElementById('usageRegenerateBtn'), document.getElementById('usageExportBtn')]);
-  const claudeDir = /** @type {HTMLInputElement} */ (document.getElementById('usageClaudeDir')).value.trim() || null;
-  const codexDir = /** @type {HTMLInputElement} */ (document.getElementById('usageCodexDir')).value.trim() || null;
-  const displayName = /** @type {HTMLInputElement} */ (document.getElementById('usageDisplayName')).value.trim() || null;
-  for (const b of buttons) b.disabled = true;
-  if (!onlyIfStarted) usageSetStatus('Regenerating the usage file…', false);
+// `launch` is app launch's run, `open` the reader opening Usage onto no usage file, and `press` the person's
+// Regenerate. Rust answers `not-started`, reading nothing, to `launch` while no usage file exists and to `open`
+// after a delete, `delete-in-force` to both while a delete is waiting for `press` and a usage file survived it, and
+// `recording-paused` while Recording is Paused; `not-started`, `delete-in-force` and a paused launch are idle
+// states, not failures. So launch shows no progress text, which would claim a read that may not happen. The run is
+// recorded for the settings either way; the answer is also returned for the Usage view: { status }, { unavailable:
+// true } or { error: failure }, the rejection as the command sent it.
+/** @param {'launch'|'open'|'press'} trigger @returns {Promise<{status: UsageRunStatus} | {unavailable: true} | {error: unknown}>} */
+async function usageRegenerate(trigger) {
+  // The fields hold what was typed even where storage refused it; before the view exists only the stored settings do.
+  const [claudeDir, codexDir, displayName] = USAGE_SETTING_FIELDS.map(([id, key]) =>
+    (/** @type {HTMLInputElement|null} */ (document.getElementById(id))?.value ?? usageSetting(key)).trim() || null);
+  state.usage.regenerating = true;
+  usageSetRun(trigger !== 'launch' ? { message: 'Regenerating the usage file…', isError: false } : {});
   try {
-    const status = await /** @type {TauriInvoke} */ (tauriInvoke())('usage_regenerate', { claudeDir, codexDir, displayName, onlyIfStarted });
+    const status = await /** @type {TauriInvoke} */ (tauriInvoke())('usage_regenerate', { claudeDir, codexDir, displayName, trigger });
     if (status == null) {
-      /** @type {HTMLElement} */ (document.getElementById('usageFileLine')).textContent = USAGE_UNAVAILABLE;
-      usageSetStatus('', false);
+      usageSetRun({ fileLine: USAGE_UNAVAILABLE, message: '', isError: false });
       return { unavailable: true };
     }
-    usagePaintStatus(status);
-    usageSetStatus([status.migrationMarker === 'unwritten' ? USAGE_MARKER_UNWRITTEN : '', usageAllowanceSkippedMessage(status.allowanceSkipped)].filter(Boolean).join(' '), false);
+    const message = [status.migrationMarker === 'unwritten' ? USAGE_MARKER_UNWRITTEN : '', usageAllowanceSkippedMessage(status.allowanceSkipped)].filter(Boolean).join(' ');
+    usageSetRun({ ...usageStatusLines(status), message, isError: false });
     return { status };
   } catch (/** @type {unknown} */ failure) {
-    // A Usage view waiting on a refresh learns here that it failed; the idle answers and `busy` do not say so.
+    // A Usage view waiting on a refresh learns here that it failed; the idle answers and `busy` do not say so. An `open`
+    // run's failure belongs to its own opening, which gets it from usageFirstRead.
     const kind = /** @type {LiveFailure|null|undefined} */ (failure)?.kind;
-    const idle = kind === 'not-started' || (onlyIfStarted && kind === 'recording-paused');
-    if (!idle && kind !== 'busy') state.usage.refreshFailure = { failure };
+    const idle = kind === 'not-started' || kind === 'delete-in-force' || (trigger === 'launch' && kind === 'recording-paused');
+    if (!idle && kind !== 'busy' && trigger !== 'open') state.usage.refreshFailure = { failure };
     if (idle) {
-      if (kind === 'not-started') /** @type {HTMLElement} */ (document.getElementById('usageFileLine')).textContent = USAGE_NOT_STARTED_LINE;
-      usageSetStatus('', false);
+      const fileLine = kind === 'not-started' ? USAGE_NOT_STARTED_LINE : kind === 'delete-in-force' ? USAGE_DELETE_IN_FORCE_LINE : undefined;
+      usageSetRun({ ...(fileLine ? { fileLine } : {}), message: '', isError: false });
     } else {
-      if (/** @type {LiveFailure|null|undefined} */ (failure)?.kind === 'usage-folders-missing' && usageFoldersNamed(failure)) {
-        usageSetFolderLine('usageFolderLine', 'Claude Code', failure.claude, false);
-        usageSetFolderLine('usageCodexFolderLine', 'Codex', failure.codex, false);
-        usageSetFolderLine('usageAntigravityFolderLine', 'Antigravity', failure.antigravity, false);
-      }
-      usageSetStatus(usageFriendlyError(failure), true);
+      const folderLines = kind === 'usage-folders-missing' && usageFoldersNamed(failure)
+        ? [usageFolderLine('Claude Code', failure.claude, false), usageFolderLine('Codex', failure.codex, false), usageFolderLine('Antigravity', failure.antigravity, false)]
+        : state.usage.run.folderLines;
+      usageSetRun({ folderLines, message: usageFriendlyError(failure), isError: true });
     }
     return { error: failure };
   } finally {
-    for (const b of buttons) b.disabled = false;
+    state.usage.regenerating = false;
+    usagePaintRun();
     usageRefreshRecording();
   }
 }
 
-// The Recording control, and the Usage view's Pause tracking switch once the view exists, show the stored state, which
-// Rust answers once the usage file is started. Any other answer, or a failed read, leaves both hidden; usageRefreshRecording
-// paints nothing for a `busy` answer.
+// The Pause tracking switch shows the stored state, which Rust answers once the usage file is started. Any other answer,
+// or a failed read, hides it.
 /** @param {unknown} recording */
 function usagePaintRecording(recording) {
-  const shown = recording === 'on' || recording === 'paused';
-  /** @type {HTMLElement} */ (document.getElementById('usageRecording')).hidden = !shown;
-  const pause = document.getElementById('usagePauseTracking');
-  if (pause) pause.hidden = !shown;
-  if (!shown) return;
-  pause?.setAttribute('aria-checked', String(recording === 'paused'));
-  for (const b of document.querySelectorAll('[data-usage-recording]')) {
-    const pressed = /** @type {HTMLElement} */ (b).dataset.usageRecording === recording;
-    b.setAttribute('aria-pressed', String(pressed));
-    b.classList.toggle('active', pressed);
-  }
-  /** @type {HTMLElement} */ (document.getElementById('usageRecordingNote')).textContent = USAGE_RECORDING_NOTES[recording];
+  const pause = /** @type {HTMLElement} */ (document.getElementById('usagePauseTracking'));
+  pause.hidden = recording !== 'on' && recording !== 'paused';
+  pause.setAttribute('aria-checked', String(recording === 'paused'));
 }
 
-// Resolves true when the read answered `busy`: another usage call held the native lock, which says nothing about
-// Recording, so the controls keep what they show for the caller to read again once that call settles.
-/** @returns {Promise<boolean>} */
+// `busy` says another usage call held the native lock, nothing about Recording, so the switch keeps what it shows and
+// the read is asked again while Usage is open, for at most USAGE_WAIT_POLLS pauses. Only the latest call paints.
+let usageRecordingSeq = 0;
 async function usageRefreshRecording() {
-  if (!document.getElementById('usageRecording')) return false;
-  try {
-    const answer = await /** @type {TauriInvoke} */ (tauriInvoke())('usage_recording');
-    usagePaintRecording(answer?.recording);
-  } catch (/** @type {unknown} */ failure) {
-    if (/** @type {LiveFailure|null|undefined} */ (failure)?.kind === 'busy') return true;
-    usagePaintRecording(null);
+  if (!document.getElementById('usagePauseTracking')) return;
+  const seq = ++usageRecordingSeq;
+  for (let polls = 0; ; polls++) {
+    let recording = null;
+    let busy = false;
+    try {
+      recording = (await /** @type {TauriInvoke} */ (tauriInvoke())('usage_recording'))?.recording;
+    } catch (/** @type {unknown} */ failure) {
+      busy = /** @type {LiveFailure|null|undefined} */ (failure)?.kind === 'busy';
+    }
+    if (seq !== usageRecordingSeq) return;
+    if (!busy) return usagePaintRecording(recording);
+    if (polls === USAGE_WAIT_POLLS) return;
+    await new Promise((resolve) => setTimeout(resolve, USAGE_WAIT_POLL_MS));
+    if (seq !== usageRecordingSeq || !state.usage.open) return;
   }
-  return false;
 }
 
-// A click while a switch is in flight is ignored; the buttons stay enabled. Resolves to the failure text, for the caller to
-// show beside its own control, or null.
+// A click while a switch is in flight is ignored; the switch stays enabled. Resolves to the failure text, for the caller to
+// show, or null.
 let usageRecordingBusy = false;
 /** @param {boolean} on @returns {Promise<string|null>} */
 async function usageSetRecording(on) {
@@ -243,49 +254,34 @@ async function usageSetRecording(on) {
   }
 }
 
-// The status line and its error flag for a usage_export or usage_export_turns answer other than unavailable, on the
-// panel or in the Usage view's Data & privacy.
-/** @param {{path?: unknown, cancelled?: boolean, error?: unknown}} outcome @param {string} [saved] @returns {[string, boolean]} */
+// The status line and its error flag for a usage_export or usage_export_turns answer.
+/** @param {UsageExportOutcome} outcome @param {string} [saved] @returns {[string, boolean]} */
 function usageExportMessage(outcome, saved = 'a copy of the usage file') {
+  if (outcome.unavailable) return [USAGE_UNAVAILABLE, true];
   if (outcome.path) return [`Saved ${saved} to ${outcome.path}.`, false];
   if (outcome.cancelled) return ['Export cancelled.', false];
   return [usageFriendlyError(outcome.error), true];
 }
 
-// The panel is painted, and the answer returned for the Usage view's Data & privacy: { path },
-// { cancelled: true }, { error: failure } or { unavailable: true }.
-async function usageExport() {
-  /** @type {{path?: unknown, cancelled?: boolean, error?: unknown, unavailable?: boolean}} */
-  let outcome;
+/** @typedef {{path?: unknown, cancelled?: boolean, error?: unknown, unavailable?: boolean}} UsageExportOutcome */
+
+/** @param {() => Promise<unknown>} ask @returns {Promise<UsageExportOutcome>} */
+async function usageExportOutcome(ask) {
   try {
-    const path = await /** @type {TauriInvoke} */ (tauriInvoke())('usage_export');
-    outcome = path == null ? { unavailable: true } : { path };
+    const path = await ask();
+    return path == null ? { unavailable: true } : { path };
   } catch (/** @type {unknown} */ failure) {
-    outcome = /** @type {LiveFailure|null|undefined} */ (failure)?.kind === 'cancelled' ? { cancelled: true } : { error: failure };
+    return /** @type {LiveFailure|null|undefined} */ (failure)?.kind === 'cancelled' ? { cancelled: true } : { error: failure };
   }
-  if (outcome.unavailable) {
-    /** @type {HTMLElement} */ (document.getElementById('usageFileLine')).textContent = USAGE_UNAVAILABLE;
-    usageSetStatus('', false);
-  } else usageSetStatus(...usageExportMessage(outcome));
-  return outcome;
 }
 
-// The Turns the Usage view's query selects, saved as CSV: the same answers as usageExport, and
-// nothing is painted here.
+const usageExport = () => usageExportOutcome(() => /** @type {TauriInvoke} */ (tauriInvoke())('usage_export'));
+
+// The Turns the Usage view's query selects, saved as CSV.
 /** @param {unknown} query */
-async function usageExportTurns(query) {
-  /** @type {{path?: unknown, cancelled?: boolean, error?: unknown, unavailable?: boolean}} */
-  let outcome;
-  try {
-    const path = await /** @type {TauriInvoke} */ (tauriInvoke())('usage_export_turns', { query });
-    outcome = path == null ? { unavailable: true } : { path };
-  } catch (/** @type {unknown} */ failure) {
-    outcome = /** @type {LiveFailure|null|undefined} */ (failure)?.kind === 'cancelled' ? { cancelled: true } : { error: failure };
-  }
-  return outcome;
-}
+const usageExportTurns = (query) => usageExportOutcome(() => /** @type {TauriInvoke} */ (tauriInvoke())('usage_export_turns', { query }));
 
-// ── Delete usage data: Data & privacy at the foot of Activity & Details, a confirm step, then usage_delete once ──
+// ── Delete usage data: Pricing & data, a confirm step, then usage_delete once ──
 let usageDeleteRunning = false;
 const USAGE_DELETE_BACKUP_SENTENCES = {
   kept: (/** @type {string} */ path) => `Kept your backup at ${path}.`,
@@ -302,7 +298,7 @@ function usageDeleteBlock() {
         <p id="usageDeleteStepTitle">Delete your saved usage from this computer?</p>
         <p class="usage-view-sub">Deletes usage.sqlite3, usage.sqlite3-wal and usage.sqlite3-shm, the usage file, and usage-telemetry.jsonl, the telemetry spool, from the app data folder.</p>
         <p class="usage-view-sub">Keeps usage.jsonl, your backup from before the upgrade, because it can hold history whose logs are gone; Flowgauge shows where it is once the delete is done. Every other file, and any export you saved, is left alone.</p>
-        <p class="usage-view-sub">Recording stops and the listener closes. Nothing is read again until you press Regenerate usage file, which reads the logs still on disk.</p>
+        <p class="usage-view-sub">Recording stops and the listener closes. Flowgauge keeps an empty usage-deleted file so that nothing is read again until you press Regenerate usage file, which reads the logs still on disk.</p>
         <div class="usage-view-actions">
           <button type="button" class="btn btn-ghost btn-danger" id="usageDeleteConfirm">Delete usage data</button>
           <button type="button" class="btn btn-ghost" id="usageDeleteCancel">Cancel</button>
@@ -369,14 +365,12 @@ async function usageDeleteData() {
   try {
     const answer = await /** @type {TauriInvoke} */ (tauriInvoke())('usage_delete');
     outcome = answer == null ? [USAGE_UNAVAILABLE, true] : usageDeleteOutcomeText(answer);
-    const line = document.getElementById('usageFileLine');
-    if (line && !outcome[1]) line.textContent = USAGE_NOT_STARTED_LINE;
+    if (!outcome[1]) usageSetRun({ fileLine: USAGE_NOT_STARTED_LINE });
   } catch (/** @type {unknown} */ failure) {
     refused = /** @type {LiveFailure|null|undefined} */ (failure)?.kind === 'usage-migration-pending';
     outcome = [liveFailureText(usageDeleteWording(), failure), true];
     const partial = /** @type {LiveFailure|null|undefined} */ (failure);
-    const line = document.getElementById('usageFileLine');
-    if (line && partial?.kind === 'usage-delete-failed' && usageDeleteFailedValid(partial) && /** @type {string[]} */ (partial.removed).length) line.textContent = USAGE_DELETE_PARTIAL_LINE;
+    if (partial?.kind === 'usage-delete-failed' && usageDeleteFailedValid(partial) && /** @type {string[]} */ (partial.removed).length) usageSetRun({ fileLine: USAGE_DELETE_PARTIAL_LINE });
   }
   usageDeleteRunning = false;
   usageSetDeleteBusy(false);
@@ -387,23 +381,18 @@ async function usageDeleteData() {
   usageDeleteEl('usageDeleteStatus').textContent = outcome[0];
   usageDeleteEl('usageDeleteStatus').classList.toggle('live-connect-error', outcome[1]);
   if (refused) return;
+  // The read below must not take the store just deleted for one never started.
+  state.usage.firstRead = 'asked';
   if (state.usage.open) usageLoad();
   usageRefreshRecording();
   usageTelemetryRefresh();
 }
 
-function renderUsageFilePanel() {
-  if (!IS_DESKTOP) return;                                   // web build: never inject the surface
-  const host = document.getElementById('emptyState');
-  if (!host || document.getElementById('usageFilePanel')) return;
-  const panel = document.createElement('section');
-  panel.id = 'usageFilePanel';
-  panel.className = 'live-connect';
-  setHtml(panel, html`
-    <h3 class="connect-source-heading">${icon('bar-chart')}Your Claude Code, Codex and Antigravity usage</h3>
-    <p class="live-connect-sub"><span>Flowgauge reads local Claude Code transcripts, Codex session logs and Antigravity conversation logs. The file keeps tokens, model, time, folder path, branch, repository and recorded start type. Conversation text stays out.</span> <span>The file keeps the Codex work item or Unattributed.</span> <span>Export includes Codex weekly allowance percentages, observation times and any reported reset times.</span></p>
-    <p class="live-connect-sub">Folders are found automatically. Enter a folder below to use a different one.</p>
-    <div class="live-project-chooser">
+function usageSettingsBlock() {
+  return html`
+    <div class="live-project-chooser" id="usageSettings">
+      <p class="live-connect-sub"><span>Flowgauge reads local Claude Code transcripts, Codex session logs and Antigravity conversation logs. The file keeps tokens, model, time, folder path, branch, repository and recorded start type. Conversation text stays out.</span> <span>The file keeps the Codex work item or Unattributed.</span> <span>Export includes Codex weekly allowance percentages, observation times and any reported reset times.</span></p>
+      <p class="live-connect-sub">Folders are found automatically. Enter a folder below to use a different one.</p>
       <div class="usage-folder-fields">
         <div class="usage-folder-field">
           <label for="usageClaudeDir" class="live-board-label">Claude Code folder</label>
@@ -413,54 +402,45 @@ function renderUsageFilePanel() {
           <label for="usageCodexDir" class="live-board-label">Codex folder</label>
           <input id="usageCodexDir" type="text" placeholder="~/.codex" autocomplete="off">
         </div>
-      </div>
-      <label for="usageDisplayName" class="live-board-label">Your name in the usage file (optional)</label>
-      <input id="usageDisplayName" type="text" autocomplete="off">
-      <div id="usageRecording" class="usage-recording" hidden>
-        <span id="usageRecordingLabel" class="live-board-label">Recording</span>
-        <div class="period-toggle" role="group" aria-labelledby="usageRecordingLabel">
-          <button type="button" data-usage-recording="on">On</button>
-          <button type="button" data-usage-recording="paused">Paused</button>
+        <div class="usage-folder-field">
+          <label for="usageDisplayName" class="live-board-label">Your name in the usage file (optional)</label>
+          <input id="usageDisplayName" type="text" autocomplete="off">
         </div>
-        <span id="usageRecordingNote" class="live-connect-sub"></span>
       </div>
-      <div class="github-actions usage-file-actions">
-        <button type="button" id="usageRegenerateBtn" class="btn btn-primary">Regenerate usage file</button>
-        <button type="button" id="usageViewOpenBtn" class="btn btn-ghost">View usage</button>
+      <div class="usage-view-actions">
+        <button type="button" class="btn btn-ghost" id="usageRegenerateBtn">Regenerate usage file</button>
+        <button type="button" class="btn btn-ghost" id="usagePauseTracking" role="switch" aria-checked="false" hidden>Pause tracking</button>
       </div>
-    </div>
-    <div class="github-code-box">
-      <p class="live-connect-sub usage-file-line" id="usageFileLine">Usage file: not run this session.</p>
-      <button type="button" id="usageExportBtn" class="btn btn-ghost btn-icon github-copy-btn" aria-label="Export usage file" title="Export usage file">${icon('download')}</button>
-    </div>
-    <p id="usageFolderLines" class="live-connect-sub" hidden><span id="usageFolderLine"></span><br><span id="usageCodexFolderLine"></span><br><span id="usageAntigravityFolderLine"></span></p>
-    <div id="usageFileStatus" class="live-connect-status" role="status" aria-live="polite"></div>`);
-  mountConnectSourcePanel(host, panel);
-  for (const [id, key] of [['usageClaudeDir', USAGE_CLAUDE_DIR_KEY], ['usageCodexDir', USAGE_CODEX_DIR_KEY], ['usageDisplayName', USAGE_DISPLAY_NAME_KEY]]) {
-    const input = /** @type {HTMLInputElement} */ (panel.querySelector(`#${id}`));
+      <p class="live-connect-sub" id="usageFileLine"></p>
+      <p class="usage-view-source" id="usageFolderLines" hidden><span id="usageFolderLine"></span><br><span id="usageCodexFolderLine"></span><br><span id="usageAntigravityFolderLine"></span></p>
+      <div class="live-connect-status" id="usageFileStatus"></div>
+    </div>`;
+}
+
+/** @param {HTMLElement} section */
+function wireUsageSettings(section) {
+  for (const [id, key] of USAGE_SETTING_FIELDS) {
+    const input = /** @type {HTMLInputElement} */ (section.querySelector(`#${id}`));
     input.value = usageSetting(key);
     input.addEventListener('input', () => {
       try { localStorage.setItem(key, input.value); } catch (e) { /* storage unavailable — the setting lasts this session only */ }
     });
   }
-  for (const b of panel.querySelectorAll('[data-usage-recording]')) {
-    b.addEventListener('click', async () => {
-      const failure = await usageSetRecording(/** @type {HTMLElement} */ (b).dataset.usageRecording === 'on');
-      if (failure) usageSetStatus(failure, true);
-    });
-  }
-  /** @type {HTMLElement} */ (panel.querySelector('#usageRegenerateBtn')).addEventListener('click', () => usageRegenerate(false));
-  /** @type {HTMLElement} */ (panel.querySelector('#usageExportBtn')).addEventListener('click', () => usageExport());
-  /** @type {HTMLElement} */ (panel.querySelector('#usageViewOpenBtn')).addEventListener('click', () => {
-    switchTab('usage');
-    // Showing Usage hides the start screen this button sits on, so focus moves to the tab that now shows.
-    /** @type {HTMLElement} */ (document.querySelector('#tabStrip button[data-tab="usage"]')).focus();
+  /** @type {HTMLElement} */ (section.querySelector('#usageRegenerateBtn')).addEventListener('click', () => {
+    if (state.usage.regenerating) return;
+    // The new figures open on the sub-view this button sits in, so it stays shown and keeps focus.
+    state.usage.subview = 'activity';
+    usageViewRegenerate();
+  });
+  // The switch is on while Recording is paused.
+  const pause = /** @type {HTMLElement} */ (section.querySelector('#usagePauseTracking'));
+  pause.addEventListener('click', async () => {
+    const failure = await usageSetRecording(pause.getAttribute('aria-checked') === 'true');
+    usageSetDataStatus(failure ?? '', failure !== null);
   });
 }
 
-// App launch brings a started usage file up to date with the stored settings. Fire-and-forget; a
-// no-op on the web build, where the panel is never injected.
+// App launch brings a started usage file up to date with the stored settings. Fire-and-forget.
 function usageAutoRegenerate() {
-  if (!document.getElementById('usageFilePanel')) return;
-  usageRegenerate(true);
+  if (IS_DESKTOP) usageRegenerate('launch');
 }

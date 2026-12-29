@@ -9,7 +9,7 @@
 // A token that resolves empty throws: a missing token must never paint as a guess.
 /**
  * @typedef {{
- *   text: string, textDim: string, border: string, grid: string, accent2: string,
+ *   text: string, textDim: string, border: string, grid: string, accent2: string, opened: string, closed: string,
  *   usageFlowClaude: string, usageFlowCodex: string, usageFlowAntigravity: string, usageFlowUnknown: string, usageFlowMuted: string,
  *   neutral: string, neutralSoft: string, neutralSoftRgba(alpha: number|string): string,
  *   neutralException: string, neutralExceptionRgba(alpha: number|string): string
@@ -73,6 +73,8 @@ function refreshChartTheme() {
     border: chartToken('--standard-border'),
     grid: chartToken('--chart-grid'),
     accent2: chartToken('--accent-2'),
+    opened: chartToken('--chart-opened').toLowerCase(),
+    closed: chartToken('--chart-closed').toLowerCase(),
     usageFlowClaude: chartToken('--usage-flow-claude'),
     usageFlowCodex: chartToken('--usage-flow-codex'),
     usageFlowAntigravity: chartToken('--usage-flow-antigravity'),

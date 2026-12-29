@@ -1,18 +1,17 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
-import vm from 'node:vm';
+import { loadPage, pageSource } from './page-source.mjs';
+import { seededRandom } from './test-numbers.mjs';
 
 process.env.TZ = 'Europe/London';
 
-const transitionSource = readFileSync(resolve('src/script/02c-transition-flow.js'), 'utf8');
-const throughputPoolSource = readFileSync(resolve('src/script/05b-throughput-pool.js'), 'utf8');
-const adapterSource = readFileSync(resolve('src/script/08-mc-forecast-group.js'), 'utf8');
-const percentilesSource = readFileSync(resolve('src/script/02d-percentiles.js'), 'utf8');
-const calculationSource = readFileSync(resolve('src/script/10-monte-carlo.js'), 'utf8');
-const normalizedIssuesSource = readFileSync(resolve('src/script/02h-normalized-issues.js'), 'utf8');
-const coachForecastSource = readFileSync(resolve('src/script/08b-coach-forecast.js'), 'utf8');
+const transitionSource = pageSource(['02c-transition-flow']);
+const throughputPoolSource = pageSource(['05b-throughput-pool']);
+const adapterSource = pageSource(['08-mc-forecast-group']);
+const percentilesSource = pageSource(['02d-percentiles']);
+const calculationSource = pageSource(['10-monte-carlo']);
+const normalizedIssuesSource = pageSource(['02h-normalized-issues']);
+const coachForecastSource = pageSource(['08b-coach-forecast']);
 
 // All eight three-day paths on [0,2], in binary trial order.
 const EIGHT_BINARY_PATHS = [
@@ -23,7 +22,7 @@ const EIGHT_BINARY_PATHS = [
 function calculations() {
   const math = Object.create(Math);
   math.random = () => { throw new Error('ambient randomness is unavailable'); };
-  return vm.runInNewContext(`${percentilesSource}\n${calculationSource}\n;({ calculateMonteCarloHowMany, calculateMonteCarloWhen })`, { Math: math });
+  return loadPage(`${percentilesSource}\n${calculationSource}`, ['calculateMonteCarloHowMany', 'calculateMonteCarloWhen'], { Math: math }).page;
 }
 
 function drawTape(values) {
@@ -87,12 +86,11 @@ test('When draws scope then split then throughput and preserves fractional sampl
 test('When point ranges skip draws and targets scale in calendar days', () => {
   const { calculateMonteCarloWhen } = calculations();
   const seeded = (scope) => {
-    let seed = 1234567;
+    const next = seededRandom(1234567);
     let draws = 0;
     const result = calculateMonteCarloWhen(scope, [0, 2, 4], 8, 1000, { lo: 1, hi: 1 }, () => {
       draws++;
-      seed = (seed * 48271) % 2147483647;
-      return (seed - 1) / 2147483646;
+      return next();
     });
     return { result, draws };
   };
@@ -169,11 +167,11 @@ test('Browser adapters retain defaults explicit overrides and effective split st
   let random = () => { if (draws === 0) events.push('random'); draws++; return .5; };
   const math = Object.create(Math);
   math.random = () => random();
-  const api = vm.runInNewContext(`${percentilesSource}\n${adapterSource}\n${calculationSource}\ngetMCForecastCounts = forecastCounts;\n;({ monteCarloHowMany, monteCarloWhen })`, {
+  const api = loadPage(`${percentilesSource}\n${adapterSource}\n${calculationSource}\ngetMCForecastCounts = forecastCounts;`, ['monteCarloHowMany', 'monteCarloWhen'], {
     state,
     Math: math,
     forecastCounts: () => { providerReads++; events.push('counts'); return [2]; },
-  });
+  }).page;
   const howMany = api.monteCarloHowMany(2);
   assert.equal(howMany.samples.length, 10000);
   assert.ok(howMany.samples.every(sample => sample === 4));
@@ -237,13 +235,9 @@ test('When preserves scope rejection without consuming randomness', () => {
 
 test('a modest runaway rate censors only the 95% bound', () => {
   const state = { mcThroughputScale: 1, mcSplitRate: { lo: 1, hi: 1 } };
-  let seed = 1234567;
   const math = Object.create(Math);
-  math.random = () => {
-    seed = (seed * 48271) % 2147483647;
-    return (seed - 1) / 2147483646;
-  };
-  const { monteCarloWhen } = vm.runInNewContext(`${percentilesSource}\n${adapterSource}\n${calculationSource}\n;({ monteCarloWhen })`, { state, Math: math });
+  math.random = seededRandom(1234567);
+  const { monteCarloWhen } = loadPage(`${percentilesSource}\n${adapterSource}\n${calculationSource}`, ['monteCarloWhen'], { state, Math: math }).page;
   const mild = monteCarloWhen(18, 10000, Array(39).fill(0).concat([1]));
   assert.notEqual(mild, null);
   assert.ok(mild.runawayFraction > 0);
@@ -265,7 +259,7 @@ function calendarDeadlines(fixedTime) {
     constructor(...args) { super(...(args.length ? args : [fixedMs])); }
     static now() { return fixedMs; }
   }
-  return vm.runInNewContext(`${transitionSource}\n${percentilesSource}\n${throughputPoolSource}\n${adapterSource}\n;({ inclusiveDaysUntil })`, { Date: FixedDate });
+  return loadPage(`${transitionSource}\n${percentilesSource}\n${throughputPoolSource}\n${adapterSource}`, ['inclusiveDaysUntil'], { Date: FixedDate }).page;
 }
 
 test('inclusive calendar deadlines count yesterday, today and two days ahead exactly', () => {
@@ -291,18 +285,19 @@ test('inclusive calendar deadlines span the London autumn clock change', () => {
 
 // The forecast card and the Coach forecast tool over one global selection, in a fresh sandbox
 // so the coverage memo starts empty. getCompleted is identity: every fixture row is delivered.
-// The returned reader evaluates a name inside the sandbox.
+// The returned reader looks up one of the sandbox's entry points by name.
 function forecastSandbox(fields) {
   const state = { breakdownBy: 'none', mcForecastGroup: '__all', mcSamplingWindow: null, dateRange: { from: null, to: null }, ...fields };
-  const context = vm.createContext({
+  const globals = {
     state,
     getCompleted: (rows = state.filtered) => rows,
     getDateWindowAnchor: row => row.resolved,
     getBreakdownGroups: rows => [{ key: 'Bug', rows: rows.filter(r => r.type === 'Bug') }],
     plural: (n, word) => `${n} ${word}`,
-  });
-  vm.runInContext(`${transitionSource}\n${normalizedIssuesSource}\n${percentilesSource}\n${throughputPoolSource}\n${adapterSource}\n${coachForecastSource}\n${calculationSource}`, context);
-  return name => vm.runInContext(name, context);
+  };
+  const { page } = loadPage(`${transitionSource}\n${normalizedIssuesSource}\n${percentilesSource}\n${throughputPoolSource}\n${adapterSource}\n${coachForecastSource}\n${calculationSource}`,
+    ['getMCForecastCounts', 'mcDateWindowSampleStart', 'aiForecast'], globals);
+  return name => page[name];
 }
 
 const dailySampleFor = fields => Array.from(forecastSandbox(fields)('getMCForecastCounts')());
@@ -350,7 +345,7 @@ test('with a date window and no named dates the Coach forecast tool samples the 
 });
 
 test('forecast sample-size gate disables below 14 days or 6 items, warns below 28 days or 10 items, and the worse gate wins with a tie naming periods', () => {
-  const { getMCSampleSizeBounds, mcSampleSizeStateFor } = vm.runInNewContext(`${percentilesSource}\n${adapterSource}\n${calculationSource}\n;({ getMCSampleSizeBounds, mcSampleSizeStateFor })`, { state: {} });
+  const { getMCSampleSizeBounds, mcSampleSizeStateFor } = loadPage(`${percentilesSource}\n${adapterSource}\n${calculationSource}`, ['getMCSampleSizeBounds', 'mcSampleSizeStateFor'], { state: {} }).page;
   const bounds = getMCSampleSizeBounds();
   assert.deepEqual(structuredClone(bounds), { warn: 28, disable: 14, rowsWarn: 10, rowsDisable: 6 });
   const gate = (days, items) => {
@@ -367,21 +362,19 @@ test('forecast sample-size gate disables below 14 days or 6 items, warns below 2
 });
 
 // ── Engine tests alongside the forecast specs ──────────────────────
-// From tests/monte-carlo-how-many.spec.ts, tests/mc-split-rate.spec.ts, tests/mc-whatif-pace.spec.ts and
-// tests/mc-ranged-scope.spec.ts; each spec keeps its own browser tests of the forecast card.
+// From tests/mc-results.spec.ts (how many) and tests/mc-scope-and-pace.spec.ts (split rate, what-if pace,
+// ranged scope); each spec keeps its own browser tests of the forecast card.
 // Each browser test opened a fresh page, so each test below takes a fresh sandbox: the adapter over the
 // page's default scenario state, with Math.random and getMCForecastCounts open to the stubs the browser
 // test installed.
 function forecastPage() {
-  const page = vm.createContext({ state: { mcThroughputScale: 1, mcSplitRate: { lo: 1, hi: 1 } }, Math: Object.create(Math) });
-  vm.runInContext(`${percentilesSource}\n${adapterSource}\n${calculationSource}`, page);
-  return page;
+  return loadPage(`${percentilesSource}\n${adapterSource}\n${calculationSource}`, [],
+    { state: { mcThroughputScale: 1, mcSplitRate: { lo: 1, hi: 1 } }, Math: Object.create(Math) }).context;
 }
 
 // The browser tests' Park-Miller seed, so every draw sequence is the browser one.
 function seedMathRandom(page) {
-  let s = 1234567;
-  page.Math.random = () => { s = (s * 48271) % 2147483647; return (s - 1) / 2147483646; };
+  page.Math.random = seededRandom(1234567);
 }
 
 // Drive monteCarloHowMany deterministically: stub the global counts source and seed Math.random, so
@@ -585,4 +578,128 @@ describe('Monte Carlo ranged scope', () => {
     assert.ok(r.rangedP50 >= 55, `${r.rangedP50} should be >= 55`);
     assert.ok(r.rangedP50 <= 70, `${r.rangedP50} should be <= 70`);
   });
+});
+
+// ── The forecast pool and its gate, built from rows by the page's own chain ────
+// The chain from rows to forecast over the page's own starting state, with a Math the test can seed.
+// 01e supplies the usage constants 03 reads; 03 also reads IS_DESKTOP, which 01-live-connect supplies on the page.
+function rowForecastPage() {
+  const { context, page } = loadPage(
+    pageSource(['01e-usage-model', '02c-transition-flow', '02d-percentiles', '02f-date-calculations', '02g-workflow-classification',
+      '02h-normalized-issues', '03-state', '04b-work-item-types', '04-csv-parsing', '05b-throughput-pool', '05-filtering',
+      '06a-metric-results', '08-mc-forecast-group', '10-monte-carlo']),
+    ['state'], { IS_DESKTOP: false, structuredClone, Math: Object.create(Math) });
+  context.state = page.state;
+  return context;
+}
+
+// getMCForecastCounts samples 'day' regardless of the Throughput chart's day/week display toggle:
+// a control on another tab must not silently reshape the forecast.
+// existing behaviour
+describe('Monte Carlo "how many" — confidence inversion (higher confidence => fewer guaranteed items)', () => {
+  test('the sampling basis is fixed DAILY — the Throughput chart toggle cannot reshape the forecast', () => {
+    const page = rowForecastPage();
+    const { state } = page;
+    // Unstubbed: the pool is built from real rows via the production chain. The same
+    // seeded run under both toggle positions must produce IDENTICAL forecasts; a
+    // mutant that threads state.throughputPeriod back into getMCForecastCounts
+    // samples a 2-element weekly pool in 'week' mode and diverges immediately.
+    state.completionRule = 'resolutionDone';
+    state.breakdownBy = 'none';
+    state.mcForecastGroup = '__all';
+    state.dateRange = { from: null, to: null };
+    const mk = (resolved) => ({
+      type: 'Story', resolution: 'Done', created: new Date(2024, 11, 1), resolved,
+    });
+    state.rows = state.filtered = [
+      mk(new Date(2025, 0, 7)), mk(new Date(2025, 0, 9)), mk(new Date(2025, 0, 10)),
+      mk(new Date(2025, 0, 14)), mk(new Date(2025, 0, 16)),
+      { ...mk(new Date(2025, 0, 17)), updated: new Date(2025, 0, 20) },
+    ];
+    const seededRun = () => {
+      seedMathRandom(page);
+      const f = page.monteCarloHowMany(7);
+      return [f.p50, f.p85, f.p95];
+    };
+    state.throughputPeriod = 'week';
+    const underWeekToggle = seededRun();
+    state.throughputPeriod = 'day';
+    const underDayToggle = seededRun();
+    const r = { underWeekToggle, underDayToggle };
+    assert.deepStrictEqual(r.underWeekToggle, r.underDayToggle);
+  });
+});
+
+// ── Math: windowed pool == hand-filtered daily counts (validate-math rung) ───
+// Controlled completed rows over a known span; a Jan-only window must keep only
+// the January completions. This pins the windowing to an externally-computed
+// answer, not just "smaller".
+// existing behaviour
+test('the windowed pool equals the hand-filtered set of completions', () => {
+  const { state, getMCForecastCounts } = rowForecastPage();
+  state.completionRule = 'resolutionDone';
+  state.breakdownBy = 'none';
+  state.mcForecastGroup = '__all';
+  state.dateRange = { from: null, to: null };
+  const mk = (resolved) => ({ type: 'Story', resolution: 'Done', created: new Date(2025, 0, 1), resolved }); // the forecast reads only these dates and the resolution
+  state.rows = state.filtered = [
+    mk(new Date(2025, 0, 5)), mk(new Date(2025, 0, 5)),  // Jan 5 → 2
+    mk(new Date(2025, 0, 10)),                            // Jan 10 → 1
+    mk(new Date(2025, 1, 1)),                             // Feb 1 → 1
+    mk(new Date(2025, 1, 15)),                            // Feb 15 → 1
+    { ...mk(new Date(2025, 1, 20)), updated: new Date(2025, 1, 25) }, // Feb 20 (coverage → Feb 25)
+  ];
+
+  state.mcSamplingWindow = null;
+  const fullSum = getMCForecastCounts().reduce((a, b) => a + b, 0);
+
+  // Window = all of January (Jan 1 → Jan 31) → only the 3 January completions feed
+  // the pool, but the daily axis must span the WHOLE window: leading idle days
+  // (Jan 1–4, before the first completion) AND trailing idle days (Jan 11–31) are
+  // honest zeros that must be sampled (the left/right-edge symmetry).
+  state.mcSamplingWindow = { from: new Date(2025, 0, 1), to: new Date(2025, 0, 31, 23, 59, 59, 999), preset: null };
+  const windowed = getMCForecastCounts();
+  const r = structuredClone({
+    fullSum,
+    windowed,
+    windowedSum: windowed.reduce((a, b) => a + b, 0),
+    windowedDays: windowed.length,
+  });
+  assert.strictEqual(r.fullSum, 6);        // all six completions when unwindowed
+  assert.strictEqual(r.windowedSum, 3);    // exactly the three January completions
+  assert.strictEqual(r.windowedDays, 31);  // FULL Jan 1–31 daily axis, not just first-completion → last
+  assert.strictEqual(r.windowed[0], 0);    // Jan 1 leading idle day IS in the pool (left-edge fix)
+  assert.strictEqual(r.windowed[4], 2);    // Jan 5 → two completions
+  assert.strictEqual(r.windowed[r.windowed.length - 1], 0);  // Jan 31 trailing idle day kept
+});
+
+// ── Pure pixel→date mapping (no fragile canvas drag) ────────────────────────
+// existing behaviour
+test('mcBrushPixelsToWindow maps pixels to whole-day bounds and clamps', () => {
+  const buckets = [
+    { date: new Date(2025, 0, 6) },   // 0
+    { date: new Date(2025, 0, 13) },  // 1
+    { date: new Date(2025, 0, 20) },  // 2
+    { date: new Date(2025, 0, 27) },  // 3
+  ];
+  // The mapping reads only each bucket's date and the period, not a bucket's count or the drag.
+  const chartRenderPayload = { mcThroughputStrip: { buckets, period: 'week' } };
+  const { mcBrushPixelsToWindow, startOfDay, periodEndMs } = loadPage(pageSource(['05b-throughput-pool', '18b-mc-sampling']),
+    ['mcBrushPixelsToWindow', 'startOfDay', 'periodEndMs'], { chartRenderPayload }).page;
+  // Stub the x scale so pixel == bucket index.
+  const fakeChart = { scales: { x: { getValueForPixel: (px) => px } } };
+  const win = mcBrushPixelsToWindow(fakeChart, 1, 2);
+  const clamped = mcBrushPixelsToWindow(fakeChart, -50, 999);  // out of range → full span
+  const r = {
+    fromMs: +win.from, toMs: +win.to, i0: win.i0, i1: win.i1,
+    expFrom: +startOfDay(buckets[1].date),
+    expTo: periodEndMs(buckets[2].date, 'week') - 1,
+    clampI0: clamped.i0, clampI1: clamped.i1,
+  };
+  assert.strictEqual(r.i0, 1);
+  assert.strictEqual(r.i1, 2);
+  assert.strictEqual(r.fromMs, r.expFrom);   // start-of-day of the first selected bucket
+  assert.strictEqual(r.toMs, r.expTo);       // last instant of the last selected period (inclusive)
+  assert.strictEqual(r.clampI0, 0);          // clamped to first bucket
+  assert.strictEqual(r.clampI1, 3);          // clamped to last bucket
 });

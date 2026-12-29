@@ -133,7 +133,7 @@ test.describe('Board-setup disclosure — CSV path', () => {
 
 // ── LIVE board path (stubbed Tauri invoke) ──────────────────────────────────
 // 3-column board where an issue sits in 'On Hold' (NOT a column) → an off-board
-// status with work (mirrors off-board-statuses-advisory.spec).
+// status with work (mirrors board-read-advisories.spec).
 const D = (m: number, d: number) => new Date(Date.UTC(2025, m - 1, d)).toISOString();
 const CONFIG = boardConfig([
   ['To Do', [['To Do', 'new']]],

@@ -1,14 +1,11 @@
 import { beforeEach, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
-import vm from 'node:vm';
-import { PIECES } from '../build-concat.mjs';
+import { loadPage, pageSource } from './page-source.mjs';
 
 process.env.TZ = 'Europe/London';
 
 // ── AI Flow Coach — Layer-1 detector `agingBeyondSle` ─────
-// Counterpart of tests/aging-beyond-sle.spec.ts and tests/aging-fast-units.spec.ts; the shared-helper
+// Counterpart of tests/aging-stage-columns.spec.ts and tests/aging-age.spec.ts; the shared-helper
 // wiring on the real fixture, the below-the-gate rendering and the hours and days chart tests stay in
 // the browser specs.
 // Flags in-flight (WIP) items whose commitment age has passed the 85th/95th percentile
@@ -21,19 +18,17 @@ process.env.TZ = 'Europe/London';
 //      assertions are mutation-proven (a >= flipped to > turns a NAMED boundary row red).
 //   2. agingReferenceBands — Cycle Time or nothing, with the Cycle and Lead series stubbed.
 
-const sources = PIECES.filter(name => [
-  'script/02c-transition-flow.js', 'script/02d-percentiles.js', 'script/02e-completion-reopen.js',
-  'script/02f-date-calculations.js', 'script/02g-workflow-classification.js',
-  'script/02h-normalized-issues.js', 'script/02i-duration-calculations.js', 'script/02l-duration-display.js',
-  'script/04-csv-parsing.js', 'script/04b-work-item-types.js', 'script/05-filtering.js',
-  'script/06-metrics.js', 'script/06a-metric-results.js', 'script/07b-coach.js', 'script/12a-aging-results.js',
-].includes(name)).map(name => readFileSync(resolve('src', name), 'utf8')).join('\n');
+const sources = pageSource([
+  '02c-transition-flow', '02d-percentiles', '02e-completion-reopen', '02f-date-calculations',
+  '02g-workflow-classification', '02h-normalized-issues', '02i-duration-calculations', '02l-duration-display',
+  '04-csv-parsing', '04b-work-item-types', '05-filtering', '06-metrics', '06a-metric-results', '07b-coach',
+  '12a-aging-results',
+]);
 // 07b supplies coachDuration to the card's sentence; its top-level media query
-// (07b:1354-1357) is stubbed as in scripts/lib/sync-seam-lockstep.test.mjs:7-13.
-const context = vm.createContext({ state: {}, window: { matchMedia: () => ({ addEventListener() {} }) } });
-vm.runInContext(sources, context);
-const real = vm.runInContext(
-  '({ computeAgingBeyondSle, agingBeyondSleDetail, agingReferenceBands, isWIP, getCommitmentAge, getCycleTimeSeries, getLeadTimeSeries })', context);
+// (07b:1354-1357) is stubbed as in the `loadPage` globals of scripts/lib/sync-seam-lockstep.test.mjs.
+const { context, page: real } = loadPage(sources,
+  ['computeAgingBeyondSle', 'agingBeyondSleDetail', 'agingReferenceBands', 'isWIP', 'getCommitmentAge', 'getCycleTimeSeries', 'getLeadTimeSeries'],
+  { state: {}, window: { matchMedia: () => ({ addEventListener() {} }) } });
 
 // Each test below starts from the default fields the cycle resolvers read (the page's defaults are an empty
 // map and list), as a fresh page would.
@@ -44,7 +39,6 @@ beforeEach(() => {
     getCycleTimeSeries: real.getCycleTimeSeries, getLeadTimeSeries: real.getLeadTimeSeries,
   });
 });
-const plain = value => structuredClone(value);
 
 // Run the detector with the bands + WIP gate + age clock stubbed. Each input row is a
 // plain {age, wip?} marker: getCommitmentAge returns {days: age} (or {days:null} to force
@@ -60,7 +54,7 @@ function detect(bands, items) {
     __parked: it.parked,
     created: it.created != null ? new Date(it.created) : new Date(2024, 0, 1),
   }));
-  return plain(real.computeAgingBeyondSle(context.state.filtered));
+  return structuredClone(real.computeAgingBeyondSle(context.state.filtered));
 }
 
 const BANDS = { p50: 5, p85: 10, p95: 20 };
@@ -180,7 +174,7 @@ describe('agingReferenceBands reads Cycle Time or nothing', () => {
     const run = (available, cycle, lead) => {
       context.getCycleTimeSeries = () => ({ available, series: cycle, totalCompleted: cycle.length, noTodoCategorised: false });
       context.getLeadTimeSeries = () => ({ series: lead });
-      return plain(context.agingReferenceBands([]));
+      return structuredClone(context.agingReferenceBands([]));
     };
     const out = (() => {
       try {
@@ -217,7 +211,7 @@ describe('agingReferenceBands reads Cycle Time or nothing', () => {
       const onlyCorrupt = rows.slice(1);
       try {
         const { p50, p85, p95, unavailableReason } = context.agingReferenceBands(rows);
-        return plain({
+        return structuredClone({
           seriesValues: context.getCycleTimeSeries({ rows }).series.map(s => String(s.value)),
           bands: { p50, p85, p95, unavailableReason },
           onlyCorruptAvailable: context.getCycleTimeSeries({ rows: onlyCorrupt }).available,
@@ -244,7 +238,7 @@ test('above the gate the aging bands are the 50th, 85th and 95th percentiles of 
     available: true, series: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(value => ({ value })), totalCompleted: 10, noTodoCategorised: false,
   });
   context.getLeadTimeSeries = () => ({ series: [20, 30, 40].map(value => ({ value })) });
-  const bands = plain(context.agingReferenceBands([]));
+  const bands = structuredClone(context.agingReferenceBands([]));
   assert.ok(Math.abs(bands.p50 - 5.5) < 1e-9, `p50 ${bands.p50}`);
   assert.ok(Math.abs(bands.p85 - 8.65) < 1e-9, `p85 ${bands.p85}`);
   assert.ok(Math.abs(bands.p95 - 9.55) < 1e-9, `p95 ${bands.p95}`);

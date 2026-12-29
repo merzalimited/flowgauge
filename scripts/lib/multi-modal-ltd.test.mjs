@@ -1,16 +1,11 @@
 import { beforeEach, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
-import vm from 'node:vm';
-import { PIECES } from '../build-concat.mjs';
+import { loadPage, pageSource } from './page-source.mjs';
+import { closeTo } from './test-numbers.mjs';
 
 process.env.TZ = 'Europe/London';
 
 // ── AI Flow Coach — Layer-1 detector `multiModalLTD` ───────
-// Counterpart of tests/multi-modal-ltd.spec.ts; the one test that stays in the browser there
-// (the rows wrapper's heavy-tail end-to-end test) is copied here unchanged.
-//
 // A pure SHAPE read of the whole lead-time distribution (NOT a trend like the two
 // sibling detectors). It flags two distinct pathologies the canon (Vacanti/AA "Lead
 // Time Distributions") teaches to read off the histogram, each routed to its own move:
@@ -30,30 +25,22 @@ process.env.TZ = 'Europe/London';
 // The pure core detectMultiModalShape(values) is driven directly (the hand-goldenable bar);
 // the wrapper tests confirm the rows->getLeadTimeSeries->core wiring end-to-end.
 
-const sources = PIECES.filter(name => [
-  'script/02c-transition-flow.js', 'script/02d-percentiles.js', 'script/02e-completion-reopen.js',
-  'script/02f-date-calculations.js', 'script/02g-workflow-classification.js',
-  'script/02h-normalized-issues.js', 'script/02i-duration-calculations.js', 'script/02l-duration-display.js',
-  'script/04-csv-parsing.js', 'script/04b-work-item-types.js', 'script/05-filtering.js', 'script/05b-throughput-pool.js',
-  'script/06-metrics.js', 'script/06a-metric-results.js', 'script/07-breakdown.js',
-].includes(name)).map(name => readFileSync(resolve('src', name), 'utf8')).join('\n');
-const context = vm.createContext({ state: {} });
-vm.runInContext(sources, context);
-const { detectMultiModalShape, computeMultiModalLTD } = vm.runInContext(
-  '({ detectMultiModalShape, computeMultiModalLTD })', context);
+const sources = pageSource([
+  '02c-transition-flow', '02d-percentiles', '02e-completion-reopen', '02f-date-calculations',
+  '02g-workflow-classification', '02h-normalized-issues', '02i-duration-calculations', '02l-duration-display',
+  '04-csv-parsing', '04b-work-item-types', '05-filtering', '05b-throughput-pool', '06-metrics',
+  '06a-metric-results', '07-breakdown',
+]);
+const { context, page } = loadPage(sources,
+  ['detectMultiModalShape', 'computeMultiModalLTD'], { state: {} });
+const { detectMultiModalShape, computeMultiModalLTD } = page;
 
 // A fresh page per browser test meant a fresh `state`; each wrapper test below starts from the default fields the
 // lead-time resolvers read (the page's defaults are an empty map and list).
 const freshState = () => { context.state = { statusCategoriesById: {}, rows: [] }; return context.state; };
-const plain = value => structuredClone(value);
-
-function closeTo(actual, expected, digits) {
-  assert.equal(typeof actual, 'number');
-  assert.ok(Math.abs(actual - expected) < 0.5 * 10 ** -digits, `${actual} should be close to ${expected}`);
-}
 
 const rep = (v, k) => Array(k).fill(v);
-const shape = values => plain(detectMultiModalShape(values));
+const shape = values => structuredClone(detectMultiModalShape(values));
 
 // ── Golden inputs (exact, deterministic; see the per-case hand computation) ───
 // A — clean right-skewed unimodal: monotone-decaying counts, n=45. THE #1 false-positive trap.
@@ -239,7 +226,7 @@ describe('computeMultiModalLTD — rows wrapper', () => {
     };
     push(4, 35); push(60, 5);
     state.rows = rows; state.filtered = rows;
-    const r = plain(computeMultiModalLTD(state.filtered));
+    const r = structuredClone(computeMultiModalLTD(state.filtered));
     assert.notStrictEqual(r, null);
     assert.strictEqual(r.primary, 'heavy-tail');
     assert.strictEqual(r.heavyTail.tailCount, 5);
@@ -264,7 +251,7 @@ describe('computeMultiModalLTD — rows wrapper', () => {
     };
     [[2, 6], [3, 10], [4, 6], [22, 6], [23, 10], [24, 6]].forEach(([lt, k]) => push(lt, k));
     state.rows = rows; state.filtered = rows;
-    const r = plain(computeMultiModalLTD(state.filtered));
+    const r = structuredClone(computeMultiModalLTD(state.filtered));
     assert.notStrictEqual(r, null);
     assert.strictEqual(r.primary, 'bimodal');
     assert.deepStrictEqual(r.bimodal.peakDays, [3, 23]);

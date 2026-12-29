@@ -74,7 +74,7 @@ function defineAdvisory({ id, tier, slotId, detect, memoInputs, label, banner, a
     stateKey: resolvedStateKey,
     detect: memoDetect,
     // Exposed ONLY for the memoInputs-completeness contract test
-    // (advisory-registry-contract.spec.ts) — not read at runtime. The memoised `detect`
+    // (scripts/lib/uploaded-advisories.test.mjs) — not read at runtime. The memoised `detect`
     // hides both the raw detector and the input declaration in a closure, so the test
     // can't otherwise scan which state slices each detector reads vs. declares.
     _rawDetect: detect,

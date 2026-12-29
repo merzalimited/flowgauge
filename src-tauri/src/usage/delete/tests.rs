@@ -75,6 +75,7 @@ fn deletes_the_store_with_its_wal_and_shm_and_the_spool_and_keeps_every_other_fi
     ] {
         expected.remove(Path::new(name)).unwrap();
     }
+    expected.insert(PathBuf::from("usage-deleted"), Vec::new());
 
     let answer = delete(data).unwrap();
 
@@ -376,4 +377,28 @@ fn a_delete_while_the_lock_is_held_answers_busy_and_removes_nothing() {
         json!({ "kind": "busy" })
     );
     assert_eq!(snapshot(data), before);
+}
+
+// A delete that cannot record itself would let a later open of Usage read the logs again.
+// Mutation: write the marker after the removal.
+#[test]
+fn a_delete_that_cannot_record_itself_removes_nothing() {
+    let tmp = TempDir::new("delete-unrecorded");
+    let data = &tmp.0;
+    ready_store(data);
+    fs::write(data.join("usage-telemetry.jsonl"), "spool").unwrap();
+    fs::create_dir(data.join("usage-deleted")).unwrap();
+    fs::write(data.join("usage-deleted").join("inside.txt"), "inside").unwrap();
+    let before = snapshot(data);
+    let telemetry = Arc::new(TelemetryListener::default());
+    let status = serde_json::to_value(telemetry.status()).unwrap();
+
+    let answer = delete_usage_data(&Mutex::new(()), data, &telemetry);
+
+    assert_eq!(
+        answer.map_err(|error| serde_json::to_value(error).unwrap()),
+        Err(json!({ "kind": "io", "error": "Other" }))
+    );
+    assert_eq!(snapshot(data), before);
+    assert_eq!(serde_json::to_value(telemetry.status()).unwrap(), status);
 }

@@ -1,16 +1,10 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
-import vm from 'node:vm';
-import { PIECES } from '../build-concat.mjs';
+import { loadPage, pageSource } from './page-source.mjs';
 
 process.env.TZ = 'Europe/London';
 
 // Guards the Monte Carlo sample pool's COVERAGE boundary (RESEARCH-monte-carlo.md §2.1-2).
-// Counterpart of tests/monte-carlo-partial-bucket.spec.ts, which keeps the mid-period final week
-// test; that test is copied here unchanged, first, as it ran first on the browser's shared page.
-//
 //   1. A trailing PARTIAL period (export captured mid-period) is dropped — its low
 //      count is an artifact, and sampling it biases every forecast.
 //   2. A fully-elapsed final period is KEPT. A predicate comparing the bucket end
@@ -30,25 +24,22 @@ process.env.TZ = 'Europe/London';
 // out of the pool → test 4 fails; drop the TO-bound +1ms exclusivity → test 6 pops the
 // fully-selected week.
 
-const sources = PIECES.filter(name => [
-  'script/02c-transition-flow.js', 'script/02d-percentiles.js', 'script/02e-completion-reopen.js',
-  'script/02f-date-calculations.js', 'script/02g-workflow-classification.js',
-  'script/02h-normalized-issues.js', 'script/02i-duration-calculations.js', 'script/02l-duration-display.js',
-  'script/04-csv-parsing.js', 'script/04b-work-item-types.js', 'script/05-filtering.js', 'script/05b-throughput-pool.js',
-  'script/06-metrics.js', 'script/06a-metric-results.js', 'script/08-mc-forecast-group.js',
-].includes(name)).map(name => readFileSync(resolve('src', name), 'utf8')).join('\n');
+const sources = pageSource([
+  '02c-transition-flow', '02d-percentiles', '02e-completion-reopen', '02f-date-calculations',
+  '02g-workflow-classification', '02h-normalized-issues', '02i-duration-calculations', '02l-duration-display',
+  '04-csv-parsing', '04b-work-item-types', '05-filtering', '05b-throughput-pool', '06-metrics',
+  '06a-metric-results', '08-mc-forecast-group',
+]);
 // The browser tests shared ONE page, so they shared one `state`: it starts from the page defaults the
 // completion chain and the forecast pool read before a test sets anything, and each test then sets its
 // own fields in the browser order.
-const context = vm.createContext({ state: { statusCategoriesById: {}, inputFormat: 'snapshot', mcSamplingWindow: null } });
-vm.runInContext(sources, context);
+const { context, page } = loadPage(sources,
+  ['getCompleted', 'throughputBucketsForRows', 'lastBucketIsPartial', 'buildMCPoolCounts', 'getMCForecastCounts', 'startOfWeek'],
+  { state: { statusCategoriesById: {}, inputFormat: 'snapshot', mcSamplingWindow: null } });
 const {
   getCompleted, throughputBucketsForRows, lastBucketIsPartial, buildMCPoolCounts, getMCForecastCounts, startOfWeek,
-} = vm.runInContext(
-  '({ getCompleted, throughputBucketsForRows, lastBucketIsPartial, buildMCPoolCounts, getMCForecastCounts, startOfWeek })',
-  context);
+} = page;
 const state = context.state;
-const plain = value => structuredClone(value);
 
 describe('Monte Carlo pool coverage boundary', () => {
   test('a mid-period final week is excluded from the forecast sample pool', () => {
@@ -83,10 +74,10 @@ describe('Monte Carlo pool coverage boundary', () => {
     };
 
     // Non-vacuity + precondition: three weekly buckets, the last one partial.
-    assert.deepStrictEqual(plain(r.rawCounts), [2, 2, 1]);
+    assert.deepStrictEqual(structuredClone(r.rawCounts), [2, 2, 1]);
     assert.strictEqual(r.partial, true);
     // THE FIX: the partial final week is dropped from the MC sample pool.
-    assert.deepStrictEqual(plain(r.counts), [2, 2]);
+    assert.deepStrictEqual(structuredClone(r.counts), [2, 2]);
     assert.strictEqual(r.productionIsDaily, true);
   });
 
@@ -162,11 +153,11 @@ describe('Monte Carlo pool coverage boundary', () => {
     };
 
     // The unextended buckets are unchanged…
-    assert.deepStrictEqual(plain(r.rawCounts), [2, 2, 1]);
+    assert.deepStrictEqual(structuredClone(r.rawCounts), [2, 2, 1]);
     // …and the final week is not mislabelled partial.
     assert.strictEqual(r.partial, false);
     // THE FIX, both halves: full final week kept + trailing zeros to coverage.
-    assert.deepStrictEqual(plain(r.counts), [2, 2, 1, 0, 0]);
+    assert.deepStrictEqual(structuredClone(r.counts), [2, 2, 1, 0, 0]);
   });
 
   test('interior zero-throughput weeks stay in the sample pool', () => {
@@ -188,7 +179,7 @@ describe('Monte Carlo pool coverage boundary', () => {
     ];
     const r = { counts: buildMCPoolCounts(getCompleted(), 'week') };
 
-    assert.deepStrictEqual(plain(r.counts), [1, 0, 0, 1]);
+    assert.deepStrictEqual(structuredClone(r.counts), [1, 0, 0, 1]);
   });
 
   test('a >1000-day daily pool keeps the most recent window and FLAGS the omission', () => {
@@ -242,6 +233,6 @@ describe('Monte Carlo pool coverage boundary', () => {
     };
 
     assert.strictEqual(r.partial, false);
-    assert.deepStrictEqual(plain(r.counts), [3]);
+    assert.deepStrictEqual(structuredClone(r.counts), [3]);
   });
 });

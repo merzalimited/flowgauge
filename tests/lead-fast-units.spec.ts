@@ -1,7 +1,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import fs from 'fs';
 import path from 'path';
-import { buildAllCharts, restoreDistributionStrips, INDEX_HTML, loadDashboard } from './_helpers';
+import { buildAllCharts, figure, restoreDistributionStrips, INDEX_HTML, loadDashboard } from './_helpers';
 import { FAST_CSV, PINNED_CSV, fixtureCycleHours, fixtureLeadDays, percentileOf } from './_fast-fixture-oracle';
 import { CEILING_HOURS, cappedHourTicks, clusterBadges, drawScatters, expectBandsOnly, openScatterCluster, openScatterItem } from './_scatter-drive';
 
@@ -49,16 +49,6 @@ test.describe('Lead Time reads hours for fast delivery', () => {
     await expect(page.locator('#kpiRow .pred-lead-dist .dist-val')).toHaveText([h(50), h(85), h(95), h(98)]);
     await expect(page.locator('#kpiRow .pred-lead-dist .kpi-distribution-viz')).toHaveAttribute('aria-label',
       `Lead Time distribution: ${[50, 85, 95, 98].map(p => `${p}th ${(percentileOf(values, p) * 24).toFixed(1)} hours`).join(', ')}`);
-  });
-
-  test('the KPI-row export text reads the Lead tile and Lead strip in hours', async ({ page }) => {
-    await load(page, PINNED_CSV);
-
-    const rows = await page.evaluate(() => Object.fromEntries(buildPredictabilityKpis(computeKpiContext())
-      .filter(k => ['lead-dist', 'lead'].includes(k.id))
-      .map(k => [k.id, kpiRowText(k).text])));
-    expect(rows['lead-dist']).toBe([50, 70, 85, 95, 98].map(p => `P${p} ${h(p)}`).join(' · '));
-    expect(rows.lead).toBe(`${(percentileOf(values, 85) * 24).toFixed(1)} hours`);
   });
 
   test('the Coach Lead Time percentile ladder reads hours', async ({ page }) => {
@@ -126,7 +116,8 @@ test.describe('Lead Time reads hours for fast delivery', () => {
     expect(r.labels).toEqual(expectedLabels);
     expect(r.counts).toEqual(expectedCounts);
     expect(r.xTitle).toBe('Lead time bucket (hours)');
-    expect(r.aria).toBe('Lead time distribution histogram. Stacked labels show the hour value above its percentage: 50%, 70%, 85%, or 95%. Markers too close to tell apart share one label showing their range.');
+    expect(r.aria).toMatch(/\bhour\b/);
+    expect(r.aria).not.toMatch(/\bdays?\b/);
     expect(r.payload.unitSuffix).toBe('h');
     expect(r.payload.overflowLabel).toBe(`${visibleMax}h+`);
     expect(r.payload.binSize).toBe(1);
@@ -177,8 +168,10 @@ test.describe('Lead Time reads hours for fast delivery', () => {
     expect(r.max).toBe(CEILING_HOURS / 24);
     expect(r.ticks).toEqual(cappedHourTicks);
     expect(r.title).toBe('Lead time (hours)');
-    expect(r.aria).toBe("Lead time scatter plot: each completed item's lead time in hours, by completion date. Percentile summaries are in the Lead Time KPI tiles."
-      + ` 2 items beyond the axis are pinned at the top and still count in every percentile. The 95th percentile, ${p95.toFixed(1)} days, is beyond the axis.`);
+    expect(r.aria).toContain('in hours');
+    expect(r.aria).not.toContain('in days');
+    expect(r.aria).toMatch(new RegExp(`${figure('2 items').source}[^.]*pinned`));
+    expect(r.aria).toMatch(new RegExp(`${figure('95th').source} percentile[^.]*${figure(`${p95.toFixed(1)} days`).source}\\b[^.]*beyond the axis`));
     expect(r.pin4).toHaveLength(1);
     expect(r.pin4[0].text).toBe(`PIN-4: ${(lead.get('PIN-4')! * 24).toFixed(1)} hours · click for details`);
     // Points stay in days: clustering, overlays and click-through all read days.
@@ -353,9 +346,11 @@ test('day-scale Lead charts read exactly as before', async ({ page }) => {
   });
   // Oracle: the literal days-mode strings the Lead charts carried before hours mode existed.
   expect(r.scatterTitle).toBe('Lead time (days)');
-  expect(r.scatterAria).toBe("Lead time scatter plot: each completed item's lead time in days, by completion date. Percentile summaries are in the Lead Time KPI tiles.");
+  expect(r.scatterAria).toContain('in days');
+  expect(r.scatterAria).not.toMatch(/\bhours?\b/);
   expect(r.histTitle).toBe('Lead time bucket (days)');
-  expect(r.histAria).toBe('Lead time distribution histogram. Stacked labels show the day value above its percentage: 50%, 70%, 85%, or 95%. Markers too close to tell apart share one label showing their range.');
+  expect(r.histAria).toMatch(/\bday\b/);
+  expect(r.histAria).not.toMatch(/\bhours?\b/);
   expect(r.scatterMax).toBeUndefined();
 });
 

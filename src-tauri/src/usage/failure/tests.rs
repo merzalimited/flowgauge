@@ -19,6 +19,7 @@ fn expected(failure: &UsageFailure) -> serde_json::Value {
             "antigravity": "/home/a/.gemini/antigravity-cli"
         }),
         F::NotStarted => json!({ "kind": "not-started" }),
+        F::DeleteInForce => json!({ "kind": "delete-in-force" }),
         F::UsageMigrationMismatch { .. } => {
             json!({ "kind": "usage-migration-mismatch", "check": "cost" })
         }
@@ -56,6 +57,7 @@ fn usage_failure_kinds_serialise_as_named_kinds() {
             antigravity: "/home/a/.gemini/antigravity-cli".to_string(),
         },
         F::NotStarted,
+        F::DeleteInForce,
         F::UsageMigrationMismatch {
             check: MigrationCheck::Cost,
         },

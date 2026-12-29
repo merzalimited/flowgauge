@@ -47,13 +47,36 @@
      Its type comes from the card type roles. */
   .card-stats { flex-shrink: 0; }
   .card-header-controls { display: flex; align-items: center; gap: var(--space-2); }
-  /* A long repository name shrinks the select to the header's room and is cut with an
-     ellipsis; the controls row beside it may shrink below its content for the same reason. */
+  /* Keep the full repository name in the option even when the header has to truncate it. */
   .engineering-repository-select {
     max-width: 100%; min-width: 0;
     overflow: hidden; text-overflow: ellipsis;
   }
-  .card-header-controls:has(.engineering-repository-select) { min-width: 0; }
+  .engineering-heading, .engineering-rest:not([hidden]) {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2);
+  }
+  .engineering-heading[hidden] { display: none; }
+  .engineering-heading { margin-bottom: var(--space-3); }
+  .engineering-rest, #productionHeading { margin-top: var(--space-4); }
+  .engineering-rest {
+    padding: var(--space-2) var(--space-4);
+    border: 1px dashed var(--border);
+    border-radius: var(--r-sm);
+    background: var(--inset);
+  }
+  .engineering-rest h2 { margin: 0; }
+  .engineering-flow, .engineering-inspector, .detail-panel:has(.engineering-inspector) .detail-panel-summary {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .engineering-inspector > * + * { margin-top: var(--space-4); }
+  .engineering-inspector .card { padding: var(--space-3); }
+  .engineering-inspector .quality-review-list { max-height: none; }
+  .engineering-inspector .lt-grid { grid-template-columns: minmax(0, 1fr); }
   #deploymentFrequencyFootnote { overflow-wrap: anywhere; }
   /* Card subtitle: sentence-case UI text, secondary to the heading. */
   .card-subtitle {

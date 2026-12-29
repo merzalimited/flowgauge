@@ -3,7 +3,7 @@ use super::delete::{delete_usage_data, UsageDeleted};
 use super::discovery::source_root;
 use super::export::{export, export_turns, EXPORT_FILE_NAME, TURNS_EXPORT_FILE_NAME};
 use super::failure::UsageFailure;
-use super::regenerate::{regenerate_on_request, UsageStatus};
+use super::regenerate::{regenerate_on_request, RegenerateTrigger, UsageStatus};
 use super::store::{write_atomically, USAGE_FILE};
 use super::summary::{self, PageList, UsageQuery};
 use super::{single_flight, tauri_error};
@@ -82,9 +82,8 @@ pub(super) fn extent_measured(
     Ok(answer)
 }
 
-// Answers the summary of `query` as JSON text. It fills the slot's `wire_bytes` only when `open`
-// is the open the slot belongs to; a summary that ends busy or failed empties that figure, so the
-// open's report never prints an earlier summary's size as this one's.
+// The slot measures the complete answer, including tool variants, only for the matching open.
+// A busy or failed read clears that figure so the report never shows an earlier answer's size.
 pub(super) fn summary_measured(
     lock: &Mutex<()>,
     store: &Path,
@@ -97,7 +96,7 @@ pub(super) fn summary_measured(
             .parent()
             .expect("the usage file sits in the data folder");
         let store = open_store(data_dir)?.ok_or(UsageFailure::NoUsageFile)?;
-        summary::usage_summary(&store.conn, query)
+        summary::tool_summaries(&store.conn, query)
     })
     // All numeric values are finite.
     .map(|summary| {
@@ -130,13 +129,41 @@ pub(super) fn page_measured(
     })
 }
 
+// The body of `usage_regenerate` once the folders are resolved, with the listener's start passed
+// in, so a test can stand one in. Only an accepted run reaches `listen`.
+#[allow(clippy::too_many_arguments)] // regenerate_on_request's inputs passed through, plus `listen`
+fn regenerate_then_listen(
+    claude_root: &Path,
+    codex_root: &Path,
+    home: &Path,
+    data_dir: &Path,
+    display_name: Option<&str>,
+    trigger: RegenerateTrigger,
+    telemetry: &TelemetryListener,
+    listen: impl FnOnce(&Path),
+) -> Result<UsageStatus, UsageFailure> {
+    let status = regenerate_on_request(
+        claude_root,
+        codex_root,
+        home,
+        data_dir,
+        display_name,
+        trigger,
+        telemetry,
+        write_atomically,
+        save,
+    )?;
+    listen(data_dir);
+    Ok(status)
+}
+
 #[tauri::command]
-pub async fn usage_regenerate(
-    app: AppHandle,
+pub async fn usage_regenerate<R: tauri::Runtime>(
+    app: AppHandle<R>,
     claude_dir: Option<String>,
     codex_dir: Option<String>,
     display_name: Option<String>,
-    only_if_started: Option<bool>,
+    trigger: RegenerateTrigger,
 ) -> Result<UsageStatus, UsageFailure> {
     tauri::async_runtime::spawn_blocking(move || {
         let usage = app.state::<UsageState>();
@@ -153,19 +180,16 @@ pub async fn usage_regenerate(
             );
             let codex_root =
                 source_root(codex_dir.as_deref(), codex_home.as_deref(), &home, ".codex");
-            let status = regenerate_on_request(
+            regenerate_then_listen(
                 &claude_root,
                 &codex_root,
                 &home,
                 &data_dir,
                 display_name.as_deref(),
-                only_if_started.unwrap_or(false),
+                trigger,
                 &usage.telemetry,
-                write_atomically,
-                save,
-            )?;
-            usage.telemetry.ensure_started(&data_dir);
-            Ok(status)
+                |data_dir| usage.telemetry.ensure_started(data_dir),
+            )
         })
     })
     .await
@@ -251,8 +275,8 @@ pub async fn usage_extent(app: AppHandle, open: u64) -> Result<tauri::ipc::Respo
     .map_err(tauri_error)?
 }
 
-// The summary of one selection, answered as `usage_extent` answers. `open` names the open the page
-// is in, so the answer's size is recorded against that open's extent.
+// The selection and its tool variants, answered as `usage_extent` answers. The page sends
+// `open` so the answer's size is recorded against that open's extent.
 #[tauri::command]
 pub async fn usage_summary(
     app: AppHandle,
@@ -386,7 +410,8 @@ pub fn usage_open_report(app: AppHandle, report: UsageOpenReport) {
     log::info!("{}", usage_open_line(&report, native));
 }
 
-// App launch opens the telemetry listener only while the usage file is started and Recording is On.
+// App launch opens the telemetry listener only while the usage file is started, Recording is On and
+// no delete is in force.
 pub fn launch_telemetry(app: &AppHandle) {
     if let Ok(data_dir) = app.path().app_data_dir() {
         app.state::<UsageState>().telemetry.launch(&data_dir);
@@ -400,8 +425,8 @@ pub struct Recording {
 }
 
 // Sets Recording under the single-flight lock. Paused is persisted first and answered only once the
-// listener has stopped; On is persisted, then `start` opens the listener. With no ready store,
-// nothing is written and the listener is left as it is.
+// listener has stopped; On is persisted, then `start` opens the listener unless a delete is in
+// force. With no ready store, nothing is written and the listener is left as it is.
 pub(crate) fn set_recording(
     lock: &Mutex<()>,
     data_dir: &Path,

@@ -18,14 +18,6 @@ const twoBoards = {
   ],
 };
 
-// With no board loaded the desktop strip still shows, holding only the view tabs.
-async function expectStripHoldsOnlyTabs(page: import('@playwright/test').Page) {
-  await expect(page.locator('#tabStrip')).toBeVisible();
-  const rest = page.locator('#viewmodeStrip > :not(#tabStrip)');
-  expect(await rest.count()).toBeGreaterThan(0);
-  for (const child of await rest.all()) await expect(child).toBeHidden();
-}
-
 interface StubOpts { boards?: unknown; boardConfig?: unknown; fetch?: unknown; projects?: unknown; }
 function stubTauri(page: import('@playwright/test').Page, opts: StubOpts = {}) {
   return page.addInitScript((o) => {
@@ -155,7 +147,7 @@ test.describe('Live board control — Change board / Disconnect (desktop)', () =
     await page.click('#liveChangeBoardBtn');
 
     await expect(page.locator('#dashboardContent')).toBeHidden();
-    await expectStripHoldsOnlyTabs(page);
+    await expect(page.locator('#viewmodeStrip')).toBeHidden();
     await expect(page.locator('#emptyState')).toBeVisible();
     await expect(page.locator('#liveBoardChooser')).toBeVisible();
     const cmds = await cmdCounts(page);
@@ -543,7 +535,7 @@ test.describe('Live board control — Change board / Disconnect (desktop)', () =
     });
     expect(res).toBe('ok');
     await expect(page.locator('#dashboardContent')).toBeHidden();
-    await expectStripHoldsOnlyTabs(page);
+    await expect(page.locator('#viewmodeStrip')).toBeHidden();
     await expect(page.locator('#liveBoardBtn')).toBeHidden();
   });
 
@@ -716,7 +708,7 @@ test.describe('Live board control — Change board / Disconnect (desktop)', () =
   // The original coverage for the phone icon-only rule
   // (`.viewmode-strip .snapshot-btn .sb-label`, src/style/11-header.css) injected a
   // hand-built button whose span hard-coded class="live-board-name sb-label" into
-  // tests/mobile-header-budget.spec.ts -- so it proved the CSS rule works on a SHAPE
+  // tests/responsive-narrow.spec.ts -- so it proved the CSS rule works on a SHAPE
   // the test itself constructed, not on the real chip. Deleting `sb-label` from the
   // span built in src/script/01-live-connect.js left that test green. This test
   // drives the real #liveBoardBtn/#liveBoardName via the Tauri stub instead.
@@ -737,7 +729,7 @@ test.describe('Live board control — Change board / Disconnect (desktop)', () =
     // Both use the RETRYING toHaveCSS, never evaluate(getComputedStyle(...)):
     // setViewportSize returns before the media query has necessarily been re-applied,
     // so a synchronous read races style recalculation. The same pattern was measured
-    // flaky 2-of-6 in mobile-header-budget.spec.ts before it was converted.
+    // flaky 2-of-6 in responsive-narrow.spec.ts before it was converted.
     await expect(page.locator('#liveBoardName')).not.toHaveCSS('display', 'none');
 
     await page.setViewportSize({ width: 390, height: 844 });
@@ -805,7 +797,7 @@ test.describe('Live board control — Change board / Disconnect (desktop)', () =
       return document.getElementById('mcSampleGuard')!.textContent;
     });
     const wipTip = page.locator('#kpiRow [data-tile-id="wip"] .info-btn');
-    const reviewNote = page.locator('#qualitySignals [data-signal="review-rounds"] .quality-signal-note');
+    const reviewNote = page.locator('#detailPanel [data-signal="review-rounds"] .quality-signal-note');
     const returnedNote = page.locator('#qualitySignals [data-signal="returned"] .quality-signal-note');
     const intro = page.locator('.override-intro');
 
@@ -814,16 +806,21 @@ test.describe('Live board control — Change board / Disconnect (desktop)', () =
     expect(liveGuard).toContain('of this board read');
     expect(liveGuard).toContain('Refresh the board after the day closes');
     expect(liveGuard).not.toContain('export');
+    await page.getByRole('button', { name: /Data coverage/ }).click();
     await expect(reviewNote).toContainText('unavailable on a Jira board');
+    await page.keyboard.press('Escape');
     await expect(returnedNote).toHaveText('All available history · 1 delivered candidate without a completion date. Jira: fix Resolved or Status Category Changed on the issue, then refresh the board.');
     await page.evaluate(() => openStageEditorModal());
     await expect(intro).toContainText('Pre-filled from your Jira board');
+    await page.keyboard.press('Escape');
 
     const csv = fs.readFileSync(path.resolve(__dirname, '..', 'fixtures', 'jira_transitions.csv'), 'utf8');
     await page.evaluate((text) => {
       parseCSVFromText(text, 'jira_transitions.csv', false);
     }, csv);
+    await page.getByRole('button', { name: /Data coverage/ }).click();
     await expect(reviewNote).toContainText('unavailable in this CSV');
+    await page.keyboard.press('Escape');
     await expect(returnedNote).not.toContainText('refresh the board');
     expect(await stillOpenGuard()).toContain('Take a fresh export');
     await page.evaluate(() => openStageEditorModal());
