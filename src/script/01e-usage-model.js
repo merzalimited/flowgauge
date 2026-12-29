@@ -29,7 +29,7 @@
  * @typedef {Omit<UsageTally, 'sessions'|'workingDirectories'> & {sessions: number, workingDirectories: number}} UsageSummaryTally
  * @typedef {string|typeof USAGE_FILTER_ALL|null} UsageFilter
  * @typedef {Exclude<UsageFilter, null>} UsageRuntimeFilter
- * @typedef {{preset: '7d'|'9d'|'30d'|'all'|'from'|'between', from: Date|null, to?: Date|null}} UsageRange
+ * @typedef {{preset: '7d'|'14d'|'30d'|'all'|'from'|'between', from: Date|null, to?: Date|null}} UsageRange
  * @typedef {{start: Date, end: Date}|{start: null, end: null}} UsageBounds
  * @typedef {'github'|'jira'} UsageWorkItemSource
  * @typedef {{key: string, completionDate: Date|null, delivered: boolean, parentKey?: string|null,
@@ -52,11 +52,6 @@ const USAGE_FILTER_ALL = Symbol('usage filter: all');
 // About five years: a longer range shows no day-by-day breakdowns rather than build one tally a day.
 const USAGE_MAX_DAYS = 1830;
 const USAGE_ISSUE_NUMBER = /^[1-9]\d{0,8}$/;
-
-/** @param {unknown} value @returns {value is UsageStartType} */
-function usageIsStartType(value) {
-  return value === 'desktop-app' || value === 'launcher' || value === 'terminal' || value === 'unattributed';
-}
 
 // Local midnight of a calendar date; monthIndex and day may overflow as in new Date(). setFullYear,
 // since new Date(year, monthIndex, day) reads a year below 100 as 19xx.
@@ -87,7 +82,7 @@ function usageTimeZone() {
   return Intl.DateTimeFormat().resolvedOptions().timeZone;
 }
 
-// Local calendar days, today inclusive: 7d, 9d and 30d walk back N-1 days; 'between' is from..to, both
+// Local calendar days, today inclusive: 7d, 14d and 30d walk back N-1 days; 'between' is from..to, both
 // local-midnight Dates. 'all' answers null bounds, which the summary resolves to the first and last
 // usage day.
 /** @param {UsageRange['preset']} preset @param {Date|null} from @param {Date} today @param {Date|null} [to] @returns {UsageBounds} */
@@ -96,7 +91,7 @@ function usageRangeBounds(preset, from, today, to = null) {
   /** @param {number} days */
   const back = (days) => new Date(end.getFullYear(), end.getMonth(), end.getDate() - days);
   if (preset === '7d') return { start: back(6), end };
-  if (preset === '9d') return { start: back(8), end };
+  if (preset === '14d') return { start: back(13), end };
   if (preset === '30d') return { start: back(29), end };
   if (preset === 'from') {
     // The active From control is seeded before render and refuses cleared dates.
@@ -372,42 +367,6 @@ function usageDeliveredCohort(workItems, start, end) {
     // usageRangeBounds produces Date/Date or null/null bounds together.
     return start === null || (startOfDay(completionDate) >= start && startOfDay(completionDate) <= /** @type {Date} */ (end));
   }));
-}
-
-/** @typedef {UsageWorkItem & {row: NormalizedIssue}} UsageLoadedWorkItem */
-/** @typedef {{key: string, summary: string, x: number, y: number, tally: UsageCostSummary & Pick<UsageTally, 'tokens'>, tools: Set<string>, lowerBound: boolean, lowerBoundReasons: UsageLowerBoundReason[]}} UsageCycleCostPoint */
-/** @typedef {{points: UsageCycleCostPoint[], cohortSize: number, omissions: {noUsage: number, unpriced: number, noCycleTime: number}, unpricedReasonCounts: Record<UsageUnpricedReason, number>[]}} UsageWorkItemCycleCost */
-
-// Prepare the eligible delivered items and their omission reasons for the Cycle Time cost plot.
-/** @param {readonly UsageLoadedWorkItem[]} workItems @param {ReadonlySet<UsageWorkItem>} cohort @param {{perItem: Map<string, UsageSummaryTally>, matchedItemTools: Map<UsageWorkItem, Set<string>>}} tallies @param {DurationWorkflowConfig} workflowConfig @param {CycleDatasetFacts} cycleFacts @param {DurationResolver} resolveCycle @returns {UsageWorkItemCycleCost} */
-function usageAnalyzeWorkItemCycleCost(workItems, cohort, tallies, workflowConfig, cycleFacts, resolveCycle) {
-  const { matchedItemTools, perItem } = tallies;
-  let noUsage = 0;
-  /** @type {Record<UsageUnpricedReason, number>[]} */
-  const unpricedReasonCounts = [];
-  const priced = workItems.flatMap((item) => {
-    if (!cohort.has(item)) return [];
-    const tools = matchedItemTools.get(item);
-    const tally = tools && perItem.get(item.key);
-    if (!tools || !tally) { noUsage++; return []; }
-    if (usageAllUnpriced(tally)) { unpricedReasonCounts.push(tally.unpriced.reasons); return []; }
-    return [{ item, tally, tools }];
-  });
-  const { computable } = cycleTimeItems(priced.map(({ item }) => item.row), workflowConfig, cycleFacts, resolveCycle);
-  const durations = new Map(computable.map(({ row, value }) => [row, value]));
-  /** @type {UsageCycleCostPoint[]} */
-  const points = [];
-  let noCycleTime = 0;
-  for (const { item, tally, tools } of priced) {
-    const x = durations.get(item.row);
-    if (x === undefined || !Number.isFinite(x) || x < 0) { noCycleTime++; continue; }
-    const lowerBoundReasons = usageLowerBoundReasons(tally);
-    points.push({ key: item.key, summary: item.summary ?? '', x, y: tally.cost, tally, tools,
-      lowerBound: lowerBoundReasons.length > 0, lowerBoundReasons });
-  }
-  points.sort((a, b) => a.key.localeCompare(b.key));
-  return { points, cohortSize: cohort.size, omissions: { noUsage, unpriced: unpricedReasonCounts.length, noCycleTime },
-    unpricedReasonCounts };
 }
 
 // ── the Rust summary: what the page asks for and how it reads the answer ──────

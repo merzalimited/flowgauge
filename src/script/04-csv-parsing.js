@@ -256,6 +256,7 @@ function beginNewDataset() {
   // Drop per-chart date windows: they hold concrete dates anchored to the
   // PREVIOUS dataset, which would silently match zero rows (blank chart) here.
   state.chartDateRanges = {};
+  state.qualityMode = 'weekly';
   // Drop the last rendered blocked-episodes clustering: its clusters hold the PREVIOUS
   // dataset's rows, and the cluster-row click delegate must never open them here.
   state.blockerClustering = null;
@@ -308,7 +309,7 @@ function beginNewDataset() {
   // exact-id match in deleteSnapshot, so a new CSV/sample/live pull would otherwise
   // keep the old snapshot row badged CURRENT over an unrelated dataset.
   state.currentSnapshotId = null;
-  // Close any open item-detail panel / stage-editor modal: renderDashboard only
+  // Close details and clear the Epic Inspector's scenario and child filter. renderDashboard only
   // rewrites #dashboardContent, so either top-level overlay survives a new load and
   // would keep showing the PREVIOUS dataset over the newly loaded dashboard. Mirrors
   // loadSnapshot's stage-editor close (23b-snapshot-exchange.js) for the same reason — both

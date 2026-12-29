@@ -1,10 +1,4 @@
-  /* Page layout: the page canvas and glow, main, the storefront's viewport fill, the dashboard grid and the page footer. */
-  /* Ambient glow nudges up slightly so it reads on the lighter canvas. */
-  [data-theme="light"] body {
-    background-image:
-      radial-gradient(ellipse at top left, rgb(var(--accent-rgb) / 0.07), transparent 50%),
-      radial-gradient(ellipse at bottom right, rgb(var(--accent-2-rgb) / 0.07), transparent 50%);
-  }
+  /* Page canvas, storefront, dashboard grid and footer. */
   html, body {
     margin: 0; padding: 0;
     background: var(--bg);
@@ -14,13 +8,6 @@
     line-height: var(--lh-normal);
     min-height: 100vh;
   }
-  body {
-    background-image:
-      radial-gradient(ellipse at top left, rgb(var(--accent-rgb) / 0.04), transparent 50%),
-      radial-gradient(ellipse at bottom right, rgb(var(--accent-2-rgb) / 0.04), transparent 50%);
-  }
-  /* The glow's --accent-2 teal is not the theme's. After both glow rules, at their specificity. */
-  [data-omarchy="on"] body { background-image: none; }
   /* Top padding one step down the scale (32→24): part of the overview-first
      fold budget — headline KPIs + tab strip co-visible on a laptop screen. */
   main { padding: var(--space-5) var(--space-7) calc(2 * var(--space-7)); max-width: var(--shell-max); margin: 0 auto; scroll-margin-top: var(--chrome-h, 0px); }

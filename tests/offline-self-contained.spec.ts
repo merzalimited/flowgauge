@@ -9,7 +9,7 @@ import { buildAllCharts, externalSubresources, INDEX_HTML, loadDashboard } from 
 // and "nothing leaves the page" becomes auditable (open it in a network monitor: no
 // outbound calls). No runtime-SRI guard applies: the libs are not
 // fetched, so there is nothing for the browser to integrity-check. The supply-chain
-// byte-check moved to tests/vendor-integrity.spec.ts (against vendor/ + vendor.lock.json).
+// byte-check moved to scripts/lib/vendor-integrity.test.mjs (against vendor/ + vendor.lock.json).
 //
 // Three invariants, each mutation-proven:
 //   1. no external subresource (<script src>/<link href>/<img src> → another host). Re-add a

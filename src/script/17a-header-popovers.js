@@ -274,13 +274,6 @@ const FG_TOUCH_LIGHT = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAALQAAAC0CA
 /** @type {{wordmark: string|null, touch: string|null}} */
 const fgDarkSources = { wordmark: null, touch: null };
 
-// ── OMARCHY THEME — the desktop's live colours, worked out by 06e-omarchy-palette.js ──
-// Everything else a theme must not change (chart, percentile and status colours) is left off this list.
-const OMARCHY_THEME_TOKENS = [
-  '--bg', '--bg-rgb', '--surface', '--surface-2', '--border', '--text', '--text-dim', '--text-faint',
-  '--accent', '--accent-rgb', '--accent-hover', '--accent-pressed', '--accent-text', '--on-accent',
-];
-const OMARCHY_CALENDAR_INK_TOKEN = '--omarchy-cal-ink';
 const OMARCHY_THEME_POLL_MS = 2000;
 const OMARCHY_LOOK_NOTES = {
   following: "Following your Omarchy theme. Dark and Light switch to Flowgauge's standard look.",
@@ -319,14 +312,6 @@ async function pollOmarchyTheme() {
 }
 function applyAppearance() {
   const isLight = effectiveTheme() === 'light';
-  const palette = state.omarchyLook.palette;
-  const rootStyle = document.documentElement.style;
-  for (const token of OMARCHY_THEME_TOKENS) {
-    if (palette) rootStyle.setProperty(token, palette.tokens[token]);
-    else rootStyle.removeProperty(token);
-  }
-  if (palette) document.documentElement.setAttribute('data-omarchy', 'on');
-  else document.documentElement.removeAttribute('data-omarchy');
   // Set or clear the [data-theme] attribute on <html>. `:root` holds the dark
   // defaults; `[data-theme="light"]` in the <style> block overrides them.
   if (isLight) {
@@ -345,14 +330,29 @@ function applyAppearance() {
   } else {
     document.documentElement.removeAttribute('data-cvd');
   }
-  // Re-read the chart colours from the tokens both attributes just switched, so
-  // every subsequent chart build picks up the new appearance.
+  const palette = state.omarchyLook.palette;
+  const root = document.documentElement;
+  if (palette) {
+    const { accent } = palette;
+    const extreme = isLight ? OMARCHY_BLACK : OMARCHY_WHITE;
+    const styles = getComputedStyle(root);
+    const walls = ['--bg', '--inset', '--surface', '--surface-2'].map(name =>
+      /** @type {OmarchyRgb} */ (omarchyColour(styles.getPropertyValue(name).trim())));
+    const track = walls[3];
+    const segment = omarchyMix(track, accent, Number(styles.getPropertyValue('--segment-alpha')));
+    const alpha = Number(styles.getPropertyValue('--selection-alpha'));
+    const washes = walls.map(wall => omarchyMix(wall, accent, alpha));
+    const mark = omarchySolveInk(accent, extreme, walls, OMARCHY_MARK_CONTRAST);
+    const ink = omarchySolveInk(accent, extreme, [...walls, ...washes, segment], OMARCHY_TEXT_CONTRAST);
+    root.style.setProperty('--selection-rgb', accent.join(' '));
+    root.style.setProperty('--selection-ink', omarchyHex(ink));
+    root.style.setProperty('--selection-mark', omarchyHex(mark));
+  } else {
+    root.style.removeProperty('--selection-rgb');
+    root.style.removeProperty('--selection-ink');
+    root.style.removeProperty('--selection-mark');
+  }
   refreshChartTheme();
-  // The Forecast calendar's ink is worked out here, not by omarchyPalette, because the percentile tints it sits on
-  // depend on the mode and colour-blind state that were set just above.
-  const calendarInk = palette && omarchyCalendarInk(palette.tokens['--text'], palette.tokens['--surface'], chartChannels.pct);
-  if (calendarInk) rootStyle.setProperty(OMARCHY_CALENDAR_INK_TOKEN, calendarInk);
-  else rootStyle.removeProperty(OMARCHY_CALENDAR_INK_TOKEN);
   // Theme-complementary brand assets: the header wordmark (light-ink for the
   // dark surface vs dark-ink for the light one) and the apple-touch/PWA tile.
   // Capture each DARK default from its HTML attribute once (before the first

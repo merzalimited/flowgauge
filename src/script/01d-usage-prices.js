@@ -22,12 +22,12 @@
  *   claudeLongContext: UsageClaudeLongContext}} UsagePriceCatalogue
  */
 const USAGE_PRICE_SOURCES = {
-  'claude-code': { vendor: 'Anthropic', url: 'https://platform.claude.com/docs/en/about-claude/pricing', retrievedOn: '2026-12-01' },
+  'claude-code': { vendor: 'Anthropic', url: 'https://platform.claude.com/docs/en/about-claude/pricing', retrievedOn: '2026-12-25' },
   codex: {
     vendor: 'OpenAI',
     url: 'https://developers.openai.com/api/docs/pricing',
     rateCard: { url: 'https://help.openai.com/en/articles/11481834-chatgpt-rate-card-business-enterpriseedu-credit-based-pricing', retrievedOn: '2026-10-04' },
-    retrievedOn: '2026-12-01',
+    retrievedOn: '2026-12-25',
     modelPages: {
       'gpt-6.1-sol': { url: 'https://developers.openai.com/api/docs/models/gpt-6.1-sol', retrievedOn: '2026-09-29' },
       'gpt-5': { url: 'https://developers.openai.com/api/docs/models/gpt-5', retrievedOn: '2026-10-04' },
@@ -48,7 +48,7 @@ const USAGE_PRICE_SOURCES = {
   },
 };
 // USAGE_PRICES['claude-code']:
-// Prices from https://platform.claude.com/docs/en/about-claude/pricing, retrieved 2026-12-01.
+// Prices from https://platform.claude.com/docs/en/about-claude/pricing, retrieved 2026-12-25.
 // Release epochs carry standard rates; sourced historical long-context cutovers add dated rows.
 // longContext marks a prompt tier, counting input and every charged cache class.
 // Haiku 5.5 overrides the historical 200K threshold and factors with its 100K, fivefold tier.
@@ -74,9 +74,10 @@ const USAGE_PRICE_SOURCES = {
 // Sonnet 5.5's cache-read cut: https://www.anthropic.com/claude-haiku-5-5, effective 2026-10-07.
 // Fable 5.2's release: https://platform.claude.com/docs/en/release-notes/overview, November 9, 2026, retrieved 2026-11-18.
 // Mythos 5.2's release: the same entry, November 9, 2026, retrieved 2026-12-01.
+// Opus 5.6's and Sonnet 5.6's release: the same page, December 21, 2026, retrieved 2026-12-25.
 // USAGE_PRICES.codex:
 // Prices from https://developers.openai.com/api/docs/pricing, the API changelog
-// (https://developers.openai.com/api/docs/changelog), retrieved 2026-12-01; model-page retrieval
+// (https://developers.openai.com/api/docs/changelog), retrieved 2026-12-25; model-page retrieval
 // dates are recorded in USAGE_PRICE_SOURCES.codex.modelPages.
 // cacheRead is the cached-input rate; Codex does not charge for cache writes (the rate card in
 // USAGE_PRICE_SOURCES.codex.rateCard), so no row carries a write rate. effectiveFrom is the changelog's
@@ -146,6 +147,8 @@ const USAGE_PRICE_CATALOGUE = {
       "claude-fable-5-1": [{ "effectiveFrom": "2026-09-01", "input": 10, "cacheWrite5m": 12.5, "cacheWrite1h": 20, "cacheRead": 0.25, "output": 50 }],
       "claude-fable-5-2": [{ "effectiveFrom": "2026-11-09", "input": 8, "cacheWrite5m": 10, "cacheWrite1h": 16, "cacheRead": 0.2, "output": 40 }],
       "claude-opus-5-5": [{ "effectiveFrom": "2026-09-22", "input": 4, "cacheWrite5m": 5, "cacheWrite1h": 8, "cacheRead": 0.2, "output": 20 }],
+      "claude-opus-5-6": [{ "effectiveFrom": "2026-12-21", "input": 4, "cacheWrite5m": 5, "cacheWrite1h": 8, "cacheRead": 0.2, "output": 20 }],
+      "claude-sonnet-5-6": [{ "effectiveFrom": "2026-12-21", "input": 2, "cacheWrite5m": 2.5, "cacheWrite1h": 4, "cacheRead": 0.1, "output": 10 }],
       "claude-sonnet-5-5": [
         { "effectiveFrom": "2026-09-28", "input": 2, "cacheWrite5m": 2.5, "cacheWrite1h": 4, "cacheRead": 0.2, "output": 10 },
         { "effectiveFrom": "2026-10-07", "input": 2, "cacheWrite5m": 2.5, "cacheWrite1h": 4, "cacheRead": 0.1, "output": 10 }
@@ -184,7 +187,8 @@ const USAGE_PRICE_CATALOGUE = {
       "gpt-6.1-sol": [{ "effectiveFrom": "2026-09-29", "input": 2, "cacheRead": 0.1, "output": 10, "longContext": true }],
       "gpt-6.1-terra": [{ "effectiveFrom": "2026-10-26", "input": 1, "cacheRead": 0.05, "output": 5, "longContext": true }],
       "gpt-6.2-astra": [{ "effectiveFrom": "2026-11-17", "input": 8, "cacheRead": 0.4, "output": 40, "longContext": true }],
-      "gpt-6.2-sol": [{ "effectiveFrom": "2026-11-17", "input": 2, "cacheRead": 0.1, "output": 10, "longContext": true }]
+      "gpt-6.2-sol": [{ "effectiveFrom": "2026-11-17", "input": 2, "cacheRead": 0.1, "output": 10, "longContext": true }],
+      "gpt-6.3-astra": [{ "effectiveFrom": "2026-12-11", "input": 8, "cacheRead": 0.4, "output": 40, "longContext": true }]
     },
     "antigravity": {
       "gemini-4-neon": [{ "effectiveFrom": "2026-11-18", "input": 3, "cacheRead": 0.15, "output": 15 }],

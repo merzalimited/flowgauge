@@ -1,16 +1,13 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
-import vm from 'node:vm';
+import { loadPage, pageSource } from './page-source.mjs';
 
 process.env.TZ = 'Europe/London';
 
-const source = ['02c-transition-flow', '02h-normalized-issues', '05b-throughput-pool']
-  .map(name => readFileSync(resolve(`src/script/${name}.js`), 'utf8')).join('\n');
-const { MAX_PERIOD_BUCKETS, gapFilledPeriodAxis, throughputBucketsForRows, bucketByPeriod } = vm.runInNewContext(
-  `${source}\n;({ MAX_PERIOD_BUCKETS, gapFilledPeriodAxis, throughputBucketsForRows, bucketByPeriod })`,
-);
+const source = pageSource(['02c-transition-flow', '02h-normalized-issues', '05b-throughput-pool']);
+const { MAX_PERIOD_BUCKETS, gapFilledPeriodAxis, throughputBucketsForRows, bucketByPeriod } = loadPage(
+  source, ['MAX_PERIOD_BUCKETS', 'gapFilledPeriodAxis', 'throughputBucketsForRows', 'bucketByPeriod'],
+).page;
 
 // ── throughput bucket cap (wiring: tests/throughput-bucket-cap.spec.ts) ───────
 // All dates built at LOCAL midnight via setDate so the assertions are DST-robust (the
@@ -115,9 +112,9 @@ describe('Gap-fill bucket cap keeps the most recent periods (cluster G)', () => 
 // group rows by dateAccessor(row) into a period bucket, gap-fill onto the shared
 // keep-recent axis, and fold each bucket via reducer(date, bucketRows). Its two
 // callers (arrivalBuckets, buildFailureDemandBuckets) both go through it — this pins the shared primitive directly so a regression in
-// the sort, gap-fill, reducer application, or .dropped forwarding shows up here
-// independent of either caller's own specs. (Counterpart of tests/bucket-by-period.spec.ts;
-// the first test also stays there as the calculation's named browser test.)
+// the sort, gap-fill, reducer application,
+// or .dropped forwarding shows up here
+// independent of either caller's own specs.
 describe('bucketByPeriod', () => {
   test('sorts unsorted input, gap-fills an interior gap, and applies the reducer', () => {
     // 4 rows at day 0, 5, 2, 5 (UNSORTED, interior gap at days 1, 3, 4) — the

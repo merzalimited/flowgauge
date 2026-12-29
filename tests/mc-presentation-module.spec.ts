@@ -2,41 +2,15 @@ import { test, expect } from '@playwright/test';
 import { INDEX_HTML } from './_helpers';
 
 // pure-function specs for the extracted MC result-presentation module
-// (10b-mc-presentation.js) — mcDistributionMarkers, mcLadderRows, mcMemoKey.
+// (10b-mc-presentation.js) — mcLadderRows.
 // PRESENTATION-ONLY extraction: no CSV needed, no simulation engine involved.
 // All assertions are relationship-based (order, equality, distinctness) against
-// an independent oracle (mcConfColor, MC_RISK_WORDS) — never a hardcoded string.
+// an independent oracle (MC_RISK_WORDS) — never a hardcoded string.
 //
-// The mcMemoKey test moved to scripts/lib/mc-presentation-module.test.mjs; the
-// mcDistributionMarkers and mcLadderRows tests stay here.
+// mcMemoKey and mcDistributionMarkers are tested in scripts/lib/mc-presentation-module.test.mjs;
+// mcLadderRows returns markup, which needs the browser's HTML parser.
 
 test.describe('MC presentation module', () => {
-  test('mcDistributionMarkers: low→high order, values/labels track pct, censored rungs drop out', async ({ page }) => {
-    await page.goto(INDEX_HTML);
-    await expect(page.locator('#fileInput')).toBeAttached();
-
-    const r = await page.evaluate(() => {
-      const full = mcDistributionMarkers({ p50: 10, p70: 8, p85: 6, p95: 4 });
-      const censored = mcDistributionMarkers({ p50: 10, p70: 8, p85: null, p95: null });
-      return {
-        fullPcts: full.map(m => m.pct),
-        fullVals: full.map(m => m.val),
-        fullLabels: full.map(m => m.label),
-        fullColors: full.map(m => m.color),
-        oracleColors: [50, 70, 85, 95].map(pct => mcConfColor(pct)),
-        censoredLen: censored.length,
-        censoredPcts: censored.map(m => m.pct),
-      };
-    });
-
-    expect(r.fullPcts).toEqual([50, 70, 85, 95]);
-    expect(r.fullVals).toEqual([10, 8, 6, 4]);
-    expect(r.fullLabels).toEqual(['50%', '70%', '85%', '95%']);
-    expect(r.fullColors).toEqual(r.oracleColors);           // independent oracle: mcConfColor per pct
-    expect(r.censoredLen).toBe(2);
-    expect(r.censoredPcts).toEqual([50, 70]);                // null rungs filtered out
-  });
-
   test('mcLadderRows: rows in 95→85→70→50 order, each labelled from MC_RISK_WORDS, each carrying its own value', async ({ page }) => {
     await page.goto(INDEX_HTML);
     await expect(page.locator('#fileInput')).toBeAttached();

@@ -1,4 +1,4 @@
-use super::checks::CI_LANES;
+use super::checks::{LimitClock, CI_LANES};
 use super::estimate::{estimate_fetch_impl, GithubRepositoryEstimate};
 use super::project::{
     cancel_project_pull, project_ci_fetch_impl, project_fetch_impl, project_merged_fetch_impl,
@@ -555,12 +555,12 @@ pub async fn github_repository_ci_fetch(
             let _ = on_results.send(updates);
         },
         // A plain sleep: the read itself ends the wait on a stop or a newer load.
-        &|wait| {
+        LimitClock::real(&|wait| {
             Box::pin(async move {
                 tokio::time::sleep(wait).await;
                 Ok(())
             })
-        },
+        }),
         CI_LANES,
     )
     .await;

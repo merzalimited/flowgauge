@@ -540,27 +540,22 @@ function renderActiveFilters() {
   }
 }
 
-// Shared config for the flow bar charts (bug opened/closed + abandoned): a bar dataset
-// is a label + data + a fill/border colour pair from the caller. Bad work takes the opaque 95th percentile ink (bug
-// Opened, Abandoned) and good work the 50th (bug Closed). The axes are a time-x + count-y, varying only by title text.
-// Factored so a styling tweak (radius, axis labels) lands on both, can't drift.
+// The bug and abandonment charts share bar geometry and axes. Each series supplies its own ink.
 /** @template T @param {string} label @param {T[]} data @param {string[]} fill @param {string} border @returns {MountDataset<T>} */
 function flowBarDataset(label, data, fill, border) {
   return { label, data, backgroundColor: fill, borderColor: border, borderWidth: 1, borderRadius: 2 };
 }
 // A flow bar's fill: the series' own opaque ink, or that same ink at reduced alpha for a partial week, whose border
 // stays opaque (the one exception to the opaque-fill rule in docs/DESIGN-SYSTEM.md).
-/** @param {string} ink a '#rrggbb' text-grade percentile ink @param {boolean} partial */
+/** @param {string} ink an opaque '#rrggbb' series colour @param {boolean} partial */
 function flowBarFill(ink, partial) {
   return partial ? `rgba(${[1, 3, 5].map(i => parseInt(ink.slice(i, i + 2), 16)).join(', ')}, 0.30)` : ink;
 }
 // Per axis bucket, what a flow bar chart counts: the Throughput chart's coverage rule, applied to a weekly axis only.
-// An event the chart plots from before FROM lowers the first covered instant to its day, so no bar counts from after its end.
-/** @param {string} chartId @param {readonly Date[]} axis @param {unknown} period @param {number} earliestSampleMs @param {number} [earliestPlottedMs] */
-function flowBarCoverage(chartId, axis, period, earliestSampleMs, earliestPlottedMs = Infinity) {
+/** @param {string} chartId @param {readonly Date[]} axis @param {unknown} period @param {number} earliestSampleMs */
+function flowBarCoverage(chartId, axis, period, earliestSampleMs) {
   const bounds = chartCoverageBounds(chartId, earliestSampleMs);
-  const firstMs = Math.min(bounds.firstMs, startOfDay(earliestPlottedMs).getTime() || Infinity);
-  return periodCoverage(axis.map(date => ({ date })), period, firstMs, bounds.cutoffMs).map(c => ({ ...c, partial: period === 'week' && c.partial }));
+  return periodCoverage(axis.map(date => ({ date })), period, bounds.firstMs, bounds.cutoffMs).map(c => ({ ...c, partial: period === 'week' && c.partial }));
 }
 // The tooltip callback shared by the weekly flow bar charts: a partial week names its counted days.
 /** @param {{partial: boolean, countedFrom: number, countedTo: number}[]} coverage */
@@ -637,99 +632,143 @@ window.addEventListener('afterprint', resizeChartsForPrint);
 const chartPrintMedia = window.matchMedia('print');
 chartPrintMedia.addEventListener('change', resizeChartsForPrint);
 
-function renderBugChart() {
-  const ctx = /** @type {HTMLCanvasElement|null} */ (document.getElementById('bugChart'));
-  if (!ctx) return;
-  // The canvas already exists (renderQualityKPIs builds the cluster shell first),
-  // so defer the Chart.js build until it nears the viewport.
-  if (deferChartBuild('bugs')) return;
-  // (Straggler-registry hardening for a canvas wiped by an innerHTML write
-  // lives in upsertChart's recreate path; a recreated canvas fails its
-  // prev.canvas identity check, so a stale instance can never be morphed.)
-  // Truncation disclosure: reset here so an empty/short-history
-  // render can't leave a stale "N earlier omitted" note behind; the data path
-  // below sets it from axis.dropped, mirroring the throughput subtitle.
-  const bugSub = document.getElementById('bugChartSubtitle');
-  if (bugSub) bugSub.textContent = '';
+/** @typedef {QualityFigures['flow']['weeks'][number]} QualityWeek */
+/** @param {QualityWeek} week */
+function qualityWeekDates(week) {
+  return `${formatScopeDate(new Date(week.countedFrom))} to ${formatScopeDate(new Date(week.countedTo))}`;
+}
 
-  const rowsNoType = getFilteredRowsExcept('type');
-  const bugs = rowsNoType.filter(isBug);
-  // Too few bugs in the *current date window* to plot a meaningful opened/closed
-  // trend. This is a different question from the cluster-level "is the team
-  // tracking bugs at all?" gate (renderQualityKPIs, judged on the whole dataset):
-  // a dataset can track bugs well while a narrow window happens to hold a handful.
-  // Say so in the card rather than leaving the chart blank (no silent empty charts).
-  if (bugs.length <= 3) {
-    renderEmpty('bugs', ctx, { lead: 'Too few bugs in this view to chart a trend.', rest: 'A trend needs more than 3 bugs. This chart ignores the Issue Type filter, so widen the date window or the other filters to see more history.' });
-    return;
-  }
-
-  const period = state.throughputPeriod;
-
-  // Opened = bucketed on Created date.
-  // Closed = bucketed on completion date — Resolved, falling back to Status
-  // Category Changed — using the current completion rule. Same `resolved || SCC`
-  // acceptance rule as getCompleted() / throughputBucketsForRows, so a closed
-  // bug whose Resolved was never set but whose SCC gives a valid done-date isn't
-  // silently dropped from the cadence chart (Resolved is sparse on many boards).
-  const opened = new Map();
-  const closed = new Map();
-  bugs.forEach(b => {
-    if (b.created) {
-      const k = bucketDate(b.created, period).getTime();
-      opened.set(k, (opened.get(k) || 0) + 1);
-    }
-    const end = getCompletionDate(b);
-    if (isCompleted(b) && end) {
-      const k = bucketDate(end, period).getTime();
-      closed.set(k, (closed.get(k) || 0) + 1);
-    }
-  });
-
-  const allKeys = new Set([...opened.keys(), ...closed.keys()]);
-  if (allKeys.size === 0) {
-    renderEmpty('bugs', ctx, { lead: 'No bug activity to chart in this view.', rest: 'None of these bugs has a usable Created or completion date. Check those dates in the source, then reload the data.' });
-    return;
-  }
-  const sortedKeys = [...allKeys].sort((a, b) => a - b);
-
-  // Calendar-based gap filling via the shared keep-recent axis helper.
-  const axis = gapFilledPeriodAxis(sortedKeys, period);
-  const openedData = axis.map(d => ({ x: d, y: opened.get(d.getTime()) || 0 }));
-  const closedData = axis.map(d => ({ x: d, y: closed.get(d.getTime()) || 0 }));
-  // gapFilledPeriodAxis keeps the most recent MAX_PERIOD_BUCKETS and sets .dropped;
-  // say so out loud so a left-truncated trend doesn't read as the full
-  // history — the same disclosure the throughput subtitle makes.
-  if (bugSub) bugSub.textContent = axis.dropped
-    ? `Showing the most recent ${axis.length.toLocaleString()} ${period === 'day' ? 'days' : 'weeks'} (${axis.dropped.toLocaleString()} earlier omitted)`
+/** @param {QualityFigures['flow']} flow */
+function bugKeyGap(flow) {
+  // Only a status-history file has keyless rows, and it counts only uniquely keyed items, so the two causes never mix.
+  if (flow.keylessBugs.length) return `Backlog unavailable: ${plural(flow.keylessBugs.length, 'bug row')} in the file with no issue key, so the backlog could miss a bug. Load unique item identities and reload.`;
+  return flow.unidentified.size
+    ? `Backlog unavailable: ${plural(flow.unidentified.size, 'bug row')} with repeated or missing issue keys, so one bug can count more than once. Load unique item identities and reload.`
     : '';
+}
 
-  // The days the bars count: from the first Created or completion date among the bugs with the date window lifted, or
-  // from the earliest event the bars plot when that is earlier (a bug opened before FROM stays selected by its completion).
-  const bugDates = getFilteredRowsIgnoringDate('type').filter(isBug);
-  const coverage = flowBarCoverage('bugs', axis, period, Math.min(
-    earliestDateMs(bugDates, b => b.created),
-    earliestDateMs(bugDates.filter(b => isCompleted(b)), getCompletionDate)), Math.min(
-    earliestDateMs(bugs, b => b.created),
-    earliestDateMs(bugs.filter(b => isCompleted(b)), getCompletionDate)));
-  const resetScroll = prepareFlowBarViewport('bugs', ctx, axis, period);
+// everyOpenBug: the reading is the whole open-bug count, which is short by each open row with no key.
+/** @param {QualityFigures['flow']} flow @param {readonly NormalizedIssue[]} rows @param {boolean} [everyOpenBug] */
+function bugRowNote(flow, rows, everyOpenBug = false) {
+  const count = rows.filter(row => flow.unidentified.has(row)).length;
+  const omitted = everyOpenBug ? flow.keylessBugs.filter(isOpenBug).length : 0;
+  return [
+    count ? `Counts rows: ${count} with repeated or missing issue keys` : '',
+    omitted ? `Not counted: ${plural(omitted, 'open bug row')} in the file with no issue key` : '',
+  ].filter(Boolean).join('. ');
+}
+
+// What an empty open-bug view says in place of "no open bugs" while an open row is left out of it; else ''.
+/** @param {QualityFigures['flow']} flow */
+function noOpenBugsNote(flow) {
+  return flow.keylessBugs.some(isOpenBug) ? 'No open bugs among counted rows' : '';
+}
+
+/** @param {QualityFigures['flow']} flow */
+function bugBacklogGap(flow) {
+  const dates = flow.undated || flow.ambiguous ? `Backlog unavailable. ${[
+    flow.undated ? `${plural(flow.undated, 'bug')} with missing opening or exit dates` : '',
+    flow.ambiguous ? `${plural(flow.ambiguous, 'bug')} with reversed dates or a reopen` : '',
+  ].filter(Boolean).join(' and ')}. Check dates and status history, then reload.` : '';
+  return [bugKeyGap(flow), dates].filter(Boolean).join(' ');
+}
+
+/** @param {QualityFigures['flow']} flow */
+function qualityFlowScope(flow) {
+  const untyped = flow.untyped ? `Known bugs only. ${plural(flow.untyped, 'item')} across all dates without an issue type.` : '';
+  return [untyped, bugBacklogGap(flow)].filter(Boolean).join(' ');
+}
+
+/** @param {QualityFigures['flow']} [evidence] */
+function renderBugChart(evidence) {
+  const ctx = /** @type {HTMLCanvasElement|null} */ (document.getElementById('bugChart'));
+  if (!ctx || deferChartBuild('bugs')) return;
+  const flow = evidence || selectedBugFlow();
+  const { weeks, opened, closed } = flow;
+  const list = /** @type {HTMLButtonElement} */ (document.getElementById('bugWeeks'));
+  const subtitle = /** @type {HTMLElement} */ (document.getElementById('bugChartSubtitle'));
+  const scope = /** @type {HTMLElement} */ (document.getElementById('bugChartScope'));
+  // Keep undatable rows in the diagnostic, and include openings delivered after the window.
+  // Bugs carried in count too, even in a window with no openings or closures, when the balance is known or
+  // only status-history rows with no key, which are not counted rows, leave it unknown.
+  // A repeated or missing key on a counted row means carried rows cannot size the chart.
+  const bugsInView = getFilteredRowsExcept('type').filter(isBug);
+  const noDates = bugsInView.length > 3 && !opened.length && !closed.length && !flow.otherExits.length
+    && bugsInView.every(row => !row.created && !(isCompleted(row) && getCompletionDate(row)));
+  const carried = flow.undated || flow.ambiguous || flow.unidentified.size > flow.keylessBugs.length ? 0 : flow.openingRows;
+  const low = noDates || !weeks.length || Math.max(new Set([...bugsInView, ...opened, ...closed, ...flow.otherExits]).size,
+    carried + opened.length) <= 3;
+  if (flow.closingStock == null || low) state.qualityMode = 'weekly';
+  const balance = state.qualityMode === 'backlog';
+  const title = balance ? 'Open bug backlog' : 'Bugs opened vs closed';
+  const heading = /** @type {HTMLElement} */ (document.getElementById('bugChartTitle'));
+  heading.textContent = title;
+  ctx.setAttribute('aria-label', title);
+  const viewport = /** @type {HTMLElement} */ (ctx.closest('.flow-bar-viewport'));
+  viewport.setAttribute('aria-label', balance ? 'Open bug backlog chart' : 'Bugs opened versus closed chart');
+  for (const button of document.querySelectorAll('button[data-quality-mode]')) {
+    const active = button.getAttribute('data-quality-mode') === state.qualityMode;
+    button.classList.toggle('active', active);
+    button.setAttribute('aria-pressed', String(active));
+    button.toggleAttribute('disabled', low || (!active && flow.closingStock == null));
+  }
+  list.hidden = low;
+  list.setAttribute('aria-label', `List weeks in ${title}`);
+  subtitle.textContent = '';
+  scope.textContent = qualityFlowScope(flow);
+  if (low) {
+    const dateCauses = [flow.undated && 'missing opening or exit dates', flow.ambiguous && 'reversed dates or a reopen']
+      .filter(Boolean).join(', ');
+    // With no From date and no dated bug the window has no first day, so the dates leave no weeks.
+    renderEmpty('bugs', ctx, noDates
+      ? { lead: 'No bug activity to chart in this view.', rest: 'None of these bugs has a usable Created or completion date. Check those dates in the source, then reload the data.' }
+      : flow.unidentified.size > flow.keylessBugs.length && weeks.length && flow.openingRows + opened.length > 3
+        ? { lead: 'Repeated or missing issue keys keep this chart closed.', rest: 'Without distinct keys, bugs already open before these dates cannot be counted. Load unique item identities and reload.' }
+        : dateCauses && (weeks.length || !state.dateRange.from) && flow.openingRows + flow.unsafeOpeningRows + opened.length > 3
+          ? { lead: `Bugs with ${dateCauses} keep this chart closed.`, rest: 'Bugs already open before these dates cannot be counted. Check dates and status history, then reload.' }
+          : { lead: 'Too few bugs in this view to chart a trend.', rest: 'A trend needs more than 3 bugs. This chart ignores the Issue Type filter, so widen the date window or the other filters to see more history.' });
+    return;
+  }
+  list.onclick = () => { list.focus(); openBugWeeksPanel(flow); };
+  const axis = weeks.map(week => week.date);
+  const resetScroll = prepareFlowBarViewport('bugs', ctx, axis, 'week');
+  subtitle.textContent = flow.dropped
+    ? `Showing the most recent ${axis.length.toLocaleString()} weeks (${flow.dropped.toLocaleString()} earlier omitted). Totals cover the full window.`
+    : '';
+  const net = opened.length - closed.length;
+  scope.textContent = [balance ? `Start ${flow.openingStock} · Peak ${flow.peak} · End ${flow.closingStock}`
+    : `${opened.length} opened · ${closed.length} closed · Net ${net > 0 ? '+' : ''}${net}`,
+    flow.otherExits.length ? plural(flow.otherExits.length, 'other exit') : '', qualityFlowScope(flow)].filter(Boolean).join(' · ');
+  const legend = /** @type {HTMLElement} */ (document.querySelector('#bugCardBody .flow-bar-legend'));
+  legend.hidden = balance;
+  /** @param {'opened'|'closed'} field @param {string} label @param {string} colour */
+  const bars = (field, label, colour) => flowBarDataset(label, weeks.map(w => ({ x: w.date, y: w[field].length })),
+    weeks.map(w => flowBarFill(colour, w.partial)), colour);
+  const datasets = balance ? [{
+    label: 'Open at end', data: weeks.map(w => ({ x: w.date, y: /** @type {number} */ (w.closingStock) })),
+    borderColor: chartAccentHex(), backgroundColor: chartAccentHex(), pointRadius: 4, pointHitRadius: 8,
+  }] : [bars('opened', 'Opened', chartTheme.opened), bars('closed', 'Closed', chartTheme.closed)];
   const chart = upsertChart('bugs', ctx, {
-    type: 'bar',
-    data: {
-      datasets: [
-        flowBarDataset('Opened', openedData, coverage.map(c => flowBarFill(pctText(95), c.partial)), pctText(95)),
-        flowBarDataset('Closed', closedData, coverage.map(c => flowBarFill(pctText(50), c.partial)), pctText(50)),
-      ]
-    },
+    type: balance ? 'line' : 'bar',
+    data: { datasets },
     options: {
-      responsive: true, maintainAspectRatio: false,
-      devicePixelRatio: flowBarDevicePixelRatio,
-      plugins: { legend: { display: false }, tooltip: { callbacks: { afterBody: flowBarPartialWeekLine(coverage) } } },
-      scales: flowBarTimeAxis(period, 'Period', 'Bugs', true)
+      responsive: true, maintainAspectRatio: false, devicePixelRatio: flowBarDevicePixelRatio,
+      interaction: { mode: 'index', intersect: false },
+      onClick: (/** @type {unknown} */ _event, /** @type {{index: number}[]} */ elements) => {
+        if (!elements.length) return;
+        viewport.focus({ preventScroll: true });
+        openBugWeekPanel(weeks[elements[0].index], flow);
+      },
+      plugins: { legend: { display: false }, tooltip: { callbacks: {
+        label: (/** @type {{dataset: {label: string}, parsed: {y: number}, dataIndex: number}} */ item) =>
+          `${item.dataset.label}: ${item.parsed.y} · ${qualityWeekDates(weeks[item.dataIndex])}`,
+        afterBody: flowBarPartialWeekLine(weeks),
+      } } },
+      scales: flowBarTimeAxis('week', 'Week', 'Bugs', !balance)
     }
   });
-  if (resetScroll) /** @type {HTMLElement} */ (chart.canvas.closest('.flow-bar-viewport')).scrollLeft = 0;
-  syncFlowBarLegend(chart);
+  if (resetScroll) viewport.scrollLeft = 0;
+  if (!balance) syncFlowBarLegend(chart);
 }
 
 // Present-moment snapshot of the open bug backlog, grouped by current status and
@@ -746,8 +785,7 @@ function renderBugChart() {
 function renderBugStatusChart() {
   if (state.githubRepository) { destroyChart('bugStatus'); return; }
   const ctx = /** @type {HTMLCanvasElement|null} */ (document.getElementById('bugStatusChart'));
-  if (!ctx) return;
-  if (deferChartBuild('bugStatus')) return;
+  if (!ctx?.closest('#detailPanel')) return;
 
   const openBugs = getOpenBugs();
   // The Waiting legend entry shows only when a wait-category bar is drawn.
@@ -761,7 +799,10 @@ function renderBugStatusChart() {
   if (openBugs.length === 0) {
     waitLegend.hidden = true;
     listBtn.hidden = true;
-    renderEmpty('bugStatus', ctx, { lead: 'No open bugs in this view.', rest: 'No unresolved bug matches the current filters. This snapshot ignores the date window and the Issue Type filter, so widen the other filters if you expected some.' });
+    const emptyNote = noOpenBugsNote(selectedBugFlow());
+    renderEmpty('bugStatus', ctx, emptyNote
+      ? { lead: `${emptyNote}.`, rest: 'A bug row with no issue key is not counted. Load unique item identities and reload.' }
+      : { lead: 'No open bugs in this view.', rest: 'No unresolved bug matches the current filters. This snapshot ignores the date window and the Issue Type filter, so widen the other filters if you expected some.' });
     return;
   }
 

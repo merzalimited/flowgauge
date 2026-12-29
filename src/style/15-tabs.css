@@ -1,15 +1,4 @@
-  /* Tab strip — the FIRST item in .viewmode-strip, so it pins with the header as
-     persistent chrome. Each tab is a "lens" on the same filtered dataset,
-     not a separate view; the KPI band is a cross-tab overview that sits below the
-     chrome and never changes when you switch tab.
-     In the chrome its position depends only on the header, not on KPI band
-     height (which is driven by tile CONTENT), so first-paint visibility is an
-     invariant. A segmented pill-control: the contained surface plus
-     filled active state makes "these are tabs you can click between"
-     unambiguous at a glance. The buttons sit on a single line: the
-     meeting eyebrows ("01 · Standup prep") were already duplicated on every
-     pane's .pane-eyebrow, so dropping them here cost no information and is
-     what lets the strip share a 44px row. */
+  /* The single-line tab strip stays with the sticky header across views. */
   .tab-strip {
     display: inline-flex;
     gap: var(--space-1);
@@ -33,7 +22,7 @@
     white-space: nowrap;
     min-width: 0;
   }
-  .tab-strip button.active { font-weight: var(--fw-semibold); }
+  .tab-strip button.active { font-weight: var(--fw-semibold); color: var(--text); box-shadow: var(--tab-underline); }
   /* Tab panes — display:none when inactive. Chart.js's resize observer
      handles re-render correctly when a hidden canvas becomes visible. */
   .tab-pane { display: none; }

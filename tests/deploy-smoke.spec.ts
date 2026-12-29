@@ -1,8 +1,9 @@
 import { test, expect } from '@playwright/test';
 import { INDEX_HTML, SHOWCASE_CSV, buildAllCharts, loadForecast, setMcItems } from './_helpers';
 
-// DEPLOY SMOKE — the deploy job runs this spec (plus offline-self-contained +
-// vendor-integrity) against the MINIFIED artifact before publishing. The full
+// DEPLOY SMOKE — the deploy job runs this spec plus offline-self-contained and
+// hosted-demo-storefront against the staged (MINIFIED) page and the staged
+// sample file before publishing. The full
 // suite already ran against a minified build at PR time ("build
 // once, test what ships"), so this is the belt-and-braces render check for
 // catastrophic build breakage — kept deliberately small. It also runs as part

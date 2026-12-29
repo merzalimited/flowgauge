@@ -27,6 +27,8 @@ use serde_json::{json, Map, Value};
 
 pub(super) const STORE_FILE: &str = "usage.sqlite3";
 pub(super) const MARKER_FILE: &str = "usage-migrated.json";
+pub(super) const DELETED_FILE: &str = "usage-deleted";
+pub(super) const DELETE_ENDED_FILE: &str = "usage-delete-ended";
 const MARKER_TEMP: &str = "usage-migrated.json.tmp";
 const SCHEMA: u32 = 1;
 
@@ -150,13 +152,82 @@ struct LegacyIndex {
 }
 
 // Whether the data folder holds history a launch should refresh: a store, or a usage file not yet
-// migrated.
+// migrated. After a delete a usage file is not history: only Press migrates it.
 pub(super) fn history_exists(data_dir: &Path) -> bool {
     let store = data_dir.join(STORE_FILE);
     (present(&store) && !matches!(open_ready(&store), Ok(None))) || migration_pending(data_dir)
 }
 
+// Whether a delete ran here: its own marker, in force or ended, or the migration's, which a delete
+// keeps.
+pub(super) fn deletion_recorded(data_dir: &Path) -> bool {
+    [DELETED_FILE, MARKER_FILE]
+        .iter()
+        .any(|name| recorded(data_dir, name))
+        || deletion_ended(data_dir)
+}
+
+// Whether a delete still waits for Press: until then no log is read and no listener opens.
+pub(crate) fn deletion_in_force(data_dir: &Path) -> bool {
+    recorded(data_dir, DELETED_FILE)
+}
+
+// Whether a Press ended a delete. A path that cannot be checked counts, since that answer reads
+// nothing until Press.
+fn deletion_ended(data_dir: &Path) -> bool {
+    match empty_file(&data_dir.join(DELETE_ENDED_FILE)) {
+        Ok(ended) => ended,
+        Err(error) => error.kind() != io::ErrorKind::NotFound,
+    }
+}
+
+// Ends the delete in force, if any, by renaming its marker. Only the app's own empty file is moved
+// or replaced. An error always means the delete is still in force.
+pub(super) fn end_deletion(data_dir: &Path) -> Result<(), UsageFailure> {
+    let unexpected = || UsageFailure::Io {
+        error: "Other".to_string(),
+    };
+    let deleted = data_dir.join(DELETED_FILE);
+    let ended = data_dir.join(DELETE_ENDED_FILE);
+    match empty_file(&deleted) {
+        Ok(true) => {}
+        Ok(false) => return Err(unexpected()),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
+        Err(error) => return Err(io_error(error)),
+    }
+    match empty_file(&ended) {
+        Ok(true) => {}
+        Ok(false) => return Err(unexpected()),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+        Err(error) => return Err(io_error(error)),
+    }
+    fs::rename(&deleted, &ended).map_err(io_error)?;
+    // POSIX rename between two links to one file succeeds and moves nothing. A look that fails is
+    // no error, since the rename already answered success.
+    if present(&deleted) {
+        return Err(unexpected());
+    }
+    Ok(())
+}
+
+// Whether the entry is an empty regular file, the only kind the app writes at either delete marker.
+fn empty_file(path: &Path) -> io::Result<bool> {
+    fs::symlink_metadata(path).map(|metadata| metadata.is_file() && metadata.len() == 0)
+}
+
+// Anything at the marker's path counts, and so does a path that cannot be checked.
+fn recorded(data_dir: &Path, marker: &str) -> bool {
+    !matches!(
+        fs::symlink_metadata(data_dir.join(marker)),
+        Err(error) if error.kind() == io::ErrorKind::NotFound
+    )
+}
+
 fn migration_pending(data_dir: &Path) -> bool {
+    unmigrated(data_dir) && !recorded(data_dir, DELETED_FILE) && !deletion_ended(data_dir)
+}
+
+fn unmigrated(data_dir: &Path) -> bool {
     present(&data_dir.join(USAGE_FILE)) && !present(&data_dir.join(MARKER_FILE))
 }
 
@@ -165,9 +236,19 @@ fn present(path: &Path) -> bool {
 }
 
 // Opens the ready store, migrating pending history into an absent or empty one first. With neither
-// it returns None and creates nothing. A store file that is not a regular file, or that SQLite does
-// not read as this schema's exact objects, is refused before anything writes to it.
+// it returns None and creates nothing. History restored after a delete is not pending.
 pub(super) fn open_store(data_dir: &Path) -> Result<Option<Store>, UsageFailure> {
+    open_or_migrate(data_dir, migration_pending(data_dir))
+}
+
+// Press's opening, which also migrates history restored after a delete.
+pub(super) fn open_store_on_press(data_dir: &Path) -> Result<Option<Store>, UsageFailure> {
+    open_or_migrate(data_dir, unmigrated(data_dir))
+}
+
+// A store file that is not a regular file, or that SQLite does not read as this schema's exact
+// objects, is refused before anything writes to it.
+fn open_or_migrate(data_dir: &Path, pending: bool) -> Result<Option<Store>, UsageFailure> {
     let path = data_dir.join(STORE_FILE);
     let exists = store_exists(&path)?;
     if exists && classify(&path)?.is_some() {
@@ -178,7 +259,7 @@ pub(super) fn open_store(data_dir: &Path) -> Result<Option<Store>, UsageFailure>
         };
         return Ok(Some(Store { conn, marker }));
     }
-    if !migration_pending(data_dir) {
+    if !pending {
         return Ok(None);
     }
     if !exists {
@@ -229,7 +310,8 @@ pub(crate) fn recording(data_dir: &Path) -> Result<RecordingState, UsageFailure>
     }
 }
 
-// Whether a store is ready, the condition the telemetry listener needs besides Recording being On.
+// Whether a store is ready, which the telemetry listener needs besides Recording being On and no
+// delete in force.
 pub(crate) fn store_ready(data_dir: &Path) -> bool {
     matches!(
         recording(data_dir),

@@ -140,6 +140,9 @@ function restoreDatasetStash(stash) {
   state.githubRepository = stash.githubRepository;
   state.githubLabelTypes = stash.githubLabelTypes;
   restoreDatasetSettings(stash);
+  // Before the normalize, which reads whether the dataset is CSV text.
+  state.currentCsvText = stash.currentCsvText;
+  state.currentCsvName = stash.currentCsvName;
   // Re-derive every normalize-dependent field from the prior inputs through the ONE
   // chokepoint, under the definition that was in force. pendingStatusOverrides /
   // pendingWorkflowDefinition must be null here (commitDataset clears them first); else this
@@ -152,8 +155,6 @@ function restoreDatasetStash(stash) {
   state.causeTagsKey = stash.causeTagsKey;
   state.causeTagsReadIssue = stash.causeTagsReadIssue;
   state.csvParseErrors = stash.csvParseErrors;
-  state.currentCsvText = stash.currentCsvText;
-  state.currentCsvName = stash.currentCsvName;
 }
 
 // The one way a source replaces the loaded dataset.
@@ -288,7 +289,7 @@ function parseCSVFromText(text, fileName, persist, { fresh = false, view = null 
         committed = true;
         // Forget which live source was loaded last — a CSV now showing must not be silently
         // replaced by a reload's or restart's live re-pull. Each source's choice stays.
-        liveForgetRestoreLast();
+        liveRememberChooser();
         boardSyncClear();
         // Same-file re-read: put the reader's advisory choices back (see datasetExchange.carriedAdvisoryChoices).
         // renderNotifBell's prune still drops any whose condition the re-read cleared.
@@ -450,7 +451,7 @@ function hashString(str) {
 // {id:'12',name:'Foo'} both flatten to "12Foo". They're written as \u escapes on
 // purpose: as raw control bytes they're invisible in editors and review tools (which
 // is exactly how a code review once mis-read this as "no delimiter"). Guarded by
-// tests/status-signature-injective.spec.ts — don't drop them.
+// scripts/lib/status-signature-injective.test.mjs — don't drop them.
 /** @param {readonly Pick<DetectedStatus, 'id'|'name'>[]|null|undefined} detected */
 function computeStatusSignature(detected) {
   if (!detected || detected.length === 0) return '';
@@ -542,6 +543,10 @@ function normalizeRows(preferredDef = null) {
   } else {
     state.rows = mapImportedIssueRows(state.rawRows, dashboardIssueImportContext());
   } // end snapshot-format row build (transition format built above via buildTransitionRows)
+  // CSV text only: a live pull and a frozen live Snapshot carry none, so their rows are never read this way.
+  state.keylessRows = state.inputFormat === 'transitions' && state.currentCsvText != null
+    ? mapKeylessTransitionRows(state.rawRows, dashboardIssueImportContext())
+    : [];
 
   const { inferred, usedNameKeyedDetection } = detectAndInferStatusCategories();
   if (state.githubRepository) {

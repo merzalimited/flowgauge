@@ -1,8 +1,8 @@
 import { test, expect, type Page } from '@playwright/test';
-import { INDEX_HTML, installScriptStub, restart, type Script } from './_helpers';
+import { figure, INDEX_HTML, installScriptStub, restart, type Script } from './_helpers';
 import {
-  ADA, BETA, BETA_BOARD, GITHUB_LOGIN, githubScript, JIRA_CONNECTED, JIRA_EMAIL, JIRA_NONE, JIRA_TOKEN, jiraScript, OTHER_REF,
-  OTHER, PROJECT_TITLE, PROJECT_URL, REPOSITORY_NAME, REPOSITORY_READS, signedIn, SITE, TEAM, TEAM_BOARD,
+  ADA, BETA, BETA_BOARD, CANNED, GITHUB_LOGIN, githubScript, JIRA_CONNECTED, JIRA_EMAIL, JIRA_NONE, JIRA_TOKEN, jiraScript, OTHER_REF,
+  OTHER, PROJECT_TITLE, PROJECT_URL, REPOSITORY_NAME, REPOSITORY_READS, savedCopies, seedSavedCopy, signedIn, SITE, TEAM, TEAM_BOARD,
 } from './_live-helpers';
 
 // The choice of Jira board, GitHub Project and GitHub repository the desktop app remembers on the device: the one loaded last loads again after a restart, loading one source keeps the others' choices, Disconnect
@@ -103,10 +103,24 @@ test('C: after a restart with Jira still connected, the last-loaded Jira board l
   await loadJiraBoard(page);
   const loaded = await argsOf(page, 'jira_fetch');
   expect(loaded).toEqual([expect.objectContaining({ site: SITE, project: 'TEAM', boardId: 11 })]);
+  await expect.poll(() => savedCopies(page)).toEqual([
+    expect.objectContaining({ id: `jira|${SITE}|board:${TEAM_BOARD.id}`, account: `${ADA.name} on ${SITE}`, live: expect.any(Object) }),
+  ]);
 
-  const next = await restart(page, signedIn());
+  const next = await restart(page, { ...signedIn(), jira_fetch: { ok: CANNED, hold: true } });
   await expect.poll(() => argsOf(next, 'jira_fetch'), { timeout: 10_000 }).toEqual(loaded);
-  await expect(fileStatus(next)).toContainText('Team board');
+  await expect(next.locator('#boardSwitcherCount')).toHaveText('1');
+  await expect(next.locator('#githubConnectedLine')).toContainText(GITHUB_LOGIN);
+  // Let the saved-board listing and sign-in checks settle before the replay releases local recovery.
+  await next.evaluate(async () => {
+    (window as any).__release('jira_fetch');
+    await Promise.all([jiraRehydrated, githubStart]);
+  });
+  await next.waitForFunction(() => !state.liveLoading);
+
+  await expect(fileStatus(next)).toContainText(TEAM_BOARD.name);
+  await expect(fileStatus(next)).not.toContainText('Offline:');
+  await expect(next.locator('#liveBoardBtn')).toBeVisible();
 });
 
 test('D: loading a repository after a Project keeps the Project remembered: the repository loads after a restart and the Project address is filled in', async ({ page }) => {
@@ -179,19 +193,18 @@ test('E: GitHub Disconnect forgets the remembered Project and repository: after 
   expect(await callsOf(next, ['github_project_fetch', ...REPOSITORY_READS])).toEqual([]);
 });
 
-// Load each source in turn so it is the one loaded last, replace its stored choice with `bad[source]`, and restart:
-// the start screen shows its chooser, no read of that source starts and no page error is thrown.
+// Seed the legacy marker and its bad choice without any readable saved copy for fallback.
 async function expectCorruptChoiceFallsBack(page: Page, bad: Record<'jira' | 'project' | 'repository', string>) {
   const errors = pageErrors(page);
   await start(page, signedIn());
   const sources = [
-    { key: KEYS.jira, value: bad.jira, load: loadJiraBoard, reads: ['jira_fetch'] },
-    { key: KEYS.project, value: bad.project, load: loadProject, reads: ['github_project_fetch'] },
-    { key: KEYS.repository, value: bad.repository, load: loadRepository, reads: REPOSITORY_READS },
+    { key: KEYS.jira, value: bad.jira, source: 'jira', reads: ['jira_fetch'] },
+    { key: KEYS.project, value: bad.project, source: 'github-project', reads: ['github_project_fetch'] },
+    { key: KEYS.repository, value: bad.repository, source: 'github-repository', reads: REPOSITORY_READS },
   ];
   let current = page;
-  for (const { key, value, load, reads } of sources) {
-    await load(current);
+  for (const { key, value, source, reads } of sources) {
+    await store(current, KEYS.last, source);
     await store(current, key, value);
     current = await restart(current, signedIn());
     await pickTab(current, 'Jira');
@@ -222,7 +235,7 @@ test('F: a stored choice of the wrong types falls back to the chooser with no re
 test('F: a stored repository choice of more than 100 repositories falls back to the chooser with no read and no page error', async ({ page }) => {
   const errors = pageErrors(page);
   await start(page, signedIn());
-  await loadRepository(page);
+  await store(page, KEYS.last, 'github-repository');
   const tooMany = Array.from({ length: 101 }, (_, i) =>
     ({ installationId: 202, repositoryId: `R_REPOSITORY_${i}`, nameWithOwner: `octo-team/flow-${i}` }));
   await store(page, KEYS.repository, JSON.stringify({ repositories: tooMany }));
@@ -415,12 +428,15 @@ test('F: a choice that cannot be saved leaves no older source marked as loaded l
   const errors = pageErrors(page);
   await start(page, signedIn());
   await loadRepository(page);
+  await expect.poll(async () => (await savedCopies(page)).length).toBe(1);
 
-  // GitHub signed out: the repository cannot load, so nothing shows and the loaded-last mark still names it.
+  // Signed out, the repository opens from disk before the reader chooses Jira.
   const signedOutGitHub = (): Script => ({ ...signedIn(), github_session_status: { ok: { connected: false, login: null, saved: 'none' } } });
   const out = await restart(page, signedOutGitHub());
   expect(await stored(out, KEYS.last)).toBe('github-repository');
   expect(await callsOf(out, REPOSITORY_READS)).toEqual([]);
+  await expect(fileStatus(out)).toContainText(OTHER.nameWithOwner);
+  await eject(out);
 
   // The Jira board loads while its own choice cannot be written.
   await out.evaluate(jiraKey => {
@@ -432,10 +448,11 @@ test('F: a choice that cannot be saved leaves no older source marked as loaded l
   }, KEYS.jira);
   await loadJiraBoard(out);
   await expect(fileStatus(out)).toContainText('Team board');
+  await expect.poll(async () => (await savedCopies(out)).length).toBe(2);
 
   const next = await restart(out, signedIn());
-  await pickTab(next, 'GitHub');
-  await expect(next.locator('#emptyState')).toBeVisible();
+  await expect(fileStatus(next)).toContainText(/Offline:.*Team board|Team board.*Offline:/);
+  expect(await stored(next, KEYS.last)).toBeNull();
   expect(await callsOf(next, REPOSITORY_READS)).toEqual([]);
   expect(errors).toEqual([]);
 });
@@ -460,6 +477,77 @@ test('C: the Jira board picker preselects the remembered board', async ({ page }
 const twoJiraBoards = (status: unknown = JIRA_CONNECTED): Script => signedIn(jiraScript(status, [TEAM, BETA], [TEAM_BOARD, BETA_BOARD]));
 const JIRA_UNREACHABLE = { ...JIRA_NONE, method: 'basic', credentials: { ...JIRA_NONE.credentials, remembered: true, issue: 'network' } };
 
+test('Desktop reopens the saved Jira board when its startup refresh fails', async ({ page }) => {
+  const pulledAt = '2026-03-10T14:32:00.000Z';
+  await page.clock.setFixedTime(new Date(pulledAt));
+  await start(page, signedIn());
+  await loadJiraBoard(page);
+  await expect.poll(async () => (await savedCopies(page)).map(copy => [copy.name, copy.pulledAt]))
+    .toEqual([[expect.stringContaining(TEAM_BOARD.name), pulledAt]]);
+  const saved = await savedCopies(page);
+
+  await page.clock.setFixedTime(new Date('2026-03-10T15:00:00.000Z'));
+  const next = await restart(page, { ...signedIn(), jira_fetch: { err: { kind: 'bad-json', endpoint: '/rest/api/3/search/jql' } } });
+  await expect.poll(() => argsOf(next, 'jira_fetch'), { timeout: 10_000 })
+    .toEqual([expect.objectContaining({ site: SITE, project: TEAM.key, boardId: TEAM_BOARD.id })]);
+  await expect(next.locator('#dashboardContent')).toBeVisible({ timeout: 10_000 });
+  await expect(fileStatus(next)).toContainText(TEAM_BOARD.name);
+  await expect(fileStatus(next)).toContainText(figure('2:32 PM'));
+  await expect(fileStatus(next)).toContainText(`${ADA.name} on ${SITE} · 2 issues`);
+  expect(await callsOf(next, ['jira_fetch'])).toEqual(['jira_fetch']);
+  expect(await savedCopies(next)).toEqual(saved);
+});
+
+test('Desktop keeps the project list when Jira is unreachable during a connected restart', async ({ page }) => {
+  const script = twoJiraBoards();
+  await start(page, script);
+  await loadJiraBoard(page);
+  await expect.poll(() => savedCopies(page)).toEqual([
+    expect.objectContaining({ restore: expect.objectContaining({ projects: [TEAM, BETA] }), live: expect.any(Object) }),
+  ]);
+  const persistedProjects = async (view: Page) => JSON.parse((await stored(view, KEYS.jira)) ?? 'null')?.projects;
+  expect(await persistedProjects(page)).toEqual([TEAM, BETA]);
+
+  const unreachable = { err: { kind: 'network-error' } };
+  const next = await restart(page, { ...script, jira_fetch: unreachable, jira_fields: unreachable, jira_projects: unreachable });
+  await expect(next.locator('#dashboardContent')).toBeVisible({ timeout: 10_000 });
+  await expect(fileStatus(next)).toContainText(TEAM_BOARD.name);
+  await expect(fileStatus(next)).toContainText('Offline:');
+  await expect(next.locator('#liveBoardBtn')).toBeVisible();
+
+  expect({
+    projects: await persistedProjects(next),
+    pickerCalls: await callsOf(next, ['jira_fields', 'jira_projects']),
+  }).toEqual({ projects: [TEAM, BETA], pickerCalls: [] });
+});
+
+test('Desktop skips an unreadable newest saved board on launch', async ({ page }) => {
+  await start(page, twoJiraBoards());
+  await loadJiraBoard(page);
+  await eject(page);
+  await loadJiraBoard(page, BETA.key, BETA_BOARD.name, BETA_BOARD.id);
+  await expect.poll(async () => (await savedCopies(page)).map(copy => copy.id)).toEqual([
+    `jira|${SITE}|board:${TEAM_BOARD.id}`,
+    `jira|${SITE}|board:${BETA_BOARD.id}`,
+  ]);
+  const [teamCopy, { live: betaPayload, ...betaSummary }] = await savedCopies(page);
+  expect(Date.parse(betaSummary.pulledAt)).toBeGreaterThan(Date.parse(teamCopy.pulledAt));
+  expect(betaPayload).toBeTruthy();
+  await page.evaluate(keys => keys.forEach(key => localStorage.removeItem(key)), [KEYS.last, 'flowgauge.liveRestore.lastBoard']);
+  await seedSavedCopy(page, betaSummary, null);
+  expect(await savedCopies(page)).toContainEqual({ ...betaSummary, live: null });
+
+  const next = await restart(page, {
+    ...jiraScript(JIRA_NONE),
+    github_session_status: { ok: { connected: false, login: null, saved: 'none' } },
+  });
+  await expect(next.locator('#dashboardContent')).toBeVisible({ timeout: 10_000 });
+  await expect(fileStatus(next)).toContainText(TEAM_BOARD.name);
+  await expect(fileStatus(next)).toContainText(`${ADA.name} on ${SITE} · 2 issues`);
+  expect(await next.evaluate(id => loadBoardCopy(id), betaSummary.id)).toMatchObject({ kind: 'invalid' });
+  expect(await savedCopies(next)).toEqual([teamCopy, { ...betaSummary, live: null }]);
+});
+
 async function pickBoard(page: Page, name: string) {
   await page.locator('#boardSwitcherBtn').click();
   await page.locator('#boardSwitcherPanel li.board-switcher-row').filter({ hasText: name }).locator('button.board-switcher-pick').click();
@@ -471,6 +559,8 @@ async function switchToTeam(page: Page): Promise<Page> {
   await loadJiraBoard(page);
   await eject(page);
   await loadJiraBoard(page, 'BETA', BETA_BOARD.name, BETA_BOARD.id);
+  // Each copy is saved after its board is shown, so a restart before the second save would lose BETA's.
+  await expect.poll(() => page.evaluate(() => (snapshotsDB as any).boardCopies.count())).toBe(2);
   const next = await restart(page, twoJiraBoards(JIRA_NONE));
   await pickBoard(next, TEAM_BOARD.name);
   await expect(fileStatus(next)).toContainText('Offline:', { timeout: 10_000 });
@@ -493,7 +583,8 @@ test('T2: a restart that cannot reach Jira shows the saved copy of the board swi
   await expect(fileStatus(offline)).toContainText('Offline:', { timeout: 10_000 });
   await expect(fileStatus(offline)).toContainText(TEAM_BOARD.name);
 
-  // A remembered choice that names no board leaves the newest copy.
+  // A legacy choice that names no board leaves the newest copy.
+  await offline.evaluate(() => localStorage.removeItem('flowgauge.liveRestore.lastBoard'));
   await store(offline, KEYS.jira, JSON.stringify({ site: 7 }));
   const hostile = await restart(offline, twoJiraBoards(JIRA_UNREACHABLE));
   await expect(fileStatus(hostile)).toContainText('Offline:', { timeout: 10_000 });
@@ -503,8 +594,10 @@ test('T2: a restart that cannot reach Jira shows the saved copy of the board swi
 test('T3: a restart that cannot reach GitHub shows the saved repository switched to, not the newer Project', async ({ page }) => {
   await start(page, signedIn());
   await loadRepository(page);
+  await expect.poll(async () => (await savedCopies(page)).map(copy => copy.source)).toEqual(['github-repository']);
   await eject(page);
   await loadProject(page);
+  await expect.poll(async () => (await savedCopies(page)).map(copy => copy.source)).toEqual(['github-project', 'github-repository']);
   const signedOut = (saved: string): Script => ({ ...signedIn(jiraScript(JIRA_NONE)), github_session_status: { ok: { connected: false, login: null, saved } } });
   const next = await restart(page, signedOut('none'));
   await pickBoard(next, OTHER.nameWithOwner);
@@ -515,4 +608,79 @@ test('T3: a restart that cannot reach GitHub shows the saved repository switched
   await expect(fileStatus(offline)).toContainText('Offline:', { timeout: 10_000 });
   await expect(fileStatus(offline)).toContainText(OTHER.nameWithOwner);
   await expect(fileStatus(offline)).not.toContainText(PROJECT_TITLE);
+});
+
+// The Connect panel names the saved board whose address it holds, above the field and as the field's description.
+const projectAddress = (page: Page) => page.locator('#githubProjectUrl');
+const projectName = (page: Page) => page.locator('#githubProjectName');
+
+async function expectBoardNamed(page: Page) {
+  await expect(projectName(page)).toBeVisible();
+  await expect(projectName(page)).toHaveText(`Board: ${PROJECT_TITLE}`);
+  await expect(projectAddress(page)).toHaveAccessibleDescription(`Board: ${PROJECT_TITLE}`);
+}
+
+async function expectNoBoardNamed(page: Page) {
+  await expect(projectName(page)).toBeHidden();
+  await expect(projectAddress(page)).toHaveAccessibleDescription('');
+}
+
+test('a remembered Project address shows its board name until the address is changed', async ({ page }) => {
+  await start(page, signedIn());
+  await loadProject(page);
+  await eject(page);
+  await loadRepository(page);
+  // Each copy is saved after its board is shown, so a restart before both saves could lose one.
+  await expect.poll(async () => (await savedCopies(page)).length).toBe(2);
+  // A second board of the same account, its name one unbroken word far wider than the panel.
+  const longUrl = 'https://github.com/orgs/flowgauge-labs/projects/9';
+  const longName = 'W'.repeat(100);
+  const { live, ...own } = (await savedCopies(page)).find(copy => copy.id.startsWith('github-project|'))!;
+  await seedSavedCopy(page, { ...own, id: `github-project|${longUrl}`, identity: longUrl, name: longName,
+    restore: { ...own.restore, projectRef: longUrl } }, live);
+
+  const next = await restart(page, signedIn());
+  await expect(fileStatus(next)).toContainText(REPOSITORY_NAME, { timeout: 10_000 });
+  await eject(next);
+  await pickTab(next, 'GitHub');
+  await expect(next.getByText('Paste a Project board address', { exact: true })).toBeVisible();
+  await expect(next.getByRole('textbox', { name: 'Paste a Project board address', exact: true })).toHaveValue(PROJECT_URL);
+  await expectBoardNamed(next);
+
+  await projectAddress(next).fill(`${PROJECT_URL}0`);
+  await expectNoBoardNamed(next);
+
+  await projectAddress(next).fill(` ${PROJECT_URL} `);
+  await expectBoardNamed(next);
+
+  await projectAddress(next).fill(longUrl);
+  await expect(projectName(next)).toHaveText(`Board: ${longName}`);
+  const { scrollWidth, clientWidth } = await projectName(next).evaluate(line =>
+    ({ scrollWidth: line.scrollWidth, clientWidth: line.clientWidth }));
+  expect(scrollWidth, 'the long name wraps inside its line').toBeLessThanOrEqual(clientWidth);
+});
+
+// Privacy anti-regression test: another account's board name is never shown.
+test('a Project board saved under another account is never named beside its address', async ({ page }) => {
+  const otherUrl = 'https://github.com/orgs/flowgauge-labs/projects/8';
+  const otherId = `github-project|${otherUrl}`;
+  await start(page, signedIn());
+  await loadProject(page);
+  await expect.poll(async () => (await savedCopies(page)).length).toBe(1);
+  const [{ live, ...own }] = await savedCopies(page);
+  // The verified GitHub ID keeps this copy on the device while the signed-in session has none to match it.
+  const other = { ...own, id: otherId, identity: otherUrl, name: 'Another account board', account: '@hubot', accountKey: 'hubot',
+    githubUserId: '2', restore: { ...own.restore, projectRef: otherUrl } };
+  await seedSavedCopy(page, other, live);
+
+  const next = await restart(page, signedIn());
+  await expect(fileStatus(next)).toContainText(PROJECT_TITLE, { timeout: 10_000 });
+  await eject(next);
+  await pickTab(next, 'GitHub');
+  expect((await savedCopies(next)).map(copy => copy.id)).toContain(otherId);
+  await projectAddress(next).fill(PROJECT_URL);
+  await expectBoardNamed(next);
+
+  await projectAddress(next).fill(otherUrl);
+  await expectNoBoardNamed(next);
 });

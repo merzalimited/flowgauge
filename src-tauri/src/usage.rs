@@ -118,7 +118,7 @@ mod price_caller_tests {
 }
 
 pub use commands::*;
-pub(crate) use database::{recording, store_ready, RecordingState};
+pub(crate) use database::{deletion_in_force, recording, store_ready, RecordingState};
 #[cfg(test)]
 pub(crate) use delete::{delete_usage_data, delete_usage_data_with};
 #[cfg(test)]

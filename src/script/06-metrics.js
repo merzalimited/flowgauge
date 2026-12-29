@@ -18,6 +18,7 @@ function qualityDeliveryContext(rows, window, { completedRowsOf, isCompleted: co
     const ms = validMs(completionDateOf(row));
     return ms != null && qualityDateInWindow(ms, window);
   });
+  const undatedDeliveries = [];
   let missingCreatedCount = 0;
   let missingCompletionCount = 0;
   let missingJiraCompletionCount = 0;
@@ -31,16 +32,18 @@ function qualityDeliveryContext(rows, window, { completedRowsOf, isCompleted: co
        (row.github.state === 'OPEN' && statusCategoryOf(row) === 'done'));
     if (delivery == null) {
       if ((completed(row) || githubCandidate) && (window.to == null || created == null || created <= +window.to)) {
+        undatedDeliveries.push(row);
         missingCompletionCount++;
         if (row.github != null) missingGithubCompletionCount++;
         else missingJiraCompletionCount++;
       }
     } else if (created == null && completed(row) && qualityDateInWindow(delivery, window)) {
+      undatedDeliveries.push(row);
       missingCreatedCount++;
     }
   }
   return {
-    completed: completedRows,
+    completed: completedRows, undatedDeliveries,
     missingCreatedCount,
     missingCompletionCount,
     missingJiraCompletionCount,
@@ -49,22 +52,29 @@ function qualityDeliveryContext(rows, window, { completedRowsOf, isCompleted: co
   };
 }
 
-// A return is one delivered item with a recorded move to an earlier configured
-// stage before first delivery. Incomplete history blocks a zero classification.
+/** @param {number} numerator @param {number} denominator @param {number} unavailableCount @param {string} reason */
+function partialQualityRate(numerator, denominator, unavailableCount, reason) {
+  return {
+    partial: true, numerator, denominator, percent: null, unavailableCount, reason,
+    lowerPercent: Math.floor(1000 * numerator / denominator) / 10,
+    upperPercent: Math.ceil(1000 * (numerator + unavailableCount) / denominator) / 10,
+  };
+}
+
+// A return needs classifiable history through first delivery, even if a backward move was observed.
 /** @param {readonly NormalizedIssue[]} completedRows @param {QualityReturnedDependencies} dependencies */
-function computeReturnedRate(completedRows, { inputFormat, stageIndexOf, categoryOf, completionDateOf }) {
-  const denominator = completedRows.length;
-  /** @param {string} reason */
-  const unavailable = reason => ({ numerator: null, denominator, percent: null, unavailableCount: 0, reason });
-  if (!denominator) return unavailable('no-deliveries');
-  if (inputFormat === 'snapshot') return unavailable('snapshot-history');
-  let numerator = 0;
-  let unavailableCount = 0;
+function qualityHistory(completedRows, { inputFormat, stageIndexOf, categoryOf, completionDateOf }) {
+  const confirmed = [];
+  const missing = [];
   let reason = null;
   for (const row of completedRows) {
-    // An absent diagnostic keeps JavaScript's existing undefined > 0 false result.
-    if (/** @type {number} */ (row.invalidTransitionRows) > 0) {
-      unavailableCount++;
+    if (inputFormat === 'snapshot') {
+      missing.push(row);
+      reason = 'snapshot-history';
+      continue;
+    }
+    if ((row.invalidTransitionRows ?? 0) > 0) {
+      missing.push(row);
       reason = 'malformed-history';
       continue;
     }
@@ -72,7 +82,7 @@ function computeReturnedRate(completedRows, { inputFormat, stageIndexOf, categor
     const delivery = +/** @type {Date} */ (completionDateOf(row));
     const timeline = (row.transitions || []).slice().sort((a, b) => +a.at - +b.at);
     if (!timeline.length) {
-      unavailableCount++;
+      missing.push(row);
       reason ||= 'missing-history';
       continue;
     }
@@ -102,31 +112,162 @@ function computeReturnedRate(completedRows, { inputFormat, stageIndexOf, categor
         (categoryOf(row.status) === 'done' &&
          !timeline.some(t => +t.at <= delivery && categoryOf(t.to) === 'done'))) gap = true;
     if (gap || unknown) {
-      unavailableCount++;
+      missing.push(row);
       reason ||= gap ? 'partial-history' : 'unknown-stage';
-    } else if (returned) numerator++;
+    } else if (returned) confirmed.push(row);
   }
-  if (unavailableCount) return { numerator: null, denominator, percent: null, unavailableCount, reason };
-  return { numerator, denominator, percent: 100 * numerator / denominator, unavailableCount: 0, reason: null };
+  return { confirmed, missing, reason };
 }
 
-// Intake and delivery use separate clocks: a bug created in the window can
-// deliver later, and work delivered in the window can have arrived earlier.
-/** @param {readonly NormalizedIssue[]} rows @param {number} deliveredCount @param {ForecastDateWindow} window @param {typeof isBug} bugPredicate */
-function computeBugRate(rows, deliveredCount, window, bugPredicate) {
-  const denominator = deliveredCount;
-  if (!denominator) return { numerator: null, denominator, percent: null, reason: 'no-deliveries' };
-  let numerator = 0;
+/** @param {readonly NormalizedIssue[]} completedRows @param {QualityReturnedDependencies} dependencies */
+function computeReturnedRate(completedRows, dependencies, history = qualityHistory(completedRows, dependencies)) {
+  const denominator = completedRows.length;
+  const numerator = history.confirmed.length;
+  const unavailableCount = dependencies.inputFormat === 'snapshot' ? 0 : history.missing.length;
+  const reason = denominator ? history.reason : 'no-deliveries';
+  if (reason && unavailableCount && unavailableCount < denominator) return partialQualityRate(numerator, denominator, unavailableCount, reason);
+  if (reason) return { numerator: null, denominator, percent: null, unavailableCount, reason };
+  return { numerator, denominator, percent: 100 * numerator / denominator, unavailableCount, reason: null };
+}
+
+// A bug can arrive in the window but deliver later, or deliver here after arriving earlier.
+/** @param {readonly NormalizedIssue[]} rows @param {ForecastDateWindow} window @param {typeof isBug} bugPredicate */
+function qualityIntake(rows, window, bugPredicate) {
+  const bugs = [];
+  const missing = [];
+  const undated = [];
+  let total = 0;
   for (const row of rows) {
-    const created = row.created == null || !Number.isFinite(+row.created) ? null : +row.created;
-    if (!String(row.type || '').trim()) {
-      if (created == null || qualityDateInWindow(created, window)) return { numerator: null, denominator, percent: null, reason: 'unknown-type' };
-    } else if (bugPredicate(row)) {
-      if (created == null) return { numerator: null, denominator, percent: null, reason: 'missing-bug-created' };
-      if (qualityDateInWindow(created, window)) numerator++;
+    const typed = !!row.type?.trim();
+    if (!row.created || !Number.isFinite(+row.created)) {
+      if (!typed || bugPredicate(row)) undated.push(row);
+      continue;
     }
+    if (!qualityDateInWindow(+row.created, window)) continue;
+    total++;
+    if (!typed) missing.push(row);
+    else if (bugPredicate(row)) bugs.push(row);
   }
+  return { bugs, missing, undated, total };
+}
+
+/** @param {readonly NormalizedIssue[]} rows @param {number} deliveredCount @param {ForecastDateWindow} window @param {typeof isBug} bugPredicate */
+function computeBugRate(rows, deliveredCount, window, bugPredicate, intake = qualityIntake(rows, window, bugPredicate)) {
+  const denominator = deliveredCount;
+  const numerator = intake.bugs.length;
+  const missing = intake.missing.length;
+  const reason = !denominator ? 'no-deliveries' : intake.undated.some(row => !row.type?.trim()) ? 'unknown-type'
+    : intake.undated.length ? 'missing-bug-created'
+    : missing && missing === intake.total ? 'unknown-type' : null;
+  if (reason) return { numerator: null, denominator, percent: null, reason };
+  if (missing) return partialQualityRate(numerator, denominator, missing, 'unknown-type');
   return { numerator, denominator, percent: 100 * numerator / denominator, reason: null };
+}
+
+/**
+ * @typedef {QualityFigureDependencies & {coverage?: {firstMs: number, cutoffMs: number}, members?: readonly GithubEngineeringMember[], keylessBugs?: readonly NormalizedIssue[]}} QualityDependencies
+ * @typedef {{opened: NormalizedIssue[], closed: NormalizedIssue[], otherExits: NormalizedIssue[]}} QualityEvents
+ * @param {readonly NormalizedIssue[]} rows @param {ForecastDateWindow} window @param {QualityDependencies} dependencies
+ */
+function qualityBugFlow(rows, window, dependencies) {
+  const { bugPredicate, isCompleted: completed, isCancelled: cancelled, completionDateOf, categoryOf, keylessBugs = [] } = dependencies;
+  const bugs = rows.filter(bugPredicate);
+  const { firstMs, cutoffMs } = dependencies.coverage || {
+    firstMs: window.from ? +window.from : earliestDateMs(bugs, row => row.created),
+    cutoffMs: window.to ? +window.to + 1 : Infinity,
+  };
+  /** @returns {QualityEvents} */
+  const events = () => ({ opened: [], closed: [], otherExits: [] });
+  const totals = events();
+  /** @type {Map<number, QualityEvents>} */
+  const buckets = new Map();
+  /** @param {NormalizedIssue} row @param {number} ms @param {keyof QualityEvents} kind */
+  const record = (row, ms, kind) => {
+    if (!(ms >= firstMs && ms < cutoffMs)) return;
+    const key = +bucketDate(new Date(ms), 'week');
+    const bucket = buckets.get(key) || events();
+    bucket[kind].push(row);
+    buckets.set(key, bucket);
+    totals[kind].push(row);
+  };
+  let opening = 0;
+  let undated = 0;
+  let ambiguous = 0;
+  let unsafeOpening = 0;
+  /** @type {Map<string, number>} */
+  const keyCounts = new Map();
+  for (const row of bugs) {
+    const key = (row.key || '').trim();
+    keyCounts.set(key, (keyCounts.get(key) || 0) + 1);
+  }
+  // A blank-key row outside the items is unidentified too, and joins nothing else here.
+  const unidentified = new Set([...bugs.filter(row => {
+    const key = (row.key || '').trim();
+    return !key || /** @type {number} */ (keyCounts.get(key)) > 1;
+  }), ...keylessBugs]);
+  for (const row of bugs) {
+    const created = row.created?.getTime() ?? NaN;
+    const delivered = completed(row);
+    const abandoned = cancelled(row);
+    const closed = delivered || abandoned || (row.github && row.github.state !== 'OPEN');
+    const exit = abandoned
+      ? row.transitions?.find(t => categoryOf(t.to) === 'abandoned' && categoryOf(t.from) !== 'abandoned')?.at ?? row.resolved?.getTime()
+      : delivered ? completionDateOf(row)?.getTime() : closed ? row.resolved?.getTime() : Infinity;
+    record(row, created, 'opened');
+    if (closed && exit != null) record(row, exit, delivered ? 'closed' : 'otherExits');
+    if (created >= cutoffMs && (exit ?? Infinity) >= cutoffMs) continue;
+    if (!Number.isFinite(created) || exit == null || (closed && !Number.isFinite(exit))) undated++;
+    else if (exit < created || row.flow?.reopened || row.github?.stateReason === 'REOPENED' ||
+        row.transitions?.some(t => categoryOf(t.from) === 'abandoned' && categoryOf(t.to) !== 'abandoned')) ambiguous++;
+    else {
+      if (created < firstMs && exit >= firstMs) opening++;
+      continue;
+    }
+    // Only unsafe rows reach here: count those not in `opened` that may have been open at firstMs.
+    const reversed = exit != null && exit < created;
+    // exit is a reopened bug's first exit, so a new finish at or after firstMs means it may have been open then.
+    const finished = (/** @type {unknown} */ category) => category === 'done' || category === 'abandoned';
+    const finishedBefore = exit != null && exit < firstMs &&
+      !row.transitions?.some(t => t.at >= firstMs && !finished(categoryOf(t.from)) && finished(categoryOf(t.to)));
+    if (reversed ? !(created >= firstMs && created < cutoffMs) : !(created >= firstMs || finishedBefore)) unsafeOpening++;
+  }
+
+  const safe = !undated && !ambiguous && !unidentified.size;
+  const keys = Number.isFinite(firstMs) && Number.isFinite(cutoffMs) && firstMs < cutoffMs
+    ? [+bucketDate(new Date(firstMs), 'week'), +bucketDate(new Date(cutoffMs - 1), 'week')] : [];
+  const axis = gapFilledPeriodAxis(keys, 'week', true);
+  const coverage = periodCoverage(axis.map(date => ({ date })), 'week', firstMs, cutoffMs);
+  // Fold the omitted prefix too, so the first visible balance and full-window peaks include it.
+  let stock = opening;
+  let peak = stock;
+  let peakClosed = 0;
+  /** @param {QualityEvents} bucket */
+  const advance = bucket => {
+    stock += bucket.opened.length - bucket.closed.length - bucket.otherExits.length;
+    peak = Math.max(peak, stock);
+    peakClosed = Math.max(peakClosed, bucket.closed.length);
+  };
+  for (const key of [...buckets.keys()].sort((a, b) => a - b)) {
+    if (axis.length && key >= +axis[0]) break;
+    advance(/** @type {QualityEvents} */ (buckets.get(key)));
+  }
+  const weeks = axis.map((date, i) => {
+    const bucket = buckets.get(+date) || events();
+    const openingStock = safe ? stock : null;
+    advance(bucket);
+    return { date, ...coverage[i], ...bucket, openingStock, closingStock: safe ? stock : null };
+  });
+  const start = firstCoveredDayMs(firstMs, firstMs);
+  const end = +startOfDay(cutoffMs);
+  const days = keys.length ? coveredDayCount(start, end) : 0;
+  const fullDayClosures = totals.closed.filter(row => {
+    const ms = +/** @type {Date} */ (completionDateOf(row));
+    return ms >= start && ms < end;
+  });
+  return { ...totals, weeks, dropped: axis.dropped || 0, undated, ambiguous, unidentified, keylessBugs, openingRows: opening, unsafeOpeningRows: unsafeOpening, bugCount: bugs.length,
+    untyped: rows.filter(row => !row.type?.trim()).length, openingStock: safe ? opening : null,
+    closingStock: safe ? stock : null, peak: safe ? peak : null, peakClosed, days,
+    pace: days >= 7 ? 7 * fullDayClosures.length / days : null };
 }
 
 // Every pull-request signal needs the selection's closing-reference inventory whole:
@@ -168,12 +309,15 @@ const qualityMergedInWindow = window => record => qualityDateInWindow(+new Date(
 
 // Review evidence is dated by each merged pull request, independently of the
 // linked issue's delivery. A partial reference inventory cannot yield a list.
-/** @param {readonly NormalizedIssue[]} rows @param {ForecastDateWindow} window */
-function qualityReviewRows(rows, window) {
+/** @param {readonly NormalizedIssue[]} rows @param {ForecastDateWindow} window @param {readonly GithubEngineeringMember[]} members */
+function qualityReviewRows(rows, window, members = []) {
   const reason = qualityInventoryReason(rows);
-  if (reason) return { entries: [], reason };
-  const entries = qualityMergedRecords(rows, qualityMergedInWindow(window));
-  return { entries, reason: entries.length ? null : 'no-merged-pull-requests' };
+  const entries = reason ? [] : qualityMergedRecords(rows, qualityMergedInWindow(window));
+  const evidence = entries.map(record => qualityReviewRounds(record, members));
+  const rounds = evidence.flatMap(result => result.source === 'github' || (result.source === 'line' && result.unit === 'rounds')
+    ? [result.rounds] : []);
+  const [median, p85] = rounds.length ? percentiles(rounds, [50, 85]) : [null, null];
+  return { entries, evidence, rounds, median, p85, reason: reason || (entries.length ? null : 'no-merged-pull-requests') };
 }
 
 /**
@@ -269,17 +413,21 @@ function qualityCiPermissionAssessment(records, ciPermissions) {
 // cannot say which accounts withhold them, so it asks for a reload. Logins are case-insensitive.
 /** @param {readonly NormalizedIssue[]} rows @param {ForecastDateWindow} window @param {QualityCiPermissions|null|undefined} ciPermissions @param {string|null|undefined} ciBudgetReset */
 function qualityCiRows(rows, window, ciPermissions, ciBudgetReset) {
+  const unavailable = { cleanPercent: null, failedHeads: null };
   const inventory = qualityInventoryReason(rows);
-  if (inventory) return { entries: [], reason: inventory };
+  if (inventory) return { ...unavailable, entries: [], reason: inventory };
   // The inventory gate and 00 validation establish the review list; CI may still be absent on legacy records.
-  if ((/** @type {readonly QualityInventoryIssue[]} */ (rows)).some(row => row.github.closingPrReviews.some(record => !Object.hasOwn(record, 'ci')))) return { entries: [], reason: 'legacy-ci' };
-  const records = qualityMergedRecords(rows, qualityMergedInWindow(window));
-  if (!records.length) return { entries: [], reason: 'no-merged-pull-requests' };
+  if ((/** @type {readonly QualityInventoryIssue[]} */ (rows)).some(row => row.github.closingPrReviews.some(record => !Object.hasOwn(record, 'ci')))) return { ...unavailable, entries: [], reason: 'legacy-ci' };
+  const selected = qualityMergedRecords(rows, qualityMergedInWindow(window));
+  if (!selected.length) return { ...unavailable, entries: [], reason: 'no-merged-pull-requests' };
+  const records = selected.filter(record => record.ci?.kind !== 'outsidewindow');
+  if (!records.length) return { ...unavailable, entries: [], reason: 'outside-window' };
   // 00 validates source permissions alongside non-legacy CI evidence before live or restored rows enter here.
   const permissionAssessment = qualityCiPermissionAssessment(records, /** @type {QualityCiPermissions} */ (ciPermissions));
-  if (permissionAssessment.reason) return permissionAssessment;
+  if (permissionAssessment.reason) return { ...unavailable, ...permissionAssessment };
   const { entries } = permissionAssessment;
   let numerator = 0;
+  let failedHeads = 0;
   let denominator = 0;
   let noChecks = 0;
   let incomplete = 0;
@@ -287,10 +435,12 @@ function qualityCiRows(rows, window, ciPermissions, ciBudgetReset) {
   let unread = 0;
   let notRead = 0;
   for (const { record } of entries) {
-    const kind = record.ci?.kind;
-    if (kind === 'counted') {
+    const verdict = record.ci;
+    const kind = verdict?.kind;
+    if (verdict?.kind === 'counted') {
       denominator++;
-      if ((/** @type {Extract<GithubCiVerdict, {kind: 'counted'}>} */ (record.ci)).failedHeads >= 1) numerator++;
+      failedHeads += verdict.failedHeads;
+      if (verdict.failedHeads >= 1) numerator++;
     } else if (kind === 'nochecks') noChecks++;
     else if (kind === 'incomplete') incomplete++;
     else if (kind === 'notread') notRead++;
@@ -306,24 +456,29 @@ function qualityCiRows(rows, window, ciPermissions, ciBudgetReset) {
           : null;
   return {
     entries, reason, numerator, denominator, percent: reason ? null : 100 * numerator / denominator,
+    cleanPercent: reason ? null : 100 * (denominator - numerator) / denominator,
+    failedHeads: reason ? null : failedHeads,
     noChecks, incomplete, unread, notRead, budgetReset: budget ? ciBudgetReset : null,
     fallback: entries.some(entry => entry.actionsMissing && entry.record.ci?.kind === 'counted'),
   };
 }
 
-/** @param {readonly NormalizedIssue[]} rows @param {ForecastDateWindow} window @param {QualityFigureDependencies} dependencies */
+/** @param {readonly NormalizedIssue[]} rows @param {ForecastDateWindow} window @param {QualityDependencies} dependencies */
 function computeQualityFigures(rows, window, dependencies) {
   const context = qualityDeliveryContext(rows, window, dependencies);
+  const intake = qualityIntake(rows, window, dependencies.bugPredicate);
+  const history = qualityHistory(context.completed, dependencies);
+  const flow = qualityBugFlow(rows, window, dependencies);
   let result = null;
   let bugRate = null;
   if (!(context.missingCompletionCount || context.missingCreatedCount)) {
-    result = computeReturnedRate(context.completed, dependencies);
-    bugRate = computeBugRate(rows, context.completed.length, window, dependencies.bugPredicate);
+    result = computeReturnedRate(context.completed, dependencies, history);
+    bugRate = computeBugRate(rows, context.completed.length, window, dependencies.bugPredicate, intake);
   }
-  const reviews = qualityReviewRows(rows, window);
+  const reviews = qualityReviewRows(rows, window, dependencies.members);
   const reverts = qualityRevertRows(rows, window);
   const ci = qualityCiRows(rows, window, dependencies.ciPermissions, dependencies.ciBudgetReset);
-  return { context, result, bugRate, reviews, reverts, ci };
+  return { context, result, bugRate, reviews, reverts, ci, intake, history, flow };
 }
 
 // Human label for a completion rule, matching the "What counts as delivered" picker.

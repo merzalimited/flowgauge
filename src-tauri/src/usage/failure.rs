@@ -24,6 +24,7 @@ pub(crate) enum UsageFailure {
         antigravity: String,
     },
     NotStarted,
+    DeleteInForce,
     UsageMigrationMismatch {
         check: MigrationCheck,
     },

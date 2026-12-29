@@ -61,6 +61,25 @@ function formatMCCompletionProbability(probability, missed) {
   return `${percent}%`;
 }
 
+// The chance of finishing within `days`, shared by the target-date row and the calendar. Runaway sims count as not
+// finished, so the total is ALL sims; otherwise a far deadline would read 100%.
+/**
+ * @param {Pick<MCWhenResult, 'samples'|'runawayFraction'>} when samples sorted ascending, as monteCarloWhen returns them
+ * @param {number} days inclusive: today is day 1
+ */
+function mcChanceFinishedBy(when, days) {
+  // Upper-bound binary search: the count of samples at or below `days`.
+  let lo = 0, hi = when.samples.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    if (when.samples[mid] <= days) lo = mid + 1;
+    else hi = mid;
+  }
+  const totalSims = when.samples.length / (1 - when.runawayFraction);
+  const probability = lo / totalSims;
+  return { probability, text: formatMCCompletionProbability(probability, lo < totalSims) };
+}
+
 /**
  * @param {boolean} disable
  * @param {()=>string} passPoolKey
@@ -195,10 +214,7 @@ function renderMCWhen(disable, scope, scopeLabel, passPoolKey, whatifNote) {
       ? html`<span class="mc-result-value mc-result-unreachable">won\u2019t finish within the forecast horizon</span>`
       : html`<span class="mc-result-value"><span class="mc-num">${val}</span> <span class="mc-result-unit">day${val === 1 ? '' : 's'} \u00b7 by ${fmtByDate(val)}</span></span>`;
     // Optional target-date probability — the deadline-risk question ("what's the
-    // chance we finish N items by <date>?"). Reuses the SAME simulated distribution:
-    // P = fraction of sims finishing on or before the date. Runaway sims (never
-    // finished within the horizon) count as 'not finished', so the denominator is ALL
-    // sims, not just the completed ones — otherwise a far deadline would read 100%.
+    // chance we finish N items by <date>?"). Reuses the SAME simulated distribution.
     const targetStr = (/** @type {HTMLInputElement|null} */ (document.getElementById('mcTargetDate')))?.value || '';
     const dateMarkers = [];
     /** @type {SafeHtml|string} */
@@ -217,10 +233,7 @@ function renderMCWhen(disable, scope, scopeLabel, passPoolKey, whatifNote) {
         // beyond-horizon branch above.
         byDateRow = html`<div class="mc-result-row mc-bydate"><span class="mc-result-label">By ${dateLabel}</span><span class="mc-result-value mc-result-unreachable">beyond the ~2.7-year forecast horizon — pick a nearer date</span></div>`;
       } else {
-        const finishedBy = when.samples.filter(d => d <= targetDays).length;
-        const totalSims = when.samples.length / (1 - when.runawayFraction);
-        const probability = finishedBy / totalSims;
-        const probabilityText = formatMCCompletionProbability(probability, finishedBy < totalSims);
+        const { probability, text: probabilityText } = mcChanceFinishedBy(when, targetDays);
         const [conf, confIcon, confWord] = probability >= 0.85 ? ['p-high', icon('check', 'sm'), 'Steady']
           : probability >= 0.50 ? ['p-mid', icon('warning', 'sm'), 'Watch'] : ['p-low', icon('exclamation', 'sm'), 'Act'];
         byDateRow = html`<div class="mc-result-row mc-bydate ${conf}"><span class="mc-result-label"><span class="mc-bydate-mark">${confIcon}${confWord}</span>By ${dateLabel}</span><span class="mc-result-value"><span class="mc-num">${probabilityText}</span> chance to finish ${scopeLabel} item${(/** @type {MCRange} */ (scope)).hi === 1 ? '' : 's'}</span></div>`;

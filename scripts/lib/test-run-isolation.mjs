@@ -1,5 +1,5 @@
 // test-run-isolation.mjs: one private temporary folder per test suite run, as the global setup of
-// `npm test` (Playwright), `npm run test:scripts` and `npm run test:tools` (`node --test`).
+// `npm test` (Playwright) and `npm run test:scripts` (`node --test`).
 //
 // Setup makes `fgt-<runner pid>-*` under the system temporary folder and points TMPDIR at it, so every
 // test file and child process the run starts writes there and carries FLOWGAUGE_TEST_RUN=<folder> in its

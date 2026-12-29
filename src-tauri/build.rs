@@ -7,23 +7,22 @@
 // rust-analyzer on a fresh clone. The dir is pruned to the allow-list each run
 // so a renamed/removed source file can never linger inside the shipped binary.
 //
-// RELEASE vs DEBUG embed (the code-protection seam):
-//   - RELEASE (`tauri build`, PROFILE=release): embeds the MINIFIED, top-level-
-//     mangled artifact dist/index.html produced by scripts/build-demo.mjs
-//     (MANGLE_TOPLEVEL=1) — so the SHIPPED binary never carries readable source
-//     (the gap that let an unzipped tester build expose the implementation). The
-//     minified embed also strips the libs' inline /*! license */ banners, so the
-//     MIT/Apache/OFL attribution travels out-of-band (THIRD-PARTY-LICENSES.txt)
-//     and LICENSE rides along for the Privacy & terms modal's licence view; both
-//     are emitted into dist/ by build-demo. The npm `tauri:build` script and the
-//     CI tauri-release workflow run build-demo BEFORE cargo, producing dist/.
+// RELEASE vs DEBUG embed:
+//   - RELEASE (`tauri build`, PROFILE=release): embeds the minified artifact
+//     dist/index.html produced by scripts/build-demo.mjs, the same page the web
+//     build produces, to keep the download small. The minified embed strips the
+//     libs' inline /*! license */ banners, so the MIT/Apache/OFL attribution
+//     travels out-of-band (THIRD-PARTY-LICENSES.txt) and LICENSE rides along for
+//     the Privacy & terms modal's licence view; both are emitted into dist/ by
+//     build-demo. The npm `tauri:build` script and the CI tauri-release workflow
+//     run build-demo BEFORE cargo, producing dist/.
 //   - DEBUG (`tauri dev`, `cargo check`, rust-analyzer): stages the raw
 //     index.html for fast, debuggable iteration, plus the repo's LICENSE so the
-//     licence view works in `tauri dev` too — never shipped.
+//     licence view works in `tauri dev` too; never shipped.
 // Fail closed: a RELEASE build PANICS if dist/index.html is missing or still
-// contains a raw HTML comment, so a release bundle with un-minified source is
-// UNBUILDABLE, not a silent regression. scripts/lib/desktop-embed-minify.test.mjs locks
-// the same contract from the JS side.
+// contains a raw HTML comment, so a release bundle embedding the raw page is
+// UNBUILDABLE, not a silent regression. scripts/lib/desktop-embed-minify.test.mjs
+// locks the same contract from the JS side.
 //
 // Deliberate staging choice documented in docs/desktop-shell.md:
 // `tauri build` embeds the WHOLE frontendDist directory, which from the repo
@@ -82,44 +81,15 @@ fn prune(dir: &Path, keep: &HashSet<PathBuf>) {
     }
 }
 
-// Fail closed on the SHIPPED frontend: a release embed must be the minified, TOP-LEVEL-
-// mangled artifact — never readable source. Validated on the exact bytes about to be staged
-// (no separate read), so what we check is what ships. Two heuristics, each keyed to a thing
-// MANGLE_TOPLEVEL=1 build-demo guarantees and a missed step would leave behind:
-//   - a surviving "<!--" ⇒ raw (un-minified) source (build-demo strips HTML comments);
-//   - a surviving distinctive GLOBAL name ⇒ minified but NOT top-level-mangled (e.g. a plain
-//     `node build-demo.mjs` with the flag forgotten) — closes the gap where "minified" alone
-//     passed while the whole readable global API surface still shipped.
-fn assert_release_index_protected(bytes: &[u8]) {
-    let contains = |needle: &[u8]| bytes.windows(needle.len()).any(|w| w == needle);
-    if contains(b"<!--") {
+// Fail closed on the SHIPPED frontend: a release embed must be the build output, whose
+// licence files travel beside it, never the raw page. A surviving "<!--" means raw source,
+// because build-demo strips HTML comments. Checked on the exact bytes about to be staged
+// (no separate read), so what we check is what ships.
+fn assert_release_index_built(bytes: &[u8]) {
+    if bytes.windows(4).any(|w| w == b"<!--") {
         panic!(
-            "release build: ../dist/index.html contains an HTML comment (<!--), so it is NOT the \
-             minified artifact — the desktop bundle must never embed readable source. Re-run \
-             scripts/build-demo.mjs with MANGLE_TOPLEVEL=1.",
-        );
-    }
-    // Stable top-level seam names; a properly top-level-mangled artifact contains NONE of them.
-    // Keyed to a POOL, not one symbol, so a single future rename can't silently void the guard
-    // (the prior single-sentinel form passed on raw source the moment that one name was
-    // refactored away). Mirrors the JS pool in scripts/lib/desktop-embed-minify.test.mjs. If ANY
-    // survives, top-level mangle did not run.
-    const TOPLEVEL_SENTINELS: [&[u8]; 7] = [
-        b"renderKPIs",
-        b"normalizeRows",
-        b"getCycleTime",
-        b"monteCarloHowMany",
-        b"effectiveStatusCategory",
-        b"getCompletionDate",
-        b"getLeadTimeSeries",
-    ];
-    if let Some(survivor) = TOPLEVEL_SENTINELS.iter().find(|s| contains(s)) {
-        let name = String::from_utf8_lossy(survivor);
-        panic!(
-            "release build: ../dist/index.html still contains the global name '{name}', so it was \
-             minified but NOT top-level-mangled — the desktop embed must hide the global API \
-             surface. Run scripts/build-demo.mjs WITH --toplevel (or MANGLE_TOPLEVEL=1; the npm \
-             `tauri:build` script and CI pass it).",
+            "release build: ../dist/index.html contains an HTML comment (<!--), so it is raw \
+             source and not the build output. Run `npm run tauri:build`.",
         );
     }
 }
@@ -147,11 +117,11 @@ fn main() {
 
     let release = env::var("PROFILE").as_deref() == Ok("release");
 
-    // NOTE — the code-protection guarantee is RELEASE-PROFILE only: `tauri build` (the
-    // documented + CI distribution path) compiles release, so a shipped bundle always takes
-    // the minified branch. `tauri build --debug` would bundle on the DEBUG profile and embed
-    // raw source — it is a local debugging aid, NEVER a distribution path. Build/ship via
-    // `npm run tauri:build` (release). See docs/desktop-shell.md.
+    // NOTE: the minified input and its guard apply to the RELEASE profile only: `tauri build`
+    // (the documented + CI distribution path) compiles release, so a shipped bundle always
+    // takes the minified branch. `tauri build --debug` would bundle on the DEBUG profile and
+    // embed the raw page; it is a local debugging aid, NEVER a distribution path. Build/ship
+    // via `npm run tauri:build` (release). See docs/desktop-shell.md.
     let files = staged_files(release);
     let root = Path::new("frontend");
     let keep: HashSet<PathBuf> = files.iter().map(|(_, rel)| root.join(rel)).collect();
@@ -175,8 +145,8 @@ fn main() {
         let source = fs::read(src).unwrap_or_else(|e| {
             // The release frontend + its license files come from dist/, produced by build-demo.
             let hint = if release {
-                " — build via `npm run tauri:build` (runs scripts/build-demo.mjs with \
-                 MANGLE_TOPLEVEL=1 to produce dist/), not `cargo build --release` directly"
+                " — build via `npm run tauri:build` (runs scripts/build-demo.mjs to produce \
+                 dist/), not `cargo build --release` directly"
             } else {
                 ""
             };
@@ -184,7 +154,7 @@ fn main() {
         });
         // Validate the SHIPPED index.html on exactly the bytes being staged.
         if release && rel.as_path() == index_rel {
-            assert_release_index_protected(&source);
+            assert_release_index_built(&source);
         }
         let source = if rel.as_path() == index_rel {
             desktop_csp::desktop_index_bytes(&source).expect("stage desktop index policy")

@@ -1,7 +1,8 @@
 use super::antigravity::{fill_workspaces, read_workspaces, saved_attribution, ROOT};
 use super::database::{
-    create_store, history_exists, load, open_store, stored_recording, MigrationMarker,
-    RecordingState, StoreUpdate,
+    create_store, deletion_in_force, deletion_recorded, end_deletion, history_exists, load,
+    open_store, open_store_on_press, stored_recording, MigrationMarker, RecordingState,
+    StoreUpdate,
 };
 use super::discovery::{
     antigravity_brain, antigravity_transcript_paths, codex_rollout_paths, transcript_paths,
@@ -24,7 +25,7 @@ use crate::telemetry::{
 };
 use crate::time::epoch_ms;
 use rusqlite::Connection;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 // The counts cover the whole store and every transcript still on disk, not only what this run
 // re-read, so a run over an unchanged folder reports the same figures as the run before it.
@@ -354,24 +355,52 @@ fn sharing_transcripts(
     }
 }
 
-// Reading is opt-in: the first run is the person pressing Regenerate. App launch passes
-// `only_if_started`, and until that first run has written the store, or while no history waits to
-// be migrated, it answers `not-started` without reading anything under the Claude Code, Codex or
-// Antigravity folder.
-#[allow(clippy::too_many_arguments)] // regenerate's own inputs passed through, plus the launch flag
+// Why the page asks for a run: app launch, the reader opening Usage onto no usage file, or the person
+// pressing Regenerate. A missing or unknown value is refused, so no caller starts a read by leaving
+// it out.
+#[derive(Clone, Copy, PartialEq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum RegenerateTrigger {
+    Launch,
+    Open,
+    Press,
+}
+
+// While a delete is in force, `Launch` and `Open` answer `delete-in-force` beside a store that
+// survived it, else `not-started`. With no store and no history waiting to be migrated, `Launch`
+// answers `not-started`, and so does `Open` once a delete is recorded. None of these answers reads
+// anything under the Claude Code, Codex or Antigravity folder. Only a `Press` that succeeds ends
+// the delete, before the listener may start; without a store, only `Press` reads the logs or
+// migrates a restored `usage.jsonl` even then.
+#[allow(clippy::too_many_arguments)] // regenerate's own inputs passed through, plus the trigger
 pub(super) fn regenerate_on_request(
     claude_root: &Path,
     codex_root: &Path,
     home: &Path,
     data_dir: &Path,
     display_name: Option<&str>,
-    only_if_started: bool,
+    trigger: RegenerateTrigger,
     telemetry: &TelemetryListener,
     write: impl FnMut(&Path, &str) -> io::Result<()>,
     save: impl FnOnce(&mut Connection, &StoreUpdate<'_>) -> Result<(), UsageFailure>,
 ) -> Result<UsageStatus, UsageFailure> {
-    if only_if_started && !history_exists(data_dir) {
+    if trigger != RegenerateTrigger::Press && deletion_in_force(data_dir) {
+        return Err(if history_exists(data_dir) {
+            UsageFailure::DeleteInForce
+        } else {
+            UsageFailure::NotStarted
+        });
+    }
+    let refused_without_history = match trigger {
+        RegenerateTrigger::Launch => true,
+        RegenerateTrigger::Open => deletion_recorded(data_dir),
+        RegenerateTrigger::Press => false,
+    };
+    if refused_without_history && !history_exists(data_dir) {
         return Err(UsageFailure::NotStarted);
+    }
+    if trigger == RegenerateTrigger::Press {
+        open_store_on_press(data_dir)?;
     }
     let status = regenerate(
         claude_root,
@@ -383,6 +412,9 @@ pub(super) fn regenerate_on_request(
         write,
         save,
     )?;
+    if trigger == RegenerateTrigger::Press {
+        end_deletion(data_dir)?;
+    }
     // A store that regenerate accepted has Recording On, so a pause the listener still holds is stale.
     telemetry.resume();
     Ok(status)

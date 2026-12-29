@@ -2,20 +2,20 @@ import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import vm from 'node:vm';
 import { fromMarkdown } from 'mdast-util-from-markdown';
+import { loadPage, pageSource, usageReferenceEngineSource } from './page-source.mjs';
+import { closeTo } from './test-numbers.mjs';
+import { loadUploadedPage } from './uploaded-page.mjs';
 
 process.env.TZ = 'Europe/London';
 
-const source = readFileSync(resolve('src/script/00-saved-github.js'), 'utf8');
-const { githubRejoinedTimeline, githubProjectToSnapshot, githubStoredSource } = vm.runInNewContext(
-  `${source}\n;({ githubRejoinedTimeline, githubProjectToSnapshot, githubStoredSource })`,
-);
+const { githubRejoinedTimeline, githubProjectToSnapshot, githubStoredSource } = loadPage(
+  pageSource(['00-saved-github']), ['githubRejoinedTimeline', 'githubProjectToSnapshot', 'githubStoredSource'],
+).page;
 
 // Results cross the vm boundary, so each is cloned into this realm before it is compared.
-const convert = (read) => structuredClone(githubProjectToSnapshot(read));
 
-// ── GitHub Projects read (wiring: tests/github-projects.spec.ts) ──────────────
+// ── GitHub Projects read (wiring: tests/github-project*.spec.ts) ──────────────
 // The independent oracle: fixtures/github-projects-current.json carries the whole
 // GithubProjectRead one organisation Project load must produce, hand-derived from GitHub's
 // published Project and Issue schemas (and NOT from this adapter). `expected` is that read —
@@ -41,14 +41,14 @@ test('GitHub Project parent keys survive every transition row', () => {
     'flowgauge-labs/flow-metrics-dashboard#1301': '',
     'flowgauge-labs/flow-metrics-dashboard#1302': '',
   };
-  const out = convert(readWith(r => {
+  const out = structuredClone(githubProjectToSnapshot(readWith(r => {
     const issues = r.items.filter(i => i.issue).slice(0, 4);
     issues[0].issue.parentKey = 'flowgauge-labs/flow-metrics-dashboard#42';
     issues[1].issue.parentKey = 'other-org/other-repo#99';
     issues[2].issue.parentKey = null;
     delete issues[3].issue.parentKey;
     r.items = issues;
-  }));
+  })));
   assert.strictEqual(out.outcome, 'ok');
   for (const row of out.rawRows) {
     assert.strictEqual(row['Parent key'] || '', expected[row['Issue key']], row['Issue key']);
@@ -58,7 +58,7 @@ test('GitHub Project parent keys survive every transition row', () => {
 
 test('GitHub Project malformed parent keys refuse the read', () => {
   for (const value of [42, {}, '', '   ']) {
-    const out = convert(readWith(r => { r.items[0].issue.parentKey = value; }));
+    const out = structuredClone(githubProjectToSnapshot(readWith(r => { r.items[0].issue.parentKey = value; })));
     assert.strictEqual(out.outcome, 'invalid', JSON.stringify(value));
     assert.notStrictEqual(out.reason, '', JSON.stringify(value));
     assert.deepStrictEqual(out.rawRows, []);
@@ -85,11 +85,11 @@ test('an issue that is not closed is never added after closing, whatever its clo
   // #1307 joined after its close date with no Status move. Only GitHub's own state says it is
   // closed: open, or a state GitHub never sends, it opened in its Status when it joined.
   for (const issueState of ['OPEN', 'ARCHIVED']) {
-    const out = convert(readWith(r => {
+    const out = structuredClone(githubProjectToSnapshot(readWith(r => {
       const issue = r.items.find((i) => i.id === 'PVTI_addedclosed').issue;
       issue.state = issueState;
       if (issueState === 'OPEN') issue.stateReason = null;
-    }));
+    })));
     assert.strictEqual(out.githubProject.history.addedClosed, 0);
     assert.strictEqual(out.githubProject.history.addTimeStatusOnly, HISTORY.addTimeStatusOnly + 1);
     const rows = out.rawRows.filter(r => r['Issue key'] === 'flowgauge-labs/flow-metrics-dashboard#1307');
@@ -170,7 +170,7 @@ test("a rejoin's stay off the Project ends at its own removal, for every rejoin"
 test('Status moves are ordered by time, a tie keeping the order GitHub listed them', () => {
   // Out of order, with two moves at one instant: the earlier one sorts first, and the tie
   // keeps the timeline's own order rather than any order of the names.
-  const out = convert(readWith(r => {
+  const out = structuredClone(githubProjectToSnapshot(readWith(r => {
     const open = r.items.find((i) => i.id === 'PVTI_open');
     open.issue.statusEvents = [
       { createdAt: '2026-08-05T10:00:00Z', previousStatus: 'Ready', status: 'Review', wasAutomated: false },
@@ -178,7 +178,7 @@ test('Status moves are ordered by time, a tie keeping the order GitHub listed th
       { createdAt: '2026-08-05T10:00:00Z', previousStatus: 'Review', status: 'Building', wasAutomated: false },
     ];
     r.items = [open];
-  }));
+  })));
   assert.deepStrictEqual(out.rawRows.map(r => [r['Status Transition.from'], r['Status Transition.to'], r['Status Transition.date']]), [
     ['', 'Ready', '2026-08-03T09:00:00Z'],
     ['Ready', 'Review', '2026-08-05T10:00:00Z'],
@@ -189,14 +189,14 @@ test('Status moves are ordered by time, a tie keeping the order GitHub listed th
 test('an item that could match two excluded classes is counted once, in the higher class', () => {
   // A redacted card that still names PullRequest content, and a redacted card naming a draft:
   // inaccessible wins over both, so neither the pull-request nor the draft count moves.
-  const out = convert(readWith(r => {
+  const out = structuredClone(githubProjectToSnapshot(readWith(r => {
     r.items = [
       { id: 'PVTI_x', itemType: 'REDACTED', isArchived: false, contentType: 'PullRequest', status: null, issue: null },
       { id: 'PVTI_y', itemType: 'REDACTED', isArchived: false, contentType: 'DraftIssue', status: null, issue: null },
       { id: 'PVTI_z', itemType: 'PULL_REQUEST', isArchived: false, contentType: null, status: null, issue: null },
       r.items[4],
     ];
-  }));
+  })));
 
   assert.strictEqual(out.outcome, 'ok');
   assert.strictEqual(countOf(out, 'redacted'), 3);
@@ -208,7 +208,7 @@ test('an item that could match two excluded classes is counted once, in the high
 });
 
 test('unrecognised content and unrecognised item types are counted as unsupported, not dropped', () => {
-  const out = convert(readWith(r => {
+  const out = structuredClone(githubProjectToSnapshot(readWith(r => {
     r.items = [
       { id: 'PVTI_x', itemType: 'DISCUSSION', isArchived: false, contentType: 'Discussion', status: 'Ready', issue: null },
       // A content type we do support carried by an item type we do not: still unsupported, never
@@ -216,7 +216,7 @@ test('unrecognised content and unrecognised item types are counted as unsupporte
       { id: 'PVTI_y', itemType: 'SOMETHING_NEW', isArchived: false, contentType: 'Issue', status: 'Ready', issue: r.items[0].issue },
       r.items[4],
     ];
-  }));
+  })));
 
   assert.strictEqual(out.outcome, 'ok');
   assert.strictEqual(countOf(out, 'unsupported'), 2);
@@ -264,7 +264,7 @@ test('a malformed envelope fails the conversion rather than counting as an exclu
   ];
 
   for (const [label, read] of cases) {
-    const out = convert(read);
+    const out = structuredClone(githubProjectToSnapshot(read));
     assert.strictEqual(out.outcome, 'invalid', label);
     assert.notStrictEqual(out.reason, '', label);
     assert.deepStrictEqual(out.rawRows, [], label);
@@ -277,9 +277,9 @@ test('a malformed envelope fails the conversion rather than counting as an exclu
 test('the GitHub read refuses an issue whose sub-issue count is not a whole number', () => {
   const cases = [['text', '2'], ['negative', -1], ['fractional', 1.5], ['absent', undefined]];
   for (const [label, count] of cases) {
-    const out = convert(readWith(r => {
+    const out = structuredClone(githubProjectToSnapshot(readWith(r => {
       if (count === undefined) delete r.items[0].issue.subIssueCount; else r.items[0].issue.subIssueCount = count;
-    }));
+    })));
     assert.strictEqual(out.outcome, 'invalid', label);
     assert.strictEqual(out.reason, 'Issue I_a came back without a readable sub-issue count.', label);
     assert.deepStrictEqual(out.rawRows, [], label);
@@ -288,7 +288,7 @@ test('the GitHub read refuses an issue whose sub-issue count is not a whole numb
 });
 
 test('a Project with nothing supported left carries the counts and a No supported issues outcome', () => {
-  const out = convert(readWith(r => { r.items = [r.items[1], r.items[2], r.items[3]]; }));
+  const out = structuredClone(githubProjectToSnapshot(readWith(r => { r.items = [r.items[1], r.items[2], r.items[3]]; })));
 
   assert.strictEqual(out.outcome, 'no-supported-issues');
   assert.ok(out.reason.includes('No supported issues'));
@@ -318,7 +318,7 @@ const typeRead = (extra = []) => readWith(r => {
 });
 
 test('the converter writes the native work item type only and notes no Issue Type gap', () => {
-  const out = convert(typeRead());
+  const out = structuredClone(githubProjectToSnapshot(typeRead()));
 
   // Labels are left to normalise time: the cell is the source field, blank when GitHub has none.
   assert.deepStrictEqual(cards(out.rawRows).map(r => r['Issue Type']), ['Feature', '', '', '', '', '']);
@@ -337,7 +337,7 @@ test('duplicate identities fail the conversion', () => {
   ];
 
   for (const [label, read] of dupes) {
-    const out = convert(read);
+    const out = structuredClone(githubProjectToSnapshot(read));
     assert.strictEqual(out.outcome, 'invalid', label);
     assert.strictEqual(out.githubProject, null, label);
   }
@@ -352,7 +352,7 @@ const reviewsOf = (read) => read.items.flatMap((i) => i.issue?.closingPrs?.revie
 const reviewOf = (read, id) => reviewsOf(read).find(r => r.id === id);
 
 test('a Project read carries each closing pull request’s reverts and CI evidence and the read’s permissions', () => {
-  const out = convert(READ);
+  const out = structuredClone(githubProjectToSnapshot(READ));
   assert.strictEqual(out.outcome, 'ok');
   assert.deepStrictEqual(out.githubProject.ciPermissions, { checksMissing: [], actionsMissing: [], statusesMissing: [] });
   assert.strictEqual(out.githubProject.ciBudgetReset, null);
@@ -370,7 +370,7 @@ test('a Project read carries each closing pull request’s reverts and CI eviden
       r.ciPermissions = { unreadable: 'rate-limited reset=1787310000' };
       r.ciBudgetReset = '2026-08-21T11:00:00Z';
     });
-    const kept = convert(read);
+    const kept = structuredClone(githubProjectToSnapshot(read));
     assert.strictEqual(kept.outcome, 'ok', ci.kind);
     assert.deepStrictEqual(kept.rawRows.find(r => r['Issue key'].endsWith('#1311')).github.closingPrReviews[0].ci, ci, ci.kind);
     assert.deepStrictEqual(kept.githubProject.ciPermissions, { unreadable: 'rate-limited reset=1787310000' }, ci.kind);
@@ -379,13 +379,13 @@ test('a Project read carries each closing pull request’s reverts and CI eviden
 
   // A merged pull request GitHub refused a reference to has no reverts list, and is counted
   // among the cards the dashboard holds.
-  const refused = convert(readWith(r => { reviewOf(r, 'PR_73').reverts = null; r.unreadableRevertRefs = 1; }));
+  const refused = structuredClone(githubProjectToSnapshot(readWith(r => { reviewOf(r, 'PR_73').reverts = null; r.unreadableRevertRefs = 1; })));
   assert.strictEqual(refused.outcome, 'ok');
   assert.strictEqual(refused.githubProject.history.unreadableRevertRefs, 1);
 
   // A merged pull request with more references than the read covers is marked on its own
   // record and counted in the read's total.
-  const capped = convert(readWith(r => { reviewOf(r, 'PR_110').revertsCapped = true; r.revertRefsCapped = 1; }));
+  const capped = structuredClone(githubProjectToSnapshot(readWith(r => { reviewOf(r, 'PR_110').revertsCapped = true; r.revertRefsCapped = 1; })));
   assert.strictEqual(capped.outcome, 'ok');
   assert.strictEqual(capped.rawRows.find(r => r['Issue key'].endsWith('#1311')).github.closingPrReviews[0].revertsCapped, true);
   assert.strictEqual(capped.githubProject.history.revertRefsCapped, 1);
@@ -446,7 +446,7 @@ describe('a read with hostile revert or CI evidence, permissions or budget reset
   ];
   for (const [index, [label, read]] of cases.entries()) {
     test(`${index + 1}: ${label}`, () => {
-      const out = convert(read);
+      const out = structuredClone(githubProjectToSnapshot(read));
       assert.strictEqual(out.outcome, 'invalid', label);
       assert.notStrictEqual(out.reason, '', label);
       assert.deepStrictEqual(out.rawRows, [], label);
@@ -456,10 +456,10 @@ describe('a read with hostile revert or CI evidence, permissions or budget reset
 
   // The positive control: the one pull request on two cards is accepted when both agree.
   test('positive control: one pull request on two cards agrees', () => {
-    const agreeing = convert(readWith(r => {
+    const agreeing = structuredClone(githubProjectToSnapshot(readWith(r => {
       const copy = reviewOf(r, 'PR_73');
       r.items[0].issue.closingPrs = { mergedAt: copy.mergedAt, capped: false, reviews: [copy] };
-    }));
+    })));
     assert.strictEqual(agreeing.outcome, 'ok');
   });
 });
@@ -510,7 +510,7 @@ test('closed-before-join conversion distinguishes later placement from recorded 
   ];
   const kinds = ['withHistory', 'addTimeStatusOnly', 'neverPlaced', 'addedClosed', 'statusUnrecorded'];
   const actual = cases.map(scenario => {
-    const out = convert(readWith(r => {
+    const out = structuredClone(githubProjectToSnapshot(readWith(r => {
       const item = r.items.find(i => i.id === 'PVTI_addedclosed');
       item.createdAt = J;
       item.status = Object.hasOwn(scenario, 'status') ? scenario.status : 'Shipped';
@@ -518,7 +518,7 @@ test('closed-before-join conversion distinguishes later placement from recorded 
         state: scenario.state || 'CLOSED', stateReason: scenario.state === 'OPEN' ? null : 'COMPLETED',
         statusEvents: scenario.moves.map(([previousStatus, status, createdAt]) => ({ previousStatus, status, createdAt, wasAutomated: false })) });
       r.items = [item];
-    }));
+    })));
     const row = out.rawRows[0];
     return { label: scenario.label, outcome: out.outcome,
       moves: out.rawRows.map(r => [r['Status Transition.from'], r['Status Transition.to'], r['Status Transition.date']]),
@@ -562,7 +562,7 @@ test('closed-before-join conversion distinguishes later placement from recorded 
 });
 
 test('stored added-closed markers are true-only and consistent with empty Status history', () => {
-  const baseline = convert(READ);
+  const baseline = structuredClone(githubProjectToSnapshot(READ));
   const stored = value => structuredClone(githubStoredSource(value));
   const cases = [{ label: 'unchanged fixture', value: baseline, refused: false }];
   for (const marker of [false, null, 'true', 1]) {
@@ -592,7 +592,7 @@ test('stored added-closed markers are true-only and consistent with empty Status
 
 test('a stored Project whose budget-exhausted verdict has no CI budget reset is refused', () => {
   const reset = '2026-08-21T11:00:00Z';
-  const baseline = convert(READ);
+  const baseline = structuredClone(githubProjectToSnapshot(READ));
   assert.ok('ciPermissions' in baseline.githubProject && 'ciBudgetReset' in baseline.githubProject, 'the baseline carries CI evidence');
   const withBudgetVerdict = (sourceReset) => {
     const value = structuredClone(baseline);
@@ -815,7 +815,7 @@ test('continuation preserves ordinary empty and retired history semantics', () =
     original.issue.statusEvents = scenario.moves.map(([previousStatus, status, createdAt]) =>
       ({ previousStatus, status, createdAt, wasAutomated: false }));
     original.issue.membershipEvents = scenario.membership ? [{ kind: 'added', createdAt: '2026-09-03T00:00:00Z' }] : [];
-    const ordinary = convert(equivalent);
+    const ordinary = structuredClone(githubProjectToSnapshot(equivalent));
     assert.strictEqual(ordinary.outcome, 'ok', scenario.label);
     assert.deepStrictEqual(continuationMoves(ordinary, 'SYN_issue_2'), scenario.expected, `${scenario.label}: literal ordinary oracle`);
     const out = continued(read, attachment);
@@ -825,7 +825,7 @@ test('continuation preserves ordinary empty and retired history semantics', () =
     assert.strictEqual(out.rawRows[0].github.renamedTail, !!scenario.renamed, scenario.label);
     assert.strictEqual(out.rawRows[0].github.unrecordedStatus, !!scenario.unrecorded, scenario.label);
     assert.strictEqual(out.rawRows[0].Resolved, scenario.closedAt || '', `${scenario.label}: no invented Done`);
-    assert.deepStrictEqual(withoutReadTime(continued(read)), withoutReadTime(convert(read)), `${scenario.label}: no attachment unchanged`);
+    assert.deepStrictEqual(withoutReadTime(continued(read)), withoutReadTime(structuredClone(githubProjectToSnapshot(read))), `${scenario.label}: no attachment unchanged`);
   }
 });
 
@@ -996,7 +996,7 @@ test('continuation refuses non scalar native evidence before retaining it', () =
       const label = `${field}: ${shape}`;
       const { nativeReplacement: read, attachment } = structuredClone(CONTINUATION);
       read.items[1].issue[field] = value;
-      const ordinary = convert(read);
+      const ordinary = structuredClone(githubProjectToSnapshot(read));
       assert.strictEqual(ordinary.outcome, 'ok', `${label}: ordinary reader remains available`);
       assert.deepStrictEqual(ordinary.githubProject.missingFields.map(entry => [entry.field, entry.count]),
         [[missingField, 1]], `${label}: fixed ordinary missing-data count`);
@@ -1018,4 +1018,1204 @@ test('continuation refuses non scalar native evidence before retaining it', () =
     assert.deepStrictEqual(out.rawRows, [], `${label}: no partial rows`);
     assert.strictEqual(out.githubProject, null, `${label}: no retained provenance`);
   }
+});
+
+// ── Moved from the browser specs ─────────────────────────────────────────────
+// (browser halves: tests/github-project*.spec.ts and tests/github-repository-model.spec.ts)
+// These run the whole page's pieces. Where a block once ran in the browser, `evaluate` hands it copies and
+// copies its answer back into this realm.
+const freshPage = (names) => loadPage('', names, loadUploadedPage(null)).page;
+const evaluate = (body, input) => structuredClone(body(structuredClone(input)));
+const convert = (read) => structuredClone(githubProjectToSnapshot(structuredClone(read)));
+const PROJECT_URL = 'https://github.com/orgs/flowgauge-labs/projects/7';
+// The Project read through the page's own source mapping and commit, which leaves `state` as a finished load does.
+function loadProject(read, names) {
+  const page = freshPage(['state', 'GITHUB_SOURCE', 'commitDataset', 'applyFilters', ...names]);
+  const mapped = page.GITHUB_SOURCE.map(structuredClone(read), { projectRef: PROJECT_URL }, false, { kind: 'absent' });
+  assert.equal(page.commitDataset({ ...mapped.dataset, fresh: true }).ok, true);
+  page.applyFilters();
+  return page;
+}
+// Every field `expected` names must be equal; other fields are ignored.
+const assertHolds = (actual, expected, message) =>
+  assert.deepEqual(Object.fromEntries(Object.keys(expected).map(key => [key, actual?.[key]])), expected, message);
+// A card's GitHub fields, its read time checked for type only.
+const sansReadTime = ({ blockedReadAt, ...rest }) => { assert.equal(typeof blockedReadAt, 'string'); return rest; };
+
+// The nine current-state columns a Project read wrote, then the Jira transition contract's four.
+const LEGACY_COLUMNS = ['Issue key', 'Summary', 'Issue Type', 'Status', 'Resolution', 'Created', 'Resolved', 'Updated', 'Labels'];
+const GITHUB_COLUMNS = [...LEGACY_COLUMNS, 'Parent key',
+  'Status Transition.from', 'Status Transition.to', 'Status Transition.date', 'Status Transition.authorDisplayName'];
+// The seventeen ISSUE items of the fixture read, in item order; the other three are excluded.
+const READ_KEYS = [1220, 650, 1301, 1302, 1303, 1304, 1305, 1306, 1307, 1308, 1309, 1310, 1311, 1312, 1314, 1315, 1316]
+  .map(n => `flowgauge-labs/flow-metrics-dashboard#${n}`);
+
+// Each fixture card's Status timeline, hand-derived from its item createdAt (A) and its own
+// Project's Status events by the timeline rule, never by running the adapter: a card whose
+// first move does not start blank opens in that move's previous Status at A; a first move
+// that starts blank IS the opening; a card whose history predates A rejoined, so its opening
+// is stamped at its first move, it leaves at its removal from this Project (or, with none on
+// record, at its last move before A) and it re-enters at A; no event and a Status opens at A;
+// no Status, or closed before it joined, or a current Status GitHub has no record of reaching,
+// has no timeline at all.
+const TIMELINES = {
+  1220: [['', 'Ready', '2026-07-06T10:00:00Z'], ['Ready', 'Review', '2026-07-10T09:00:00Z'], ['Review', 'Building', '2026-07-12T09:00:00Z']],
+  650: [['', 'Ready', '2026-08-01T08:05:00Z'], ['Ready', 'Shipped', '2026-08-20T17:30:05Z']],
+  1301: [['', 'Ready', '2026-08-03T09:00:00Z'], ['Ready', 'Building', '2026-08-05T10:00:00Z']],
+  1302: [['', 'Ready', '2026-08-04T09:00:00Z']],
+  1303: [['', 'Ready', '2026-08-05T09:00:00Z'], ['Ready', 'Building', '2026-08-06T09:00:00Z'], ['Building', 'Shipped', '2026-08-10T15:00:00Z'],
+    ['Shipped', 'Building', '2026-08-11T09:00:00Z'], ['Building', 'Shipped', '2026-08-14T16:00:00Z']],
+  1304: [['', 'Ready', '2026-08-06T09:00:00Z'], ['Ready', 'Building', '2026-08-08T09:00:00Z']],
+  1305: [['', 'Ready', '2026-08-07T09:00:00Z'], ['Ready', 'Building', '2026-08-08T09:00:00Z'], ['', 'Building', '2026-08-09T09:00:00Z'],
+    ['Building', 'Shipped', '2026-08-12T09:00:00Z']],
+  1306: [['', 'Ready', '2026-07-01T09:00:00Z'], ['Ready', 'Building', '2026-07-01T09:00:00Z'], ['Building', '', '2026-07-03T09:00:00Z'],
+    ['', 'Ready', '2026-08-08T09:00:00Z']],
+  1307: [],
+  1308: [['', 'Ready', '2026-08-10T09:00:00Z'], ['Ready', 'Shipped', '2026-08-12T10:00:03Z']],
+  1309: [['', 'Ready', '2026-08-11T09:00:00Z'], ['Ready', 'Review', '2026-08-12T09:00:00Z'], ['Review', 'Building', '2026-08-13T09:00:00Z'],
+    ['Building', 'Shipped', '2026-08-15T09:00:00Z']],
+  1310: [],
+  1311: [['', 'Ready', '2026-08-13T09:00:00Z'], ['Ready', 'Review', '2026-08-14T09:00:00Z'], ['Review', 'Building', '2026-08-15T09:00:00Z'],
+    ['Building', 'Done (old)', '2026-08-17T11:00:00Z']],
+  1312: [['', 'Ready', '2026-08-14T09:00:00Z'], ['Ready', 'Building', '2026-08-15T09:00:00Z'], ['Building', 'Shipped', '2026-08-19T11:00:00Z']],
+  1314: [['', 'Ready', '2026-07-02T09:00:00Z'], ['Ready', 'Building', '2026-07-02T09:00:00Z'], ['Building', '', '2026-07-02T09:00:00Z'],
+    ['', 'Ready', '2026-08-16T09:00:00Z']],
+  1315: [],
+  1316: [],
+};
+// The fixture's history counts, tallied by hand from the seventeen issue items and the read's
+// own totals: twelve cards with a recorded move, #1302 held one Status since it joined, #1310
+// never had one, #1307 joined after it closed, #1306 and #1314 rejoined (#1314 with no removal
+// on record), #1305 had its Status cleared and set again, #1311 ends on a retired name, #1315
+// and #1316 have no record of reaching their Status (their recorded moves end in Building), #650 and #1308
+// each carry one automated move. #1306's removal from another Project is no move. No merged
+// closing pull request had a reference GitHub refused, and none had more than the read covers.
+const READ_HISTORY = {
+  withHistory: 12, addTimeStatusOnly: 1, neverPlaced: 1, addedClosed: 1, rejoined: 2, rejoinedWithoutRemoval: 1,
+  statusCleared: 1, renamedTail: 1, statusUnrecorded: 2, automatedMoves: 2, foreignProjectEvents: 2, unreadableClosingPrs: 1, closingPrsCapped: 1,
+  unreadableRevertRefs: 0, revertRefsCapped: 0,
+};
+
+// The read as it stands once card history is read: each closing record with its legacy keys alone, and none of
+// the revert counts, CI permissions or budget reset that the merged pull request and CI reads add.
+const LEGACY_RECORD_KEYS = ['id', 'number', 'repository', 'mergedAt', 'review'];
+const coreRead = (read) => {
+  const core = structuredClone(read);
+  for (const key of ['unreadableRevertRefs', 'revertRefsCapped', 'ciPermissions', 'ciBudgetReset']) delete core[key];
+  for (const item of core.items) {
+    for (const record of item.issue?.closingPrs?.reviews ?? []) {
+      for (const key of ['reverts', 'revertsCapped', 'ci']) delete record[key];
+    }
+  }
+  return core;
+};
+
+const CANCELLATION_READ = readWith(r => {
+  const base = r.items.find((i) => i.issue?.number === 1301);
+  const card = (n, state, stateReason, labels, status = 'Shipped') => {
+    const item = JSON.parse(JSON.stringify(base));
+    item.id = `PVTI_policy_${n}`;
+    Object.assign(item.issue, { id: `I_policy_${n}`, number: n, state, stateReason, labels,
+      labelEvents: [], closingPrs: { mergedAt: null, capped: false, reviews: [] },
+      closedAt: state === 'CLOSED' ? '2026-08-12T09:00:00Z' : null,
+      updatedAt: '2026-08-12T09:00:00Z' });
+    item.status = status;
+    if (status === 'Shipped') item.issue.statusEvents.push({
+      createdAt: '2026-08-07T09:00:00Z', previousStatus: 'Building', status: 'Shipped', wasAutomated: false });
+    return item;
+  };
+  const discarded = JSON.parse(JSON.stringify(r.items.find((i) => i.issue?.number === 1307)));
+  discarded.id = 'PVTI_policy_1808';
+  Object.assign(discarded.issue, { id: 'I_policy_1808', number: 1808, stateReason: 'DUPLICATE', labels: [],
+    labelEvents: [], closingPrs: { mergedAt: null, capped: false, reviews: [] } });
+  r.items = [
+    card(1801, 'CLOSED', 'DUPLICATE', ['wontfix', 'invalid']),
+    card(1802, 'CLOSED', 'COMPLETED', ['invalid', 'wontfix']),
+    card(1803, 'CLOSED', 'COMPLETED', ['  InVaLiD  ']),
+    card(1804, 'CLOSED', 'COMPLETED', ['duplicate']),
+    card(1805, 'OPEN', null, ['duplicate', 'wontfix', 'invalid'], 'Building'),
+    card(1806, 'OPEN', null, ['wontfix']),
+    card(1807, 'CLOSED', 'COMPLETED', ['team:wontfix', 'invalidated', 'wontfix,invalid']),
+    discarded,
+    card(1809, 'CLOSED', null, []),
+    card(1810, 'CLOSED', 'NOT_PLANNED', ['wontfix', 'invalid']),
+    card(1811, 'CLOSED', 'COMPLETED', []),
+  ];
+});
+
+// #1307 joined the board after it closed as completed, with no Status move. Two clones of it
+// closed for other reasons: #1317 as not planned, #1318 as a duplicate. The card's rule is the
+// oracle: completed is delivered; both not planned and duplicate are discarded.
+const addedClosedClone = (r, n, reason, suffix) => {
+  const item = JSON.parse(JSON.stringify(r.items.find((i) => i.id === 'PVTI_addedclosed')));
+  item.id = `PVTI_addedclosed_${suffix}`;
+  item.issue.id = `I_${suffix}`;
+  item.issue.number = n;
+  item.issue.stateReason = reason;
+  return item;
+};
+const ADDED_CLOSED_REASONS_READ = readWith(r => {
+  r.items.push(addedClosedClone(r, 1317, 'NOT_PLANNED', 'np'), addedClosedClone(r, 1318, 'DUPLICATE', 'dup'));
+});
+
+// ── A CANCELLED CARD IS DATED AT ITS CLOSE ─────────────────────────────────────────
+// GitHub states the cancellation instant itself: a not-planned card's close date. A move into
+// the Done-mapped Shipped column before that close is no delivery, so it never dates the card.
+// Hand-built from #1301: #1321 moves Ready, Building, then Shipped (abandoned); #1322 moves
+// Ready then Shipped (discarded). Each reaches Shipped days before its hand-written closedAt.
+const CANCELLED_IN_DONE_READ = readWith(r => {
+  const base = r.items.find((i) => i.issue?.number === 1301);
+  const move = (at, from, to) =>
+    ({ createdAt: at, previousStatus: from, status: to, wasAutomated: false });
+  const cancelled = (n, closedAt, statusEvents) => ({
+    ...base, id: `PVTI_${n}`, status: 'Shipped',
+    issue: { ...base.issue, id: `I_${n}`, number: n, state: 'CLOSED', stateReason: 'NOT_PLANNED', closedAt, statusEvents } });
+  r.items.push(
+    cancelled(1321, '2026-08-12T09:00:00Z', [...base.issue.statusEvents, move('2026-08-07T09:00:00Z', 'Building', 'Shipped')]),
+    cancelled(1322, '2026-08-11T09:00:00Z', [base.issue.statusEvents[0], move('2026-08-06T09:00:00Z', 'Ready', 'Shipped')]));
+});
+
+const REPOSITORY_FIXTURE = JSON.parse(readFileSync(resolve('fixtures/github-repository-current.json'), 'utf8'));
+const REPOSITORY_READ = REPOSITORY_FIXTURE.metricRead;
+const ENGINEERING_FIXTURE = JSON.parse(readFileSync(resolve('fixtures/github-engineering-flow.json'), 'utf8'));
+const ENGINEERING = ENGINEERING_FIXTURE.answer;
+
+// existing behaviour
+test('the Project read becomes rows, columns and counted exclusions', () => {
+  const out = convert(readWith(r => { r.items[0].issue.parentKey = 'external/roadmap#9001'; }));
+
+  assert.equal(out.outcome, 'ok');
+  assert.deepEqual(out.columns, GITHUB_COLUMNS);
+  // Status history arrives as Status transitions only: nothing claims a Jira status category
+  // or a [CHART] Time in Status the read does not carry.
+  assert.deepEqual(out.columns.filter(c => /Status Category|Time in Status/.test(c)), []);
+
+  // The ISSUE items only, keyed by the repository-qualified number, repository identity retained.
+  const perCard = cards(out.rawRows);
+  assert.deepEqual(perCard.map(r => r['Issue key']), READ_KEYS);
+
+  // Every excluded class counted with its reason — including the class nothing matched.
+  assert.deepEqual(out.githubProject.exclusions, [
+    { kind: 'redacted', count: 1, reason: 'inaccessible' },
+    { kind: 'pullRequests', count: 1, reason: 'not the issue delivery unit' },
+    { kind: 'drafts', count: 1, reason: 'not a repository issue' },
+    { kind: 'unsupported', count: 0, reason: 'unrecognised content' },
+  ]);
+
+  assertHolds(out.githubProject, {
+    id: 'PVT_kwDOAlpha', owner: 'flowgauge-labs', number: 7, title: 'Delivery', statusFieldId: 'PVTSSF_status',
+  });
+  assert.deepEqual(out.githubProject.statusOptions, [
+    { id: 'o1', name: 'Ready' }, { id: 'o2', name: 'Building' }, { id: 'o4', name: 'Review' }, { id: 'o3', name: 'Shipped' },
+  ]);
+
+  // Created→Created, Closed→Resolved, updatedAt→Updated, Status→Status, stateReason→Resolution,
+  // native issueType→Issue Type, labels→one column each (the multi-value convention).
+  assertHolds(perCard[0], {
+    'Summary': 'Ship the connector', 'Issue Type': 'Feature', 'Status': 'Building', 'Resolution': '',
+    'Created': '2026-07-05T09:00:00Z', 'Resolved': '', 'Updated': '2026-09-01T10:00:00Z',
+    'Labels': 'bug', 'Labels_1': 'area:ingest', 'Labels_2': 'ready-for-review',
+  });
+  assertHolds(perCard[1], {
+    'Summary': 'Abandoned spike', 'Issue Type': '', 'Status': 'Shipped', 'Resolution': 'NOT_PLANNED',
+    'Created': '2026-08-01T08:00:00Z', 'Resolved': '2026-08-20T17:30:00Z', 'Updated': '2026-08-20T17:30:00Z',
+  });
+  const GITHUB_A = {
+    issueId: 'I_a', itemId: 'PVTI_a', repositoryId: 'R_a', state: 'OPEN', stateReason: null, isArchived: false,
+    closingPrMergedAt: null, closingPrReviews: [], closingPrsUnreadable: false, closingPrsCapped: false, renamedTail: false,
+    unrecordedStatus: false, subIssueCount: 0, labelEvents: [],
+  };
+  assert.deepEqual(sansReadTime(perCard[0].github), GITHUB_A);
+  assert.deepEqual(sansReadTime(perCard[1].github), {
+    issueId: 'I_e', itemId: 'PVTI_e', repositoryId: 'R_a', state: 'CLOSED', stateReason: 'NOT_PLANNED', isArchived: true,
+    closingPrMergedAt: null, closingPrReviews: [], closingPrsUnreadable: false, closingPrsCapped: false, renamedTail: false,
+    unrecordedStatus: false, subIssueCount: 0, labelEvents: [],
+  });
+  // The closing pull requests, the retired-name tail and the unrecorded Status, as the read reported them.
+  const githubOf = (n) => perCard[READ_KEYS.indexOf(`flowgauge-labs/flow-metrics-dashboard#${n}`)].github;
+  assertHolds(githubOf(1303), { closingPrMergedAt: '2026-08-10T15:40:00Z', closingPrsUnreadable: false, closingPrsCapped: false });
+  assertHolds(githubOf(1308), { closingPrMergedAt: null, closingPrsUnreadable: false, closingPrsCapped: true });
+  assertHolds(githubOf(1311), { closingPrMergedAt: '2026-08-17T10:30:00Z', renamedTail: true });
+  assertHolds(githubOf(1312), { closingPrMergedAt: null, closingPrsUnreadable: true, closingPrsCapped: false });
+  assertHolds(githubOf(1315), { unrecordedStatus: true, renamedTail: false });
+  // Every row of one card carries the same card: its fields never vary move by move.
+  out.rawRows.forEach(r => {
+    const first = perCard.find(c => c['Issue key'] === r['Issue key']);
+    assert.deepEqual(r.github, first.github);
+    assert.equal(r['Resolved'], first['Resolved']);
+  });
+  // A closed issue always stops its clock: its close reason, or CLOSED when it has none.
+  assert.deepEqual(perCard.map(r => r['Resolution']), [
+    '', 'NOT_PLANNED', '', '', 'COMPLETED', '', 'COMPLETED', '', 'COMPLETED', 'DUPLICATE', '', 'NOT_PLANNED', 'COMPLETED', 'COMPLETED', '', 'COMPLETED', '',
+  ]);
+  // The converter writes the native type only; an untyped item is placed, or disclosed as
+  // unplaced, from the rows after normalise.
+  assert.equal(missing(out, 'Issue Type'), undefined);
+
+  // …and all of it survives the ONE existing ingest seam: no second parser, no invented history.
+  const { state, normalizeRows } = freshPage(['state', 'normalizeRows']);
+  const normalized = evaluate((c) => {
+    state.rawRows = c.rawRows; state.columns = c.columns; state.csvParseErrors = [];
+    normalizeRows();
+    return {
+      format: state.inputFormat,
+      rows: state.rows.map(r => ({
+        key: r.key, summary: r.summary, type: r.type, status: r.status, resolution: r.resolution,
+        created: r.created ? r.created.toISOString() : null,
+        resolved: r.resolved ? r.resolved.toISOString() : null,
+        labels: r.labels, github: r.github, parentKey: r.parentKey,
+        hasFlow: !!r.flow,
+      })),
+    };
+  }, { rawRows: out.rawRows, columns: out.columns });
+
+  assert.equal(normalized.format, 'transitions');
+  assert.equal(normalized.rows.length, 17);
+  assertHolds(normalized.rows[0], {
+    key: 'flowgauge-labs/flow-metrics-dashboard#1220', summary: 'Ship the connector', type: 'Feature',
+    status: 'Building', resolution: '', created: '2026-07-05T09:00:00.000Z', resolved: null,
+    labels: ['bug', 'area:ingest', 'ready-for-review'],
+    parentKey: 'external/roadmap#9001',
+  });
+  assert.deepEqual(sansReadTime(normalized.rows[0].github), GITHUB_A);
+  assert.deepEqual(normalized.rows.slice(1).map(r => r.parentKey), Array(16).fill(null));
+  assertHolds(normalized.rows[1], {
+    key: 'flowgauge-labs/flow-metrics-dashboard#650', resolution: 'NOT_PLANNED',
+    resolved: '2026-08-20T17:30:00.000Z',
+  });
+  assertHolds(normalized.rows[1].github, { issueId: 'I_e', state: 'CLOSED', stateReason: 'NOT_PLANNED', isArchived: true });
+  // Every card gets a flow built from its Status timeline.
+  normalized.rows.forEach(r => assert.equal(r.hasFlow, true));
+});
+
+// existing behaviour
+test("each card's timeline is its own Project Status moves, never its labels", () => {
+  const out = convert(READ);
+
+  // The raw rows: one per move, in time order, never an author; a card with no timeline is one
+  // row with all four transition cells blank.
+  const emitted = {};
+  for (const r of out.rawRows) {
+    const n = Number(r['Issue key'].replace(/^.*#/, ''));
+    emitted[n] = emitted[n] || [];
+    assert.equal(r['Status Transition.authorDisplayName'], '');
+    if (r['Status Transition.date'] === '') {
+      assert.deepEqual([r['Status Transition.from'], r['Status Transition.to']], ['', '']);
+      assert.equal(out.rawRows.filter(x => x['Issue key'] === r['Issue key']).length, 1);
+      continue;
+    }
+    emitted[n].push([r['Status Transition.from'], r['Status Transition.to'], r['Status Transition.date']]);
+  }
+  assert.deepEqual(emitted, TIMELINES);
+
+  const { state, normalizeRows } = freshPage(['state', 'normalizeRows']);
+  const rows = evaluate((c) => {
+    state.rawRows = c.rawRows; state.columns = c.columns; state.csvParseErrors = [];
+    normalizeRows();
+    return {
+      format: state.inputFormat,
+      rows: state.rows.map(r => ({
+        n: Number(r.key.replace(/^.*#/, '')),
+        status: r.status,
+        transitions: r.transitions.map(t => [t.from, t.to, t.at, t.author]),
+        commitmentTs: r.flow.commitmentTs,
+        lastStage: r.flow.intervals.length ? r.flow.intervals[r.flow.intervals.length - 1].status : null,
+      })),
+    };
+  }, { rawRows: out.rawRows, columns: out.columns });
+
+  // They enter through the ONE ingest seam as Jira-shaped transition history.
+  assert.equal(rows.format, 'transitions');
+  assert.deepEqual(Object.fromEntries(rows.rows.map(r => [r.n, r.transitions])), Object.fromEntries(
+    Object.entries(TIMELINES).map(([n, list]) => [n, list.map(([from, to, at]) => [from, to, Date.parse(at), ''])])));
+  const card = (n) => rows.rows.find(r => r.n === n);
+  // #1301 carries an `in-progress` label; its timeline names Status options and nothing else.
+  assert.ok(!card(1301).transitions.flat().includes('in-progress'));
+  // #1305's blank-previous move to Building is a restore, not a new start: it committed when
+  // it first left Ready.
+  assert.equal(card(1305).commitmentTs, Date.parse('2026-08-08T09:00:00Z'));
+  // #1306 rejoined: it committed at its first recorded move, and it now sits in the Status the
+  // item holds, not in the one its old history ended on.
+  assert.equal(card(1306).commitmentTs, Date.parse('2026-07-01T09:00:00Z'));
+  assert.equal(card(1306).status, 'Ready');
+  assert.equal(card(1306).lastStage, 'Ready');
+
+  // The adapter-time counts ride the Project, not the rows.
+  assert.deepEqual(out.githubProject.history, READ_HISTORY);
+});
+
+// existing behaviour
+test('an item with no native type takes the one type its labels name when the Project is normalised', () => {
+  const { state, isBug } = loadProject(typeRead([['constructor'], ['toString']]), ['isBug']);
+
+  const got = evaluate(() => {
+    const byNumber = new Map(state.rows.map((r) => [Number(r.key.split('#')[1]), r]));
+    return {
+      types: [1, 2, 3, 4, 5, 6, 7, 8].map(n => byNumber.get(n).type),
+      prefixedIsBug: isBug(byNumber.get(3)),
+    };
+  });
+  // Native wins; `BUG ` and `type:bug` place as Bug; no named type, two types, no labels, and the
+  // inherited-property names all stay unplaced.
+  assert.deepEqual(got.types, ['Feature', 'Bug', 'Bug', '', '', '', '', '']);
+  assert.equal(got.prefixedIsBug, true);
+});
+
+// existing behaviour
+test('label-to-type rules follow the default table, the type: and kind/ prefixes and the user mapping first', () => {
+  const { state, githubLabelTypeOf, githubTypeFromLabelsWithConfig, dashboardGithubLabelConfig, mapImportedIssueRows, dashboardIssueImportContext } = freshPage([
+    'state', 'githubLabelTypeOf', 'githubTypeFromLabelsWithConfig', 'dashboardGithubLabelConfig', 'mapImportedIssueRows', 'dashboardIssueImportContext']);
+  const got = evaluate(() => {
+    const labels = ['bug', 'task', 'feature', 'enhancement', 'epic', 'Bug', 'type:enhancement', 'type:docs', 'kind/cleanup',
+      'type:UX debt', 'type:', 'type:  bug', 'kind:bug', 'area:ingest', 'work-item', 'question', '__proto__', 'constructor',
+      'story', 'user story', 'User Story', 'type:user story', 'kind/STORY', 'chore', 'improvement', 'documentation'];
+    const one = (l, m) => githubLabelTypeOf(l, m);
+    const typesForLabels = (labels, mapping) =>
+      githubTypeFromLabelsWithConfig(labels, dashboardGithubLabelConfig(mapping));
+    const mapping = new Map([['work-item', 'Epic'], ['task', ''], ['bug', 'Defect']]);
+    return {
+      defaults: labels.map(l => [l, one(l, null)]),
+      sets: [['bug', 'type:bug'], ['bug', 'task'], ['Bug', 'area:ingest'], ['bug', 'documentation'], ['story', 'user story']]
+        .map(ls => typesForLabels(ls, null)),
+      mapped: [
+        typesForLabels(['work-item'], new Map([['work-item', 'Epic']])),
+        typesForLabels(['task'], new Map([['task', '']])),
+        typesForLabels(['bug'], new Map([['bug', 'Defect']])),
+        typesForLabels(['documentation'], new Map([['documentation', '']])),
+        typesForLabels(['story'], new Map([['story', 'Requirement']])),
+      ],
+      hostileMapped: ['__proto__', 'constructor', 'toString'].map(l => one(l, mapping)),
+      precedence: ([
+        [['enhancement', 'type:task'], null], [['type:task', 'enhancement'], null],
+        [['enhancement', 'type:epic'], null], [['type:epic', 'enhancement'], null],
+        [['bug', 'kind/task'], null], [['kind/task', 'bug'], null],
+        [[' ENHANCEMENT ', ' TYPE: Task '], null],
+        [['enhancement', 'type:task', 'kind/task'], null],
+        [['enhancement', 'type:task', 'kind/epic'], null],
+        [['documentation', 'type:task'], null], [['bug', 'documentation'], null],
+        [['bug', 'task'], null], [['bug', 'enhancement'], null],
+        [['bug'], null], [['enhancement'], null], [['documentation'], null],
+        [['enhancement', 'type:task'], [['enhancement', 'Feature']]],
+        [['enhancement', 'type:task'], [['enhancement', 'Task']]],
+        [['enhancement', 'type:task'], [['enhancement', '']]],
+        [['bug', 'kind/task'], [['bug', 'Defect']]],
+        [['enhancement', 'type:task'], [['type:task', '']]],
+        [['enhancement', 'type:task'], [['type:task', 'Epic']]],
+        [['enhancement', 'type:'], null], [['bug', 'type:(none)'], null],
+        [['enhancement', 'type:task', 'custom'], [['custom', 'Epic']]],
+        [['enhancement', 'type:task'], [['unrelated', 'Epic']]],
+      ])
+        .map(([ls, entries]) => typesForLabels(ls, entries ? new Map(entries) : null)),
+      native: ['Task', 'Bug', 'Feature'].map(type => {
+        state.githubLabelTypes = { map: new Map([['enhancement', 'Feature']]) }; // the import reads only the map
+        return mapImportedIssueRows([{ 'Issue Type': type, Labels: 'enhancement', Labels_1: 'type:epic', github: {} }],
+          { ...dashboardIssueImportContext(), inputFormat: 'snapshot' })[0].type;
+      }),
+    };
+  });
+  // Pairs, not an object literal: a `__proto__` key there would set the prototype, not a key.
+  assert.deepEqual(got.defaults, [
+    ['bug', 'Bug'], ['task', 'Task'], ['feature', 'Feature'], ['enhancement', 'Feature'], ['epic', 'Epic'], ['Bug', 'Bug'],
+    ['type:enhancement', 'Feature'], ['type:docs', 'Docs'], ['kind/cleanup', 'Cleanup'], ['type:UX debt', 'UX debt'],
+    ['type:', ''], ['type:  bug', 'Bug'], ['kind:bug', ''], ['area:ingest', ''], ['work-item', ''], ['question', ''],
+    ['__proto__', ''], ['constructor', ''],
+    ['story', 'Story'], ['user story', 'Story'], ['User Story', 'Story'], ['type:user story', 'Story'], ['kind/STORY', 'Story'],
+    ['chore', 'Chore'], ['improvement', 'Improvement'], ['documentation', 'Documentation'],
+  ]);
+  // Exactly one named type places; two different ones do not; a non-type label is ignored; two
+  // labels naming the same type place.
+  assert.deepEqual(got.sets, ['Bug', '', 'Bug', '', 'Story']);
+  // The mapping places a new label, unplaces a default one, and beats the default.
+  assert.deepEqual(got.mapped, ['Epic', '', 'Defect', '', 'Requirement']);
+  assert.deepEqual(got.hostileMapped, ['', '', '']);
+  assert.deepEqual(got.precedence, [
+    'Task', 'Task', 'Epic', 'Epic', 'Task', 'Task', 'Task', 'Task', '',
+    '', '', '', '', 'Bug', 'Feature', 'Documentation', '', 'Task', 'Task', '',
+    'Feature', 'Epic', 'Feature', 'Bug', '', 'Task',
+  ]);
+  assert.deepEqual(got.native, ['Task', 'Bug', 'Feature']);
+});
+
+// existing behaviour
+test('missing and invalid dates stay unavailable and are counted per field', () => {
+  const out = convert(readWith(r => {
+    const base = r.items[0];
+    const issue = (n, patch) => ({ ...base.issue, id: `I_${n}`, number: n, ...patch });
+    r.items = [
+      { ...base, id: 'PVTI_1', issue: issue(1, { createdAt: null, updatedAt: '' }) },
+      // A date-shaped string that is not a real date must not be re-rolled into a nearby day.
+      { ...base, id: 'PVTI_2', issue: issue(2, { createdAt: '2026-02-31T00:00:00Z' }) },
+      // Closed with no close reason: both the date and the reason are disclosed.
+      { ...base, id: 'PVTI_3', issue: issue(3, { state: 'CLOSED', stateReason: null, closedAt: null }) },
+      // An OPEN issue has no closed date by definition — that is not a missing field.
+      { ...base, id: 'PVTI_4', issue: issue(4, { state: 'OPEN', closedAt: null }) },
+      // A state and a close reason we cannot read are disclosed; neither may read as delivered.
+      { ...base, id: 'PVTI_5', issue: issue(5, { state: 'ARCHIVED', stateReason: 'MOVED' }) },
+    ];
+  }));
+
+  const perCard = cards(out.rawRows);
+  assert.deepEqual(perCard.map(r => r['Created']), ['', '', '2026-07-05T09:00:00Z', '2026-07-05T09:00:00Z', '2026-07-05T09:00:00Z']);
+  assert.deepEqual(perCard.map(r => r['Resolved']), ['', '', '', '', '']);
+  // A closed issue with no close reason still stops its clock, as CLOSED; nothing else does.
+  assert.deepEqual(perCard.map(r => r['Resolution']), ['', '', 'CLOSED', '', '']);
+  assertHolds(missing(out, 'Created'), { count: 2 });
+  assertHolds(missing(out, 'Updated'), { count: 1 });
+  assertHolds(missing(out, 'Resolved'), { count: 1 });
+  assertHolds(missing(out, 'State'), { count: 1 });
+  assertHolds(missing(out, 'Resolution'), { count: 2 });
+  assert.equal(out.githubProject.missingFields.every(m => m.count > 0 && m.reason !== ''), true);
+  // Unreadable state and reason become nothing, never a delivered-looking value.
+  assertHolds(perCard[4].github, { state: null, stateReason: null });
+
+  // An unavailable date stays unavailable through the ingest seam too.
+  const { state, normalizeRows } = freshPage(['state', 'normalizeRows']);
+  const created = evaluate((c) => {
+    state.rawRows = c.rawRows; state.columns = c.columns; state.csvParseErrors = [];
+    normalizeRows();
+    return state.rows.map(r => (r.created ? r.created.toISOString() : null));
+  }, { rawRows: out.rawRows, columns: out.columns });
+  assert.equal(created[0], null);
+  assert.equal(created[1], null);
+});
+
+// existing behaviour
+test('hostile names pass through as plain data and poison nothing', () => {
+  const HTML_TITLE = '<img src=x onerror="alert(1)"> & <b>bold</b>';
+  // One page reads, converts and normalizes, so the prototypes checked below are the ones the adapter ran against.
+  const { githubProjectToSnapshot, state, normalizeRows, Object: PageObject, JSON: PageJSON, probe } =
+    freshPage(['githubProjectToSnapshot', 'state', 'normalizeRows', 'Object', 'JSON', 'probe: {}']);
+  const read = readWith(r => {
+    r.title = HTML_TITLE;
+    r.statusField.options = [{ id: 'o1', name: '__proto__' }, { id: 'o2', name: 'constructor' }];
+    r.items = [{
+      ...r.items[0],
+      status: '__proto__',
+      issue: { ...r.items[0].issue, title: HTML_TITLE, issueType: null, labels: ['__proto__', 'constructor', 'toString'] },
+    }];
+  });
+  const out = structuredClone(githubProjectToSnapshot(PageJSON.parse(JSON.stringify(read))));
+
+  assert.equal(out.outcome, 'ok');
+  // Verbatim strings: the adapter returns data, so nothing here is escaped, stripped, or
+  // turned into markup — and nothing is executed.
+  assert.equal(out.githubProject.title, HTML_TITLE);
+  assert.equal(out.rawRows[0]['Summary'], HTML_TITLE);
+  assert.equal(out.rawRows[0]['Status'], '__proto__');
+  assert.deepEqual(out.githubProject.statusOptions, [{ id: 'o1', name: '__proto__' }, { id: 'o2', name: 'constructor' }]);
+  assert.equal(out.rawRows[0]['Labels'], '__proto__');
+  // `constructor` is not a bug/task/feature match, and no inherited property may become one.
+  assert.equal(out.rawRows[0]['Issue Type'], '');
+
+  // Nothing on the page's own prototypes moved, and the labels survive the multi-value seam.
+  const after = evaluate((c) => {
+    state.rawRows = c.rawRows; state.columns = c.columns; state.csvParseErrors = [];
+    normalizeRows();
+    return {
+      labels: state.rows[0].labels,
+      status: state.rows[0].status,
+      prototypePolluted: PageObject.getPrototypeOf(probe) !== PageObject.prototype
+        || 'o1' in probe || 'Ready' in probe || probe.constructor !== PageObject,
+    };
+  }, { rawRows: out.rawRows, columns: out.columns });
+  assert.equal(after.prototypePolluted, false);
+  assert.deepEqual(after.labels, ['__proto__', 'constructor', 'toString']);
+  assert.equal(after.status, '__proto__');
+});
+
+// existing behaviour
+test('a not-planned card is dated at its close, not its Done move', () => {
+  const { state, getCompletionDate, classifyCancelled, isCompleted } = loadProject(CANCELLED_IN_DONE_READ,
+    ['getCompletionDate', 'classifyCancelled', 'isCompleted']);
+  const answers = evaluate(() => Object.fromEntries([1321, 1322].map((k) => {
+    const row = state.rows.find(r => r.key === `flowgauge-labs/flow-metrics-dashboard#${k}`);
+    return [k, { at: getCompletionDate(row).toISOString(), class: classifyCancelled(row), completed: isCompleted(row) }];
+  })));
+  assert.deepEqual(answers, {
+    1321: { at: '2026-08-12T09:00:00.000Z', class: 'abandoned', completed: false },
+    1322: { at: '2026-08-11T09:00:00.000Z', class: 'discarded', completed: false },
+  });
+});
+
+// existing behaviour
+test('a core Project answer converts with its merged pull requests owed', () => {
+  const out = convert(coreRead(READ));
+  assert.equal(out.outcome, 'ok', out.reason);
+  assert.equal(out.githubProject.mergedNotRead, true);
+  assert.ok(!Object.keys(out.githubProject).includes('ciPermissions'));
+  assert.ok(!Object.keys(out.githubProject).includes('ciBudgetReset'));
+  assert.deepEqual(out.githubProject.history, Object.fromEntries(Object.entries(READ_HISTORY)
+    .filter(([key]) => !['unreadableRevertRefs', 'revertRefsCapped'].includes(key))));
+  assert.deepEqual([...new Set(out.rawRows.flatMap(row => row.github.closingPrReviews || []).flatMap((record) => Object.keys(record)))], LEGACY_RECORD_KEYS);
+  // A core answer carrying one of the later reads' keys is a shape neither read gives.
+  const mixed = convert({ ...coreRead(READ), ciBudgetReset: null });
+  assert.equal(mixed.outcome, 'invalid');
+  assert.match(mixed.reason, /\S/);
+});
+
+// existing behaviour
+test('parent-item recognition preserves metadata coercion', () => {
+  const { state, isExcludedContainer, TypeError } = freshPage(['state', 'isExcludedContainer', 'TypeError']);
+  const result = evaluate(() => {
+    state.excludeContainers = true;
+    const metadata = [
+      {}, { subIssueCount: null }, { subIssueCount: 0 }, { subIssueCount: -1 },
+      { subIssueCount: 1 }, { subIssueCount: '2' }, { subIssueCount: 1n },
+      Object.create({ subIssueCount: 1 }),
+    ];
+    // The metadata is off-type on purpose: this test pins how the parent check coerces each shape.
+    const excluded = metadata.map(github => isExcludedContainer({ type: 'Story', github }));
+    let symbolThrowsTypeError = false;
+    try {
+      isExcludedContainer({ type: 'Story', github: { subIssueCount: Symbol('count') } });
+    } catch (error) {
+      symbolThrowsTypeError = error instanceof TypeError;
+    }
+    return { excluded, symbolThrowsTypeError };
+  });
+  assert.deepEqual(result.excluded, [false, false, false, false, true, true, true, true]);
+  assert.equal(result.symbolThrowsTypeError, true);
+});
+
+// existing behaviour
+test('combined repository reads keep qualified identities and reject conflicting provenance', () => {
+  const context = loadUploadedPage(null);
+  const { usageReferenceEngine } = loadPage(usageReferenceEngineSource(), ['usageReferenceEngine'], context).page;
+  const { githubRepositoriesToSnapshot, githubRepositoryToSnapshot, commitDataset, applyFilters, state, getCompletionDate,
+    getCompleted, getLeadTimeSeries, qualityReviewRows, usageSummaryQuery, USAGE_FILTER_ALL, GITHUB_SOURCE } = loadPage('', [
+    'githubRepositoriesToSnapshot', 'githubRepositoryToSnapshot', 'commitDataset', 'applyFilters', 'state', 'getCompletionDate', 'getCompleted', 'getLeadTimeSeries', 'qualityReviewRows', 'usageSummaryQuery', 'USAGE_FILTER_ALL', 'GITHUB_SOURCE'], context).page;
+  // Independent ledger: A#1 and B#1 are different issues, each delivered five days after filing; C is empty.
+  const reads = ['a', 'b', 'c'].map((name, i) => {
+    const read = structuredClone(REPOSITORY_READ);
+    read.repository = { ...read.repository, id: `R_${name}`, nameWithOwner: `ledger/${name}` };
+    read.issues = i === 2 ? [] : [{ ...structuredClone(REPOSITORY_READ.issues[0]), id: `I_${name}`, number: 1,
+      repositoryId: `R_${name}`, repository: `ledger/${name}`,
+      title: '<img src=x onerror="window.__injected=true">', labels: i === 0 ? ['a', 'b', 'c'] : [] }];
+    return read;
+  });
+  const usageText = readFileSync(resolve('fixtures/usage-view/work-items.jsonl'), 'utf8');
+  const result = evaluate(({ reads, usageText, project }) => {
+    const mapped = githubRepositoriesToSnapshot({ reads });
+    const outcome = commitDataset({ rawRows: mapped.rawRows, columns: mapped.columns,
+      githubRepository: mapped.githubRepository, githubProject: null, liveBoardConfig: null, liveActive: false,
+      csvParseErrors: [], currentCsvText: null, currentCsvName: 'Combined ledger', fresh: true });
+    applyFilters();
+    const items = state.rows.map((r) => ({ key: r.key, completionDate: getCompletionDate(r), delivered: true }));
+    const [header, first] = usageText.split('\n');
+    const store = [header, ...['a', 'b'].map((name, i) => JSON.stringify({ ...JSON.parse(first), turnId: `ledger-${i}`, repository: `github.com/ledger/${name}`, branch: 'job/1' }))].join('\n') + '\n';
+    const engine = usageReferenceEngine();
+    const selection = { range: { preset: 'all', from: null }, runtime: USAGE_FILTER_ALL, repo: USAGE_FILTER_ALL, branch: USAGE_FILTER_ALL,
+      compare: { mode: 'off', from: null, to: null }, costDay: null, session: null, workItemStartType: USAGE_FILTER_ALL };
+    const { query } = usageSummaryQuery(selection, engine.extent(store), new Date('2026-09-01T00:00:00Z'), { workItems: { source: 'github', items }, pullRequests: null });
+    const joined = engine.summary(query, store).workItems;
+    const rejects = {};
+    const cases = [
+      ['extra envelope', p => { p.token = 'secret'; }],
+      ['one member', p => { p.reads.pop(); p.reads.pop(); }],
+      ['too many members', p => { p.reads = Array(101).fill(p.reads[0]); }],
+      ['duplicate repository', p => { p.reads[1].repository.id = p.reads[0].repository.id; }],
+      ['duplicate name', p => { p.reads[1].repository.nameWithOwner = 'LEDGER/A'; }],
+      ['different read time', p => { p.reads[1].readAt = '2026-09-02T00:00:00Z'; }],
+      ['different permissions', p => { p.reads[1].ciPermissions.checksMissing = ['ledger']; }],
+      ['duplicate issue identity', p => { p.reads[1].issues[0].id = p.reads[0].issues[0].id; }],
+      ['foreign issue', p => { p.reads[1].issues[0].repositoryId = 'R_unknown'; }],
+      ['conflicting review', p => { p.reads[1].issues[0].closingPrs.reviews[0].review = { kind: 'recorded', rounds: 99 }; }],
+      ['corrupt evidence', p => { delete p.reads[1].issues[0].closingPrs.reviews[0].ci; }],
+      ['hostile repository', p => { p.reads[1].repository.nameWithOwner = '<img src=x>/bad'; }],
+    ];
+    for (const [name, corrupt] of cases) {
+      const payload = structuredClone({ reads }); corrupt(payload);
+      const refused = githubRepositoriesToSnapshot(payload);
+      rejects[name] = refused.outcome === 'invalid' && !!refused.reason && refused.rawRows.length === 0 && refused.githubRepository === null;
+    }
+    const qualityLimits = [{ repositoryId: 'R_b', reason: 'request-cap', stages: ['ci'], reset: null, retryAfterSeconds: null }];
+    const limited = githubRepositoriesToSnapshot({ reads, qualityLimits });
+    const limitRejects = {};
+    const limitCases = [
+      ['empty limits', p => { p.qualityLimits = []; }],
+      ['missing limits', p => { p.qualityLimits = undefined; }],
+      ['null limits', p => { p.qualityLimits = null; }],
+      ['unknown limit key', p => { p.qualityLimits[0].body = 'private'; }],
+      ['foreign limit', p => { p.qualityLimits[0].repositoryId = 'R_foreign'; }],
+      ['duplicate limit', p => { p.qualityLimits.push(p.qualityLimits[0]); }],
+      ['out of order', p => { p.qualityLimits.push({ ...p.qualityLimits[0], repositoryId: 'R_a' }); }],
+      ['unknown reason', p => { p.qualityLimits[0].reason = 'future'; }],
+      ['unknown stage', p => { p.qualityLimits[0].stages = ['future']; }],
+      ['empty stages', p => { p.qualityLimits[0].stages = []; }],
+      ['missing stage value', p => { p.qualityLimits[0].stages = Array(1); }],
+      ['nonarray stages', p => { p.qualityLimits[0].stages = 'ci'; }],
+      ['duplicate stages', p => { p.qualityLimits[0].stages = ['ci', 'ci']; }],
+      ['stage order', p => { p.qualityLimits[0].stages = ['ci', 'pull-details']; }],
+      ['missing reset', p => { delete p.qualityLimits[0].reset; }],
+      ['bad reset', p => { p.qualityLimits[0].reason = 'rate-limit'; p.qualityLimits[0].reset = '2026-02-31T00:00:00Z'; }],
+      ['noncanonical reset', p => { p.qualityLimits[0].reason = 'rate-limit'; p.qualityLimits[0].reset = '2026-09-01T01:00:00+00:00'; }],
+      ['cap reset', p => { p.qualityLimits[0].reset = '2026-09-01T01:00:00Z'; }],
+      ['cap retry', p => { p.qualityLimits[0].retryAfterSeconds = 0; }],
+      ['unreadable reset', p => { p.qualityLimits[0].reason = 'budget-unreadable'; p.qualityLimits[0].reset = '2026-09-01T01:00:00Z'; }],
+      ['reserve retry', p => { p.qualityLimits[0].reason = 'reserve'; p.qualityLimits[0].retryAfterSeconds = 5; }],
+      ['unsafe retry', p => { p.qualityLimits[0].reason = 'rate-limit'; p.qualityLimits[0].retryAfterSeconds = Number.MAX_SAFE_INTEGER + 1; }],
+      ['negative retry', p => { p.qualityLimits[0].reason = 'rate-limit'; p.qualityLimits[0].retryAfterSeconds = -1; }],
+      ['fractional retry', p => { p.qualityLimits[0].reason = 'rate-limit'; p.qualityLimits[0].retryAfterSeconds = 1.5; }],
+      ['text retry', p => { p.qualityLimits[0].reason = 'rate-limit'; p.qualityLimits[0].retryAfterSeconds = '1'; }],
+      ['incoherent stop', p => { p.qualityLimits.push({ ...p.qualityLimits[0], repositoryId: 'R_c', reason: 'reserve' }); }],
+      ['permissions fake grants', p => { p.qualityLimits[0].stages = ['permissions']; }],
+      ['finished merged inventory', p => { p.qualityLimits[0].stages = ['merged-pulls']; }],
+      ['budget summary without stage', p => { p.reads[1].mergedPullRequests = { kind: 'unavailable', reason: 'budget' }; }],
+    ];
+    for (const [name, corrupt] of limitCases) {
+      const payload = structuredClone({ reads, qualityLimits }); corrupt(payload);
+      limitRejects[name] = githubRepositoriesToSnapshot(payload).outcome === 'invalid';
+    }
+    const stopped = structuredClone({ reads, qualityLimits });
+    stopped.reads.forEach((r) => {
+      r.ciPermissions = { unreadable: 'repository-budget-stopped' };
+      r.mergedPullRequests = { kind: 'unavailable', reason: 'budget' };
+      r.issues.forEach((issue) => issue.closingPrs.reviews.forEach((pr) => { pr.reverts = null; pr.ci = null; }));
+    });
+    stopped.qualityLimits = stopped.reads.map((r) => ({ repositoryId: r.repository.id, reason: 'request-cap',
+      stages: ['permissions', 'merged-pulls', ...(r.issues.length ? ['pull-details', 'ci'] : [])], reset: null, retryAfterSeconds: null }));
+    const permissionStops = ['request-cap', 'reserve', 'rate-limit', 'budget-unreadable'].map(reason => {
+      const p = structuredClone(stopped);
+      p.qualityLimits.forEach((l) => { l.reason = reason; l.reset = ['reserve', 'rate-limit'].includes(reason) ? '2026-09-01T01:00:00Z' : null;
+        l.retryAfterSeconds = reason === 'rate-limit' ? 30 : null; });
+      return { payload: p, mapped: githubRepositoriesToSnapshot(p) };
+    });
+    const pairingCases = [
+      ['missing member limit', p => { p.qualityLimits.pop(); }],
+      ['missing permissions stage', p => { p.qualityLimits[1].stages.shift(); }],
+      ['mixed permissions', p => { p.reads[1].ciPermissions = { checksMissing: [], actionsMissing: [], statusesMissing: [] }; }],
+      ['fake grant lists', p => { p.reads.forEach((r) => { r.ciPermissions = { checksMissing: [], actionsMissing: [], statusesMissing: [] }; }); }],
+      ['ordinary unreadable', p => { p.reads.forEach((r) => { r.ciPermissions = { unreadable: 'network-error' }; }); }],
+      ['mismatched reason', p => { p.qualityLimits[1].reason = 'reserve'; }],
+      ['mismatched timing', p => { p.qualityLimits.forEach((l) => { l.reason = 'rate-limit'; }); p.qualityLimits[1].reset = '2026-09-01T01:00:00Z'; }],
+      ['no limits for sentinel', p => { delete p.qualityLimits; }],
+    ];
+    for (const [name, corrupt] of pairingCases) {
+      const p = structuredClone(stopped); corrupt(p);
+      limitRejects[name] = githubRepositoriesToSnapshot(p).outcome === 'invalid';
+    }
+    const legacyCapped = githubRepositoriesToSnapshot({ reads: reads.map((r, i) => i === 1
+      ? { ...r, mergedPullRequests: { kind: 'read', readCount: 10, totalCount: 11, unlinkedCount: 1, capped: true } } : r) });
+    const singleStopped = githubRepositoryToSnapshot(stopped.reads[0]);
+    // Only what the refusal answers with: a mapped load can also carry functions, which do not copy across realms.
+    const { refusal: projectRefusal, dataset: projectDataset } = GITHUB_SOURCE.map({ ...project, ciPermissions: { unreadable: 'repository-budget-stopped' } });
+    const projectStopped = { refusal: projectRefusal, dataset: projectDataset };
+    const summaries = [
+      { kind: 'read', readCount: 100, totalCount: 250, unlinkedCount: 3, capped: true },
+      { kind: 'unavailable', reason: 'budget' },
+      { kind: 'unavailable', reason: 'read-failed' },
+    ].map(summary => ({ summary,
+      mapped: githubRepositoriesToSnapshot({ reads: reads.map((r, i) => i === 1 ? { ...r, mergedPullRequests: summary } : r),
+        ...(summary.reason === 'read-failed' ? {} : { qualityLimits: [{ ...qualityLimits[0], stages: ['merged-pulls'] }] }) }),
+      single: githubRepositoryToSnapshot({ ...reads[0], mergedPullRequests: summary }) }));
+    const empty = githubRepositoriesToSnapshot({ reads: reads.map((r) => ({ ...r, issues: [] })) });
+    return { mapped, outcome, keys: state.rows.map((r) => r.key), delivered: getCompleted().length,
+      lead: getLeadTimeSeries().series.map((v) => v.value), joined: joined.joined,
+      joinedKeys: joined.perItem.map(([key]) => key), reviews: qualityReviewRows(state.rows, state.dateRange).entries.length,
+      rejects, limited, qualityLimits, limitRejects, permissionStops, singleStopped, projectStopped, summaries, legacyCapped, empty: { outcome: empty.outcome, reason: empty.reason } };
+  }, { reads, usageText, project: READ });
+  for (const [name, rejected] of Object.entries(result.limitRejects)) assert.equal(rejected, true, name);
+  for (const { payload, mapped } of result.permissionStops) {
+    assert.equal(mapped.outcome, 'ok');
+    assert.deepEqual(mapped.githubRepository.qualityLimits, payload.qualityLimits);
+    assert.deepEqual(mapped.githubRepository.ciPermissions, { unreadable: 'repository-budget-stopped' });
+    assert.equal(mapped.githubRepository.repositories.every((r) => JSON.stringify(r.ciPermissions) === JSON.stringify({ unreadable: 'repository-budget-stopped' })), true);
+  }
+  assert.equal(result.legacyCapped.outcome, 'ok');
+  assert.equal(result.legacyCapped.githubRepository.qualityLimits, undefined);
+  assert.deepEqual(result.legacyCapped.githubRepository.repositories[1].mergedPullRequests, { kind: 'read', readCount: 10, totalCount: 11, unlinkedCount: 1, capped: true });
+  assert.equal(result.singleStopped.outcome, 'invalid');
+  assert.ok(result.projectStopped.refusal);
+  assert.equal(result.projectStopped.dataset, undefined);
+  for (const summary of result.summaries) {
+    assert.equal(summary.mapped.outcome, 'ok');
+    assert.deepEqual(summary.mapped.githubRepository.repositories[1].mergedPullRequests, summary.summary);
+    if (summary.summary.kind === 'unavailable') assert.equal(summary.single.outcome, 'invalid');
+  }
+  assert.equal(result.limited.outcome, 'ok');
+  assert.deepEqual(result.limited.githubRepository.qualityLimits, result.qualityLimits);
+  assert.equal(result.mapped.outcome, 'ok');
+  assert.equal(result.outcome.ok, true);
+  assert.deepEqual(result.keys, ['ledger/a#1', 'ledger/b#1']);
+  assert.equal(result.delivered, 2);
+  assert.deepEqual(result.lead, [5, 5]);
+  assert.equal(result.joined, 2);
+  assert.deepEqual(result.joinedKeys, ['ledger/a#1', 'ledger/b#1']);
+  assert.equal(result.reviews, 1);
+  assert.deepEqual(result.mapped.columns, ['Issue key', 'Summary', 'Issue Type', 'Status', 'Resolution', 'Created', 'Resolved', 'Updated', 'Labels', 'Labels_1', 'Labels_2']);
+  assert.deepEqual(result.mapped.githubRepository, { kind: 'repositories', repositoryCount: 3, repositories: reads.map(read => ({
+    id: read.repository.id, installationId: read.repository.installationId, nameWithOwner: read.repository.nameWithOwner,
+    readAt: read.readAt, issueCount: read.issues.length, ciPermissions: read.ciPermissions,
+    ciBudgetReset: read.ciBudgetReset, mergedPullRequests: read.mergedPullRequests })), readAt: REPOSITORY_READ.readAt,
+    issueCount: 2, ciPermissions: REPOSITORY_READ.ciPermissions, ciBudgetReset: null });
+  assert.deepEqual(Object.values(result.rejects), Array(12).fill(true));
+  assert.equal(result.empty.outcome, 'no-supported-issues');
+  assert.ok(result.empty.reason.includes('No issues'));
+});
+
+// existing behaviour
+test('stored engineering flow evidence refuses hostile values by name', () => {
+  const { GITHUB_REPOSITORY_SOURCE, githubStoredSource, githubBindEngineeringFlow, githubRepositoryMembers } = freshPage(['GITHUB_REPOSITORY_SOURCE', 'githubStoredSource', 'githubBindEngineeringFlow', 'githubRepositoryMembers']);
+  const evidence = 'its stored pull request and deployment evidence';
+  const rebuild = ' Load the repository again from GitHub to rebuild it.';
+  const bound = 'GitHub returned pull request and deployment evidence for different repositories from the selected repositories. Load the repository again.';
+  const cases = [
+    ['extra key', `${evidence} has fields other than the ones a review read writes.${rebuild}`],
+    ['non-instant', `${evidence} holds a date that is not a valid instant.${rebuild}`],
+    ['unknown enum', `${evidence} holds a state or evidence value a review read never writes.${rebuild}`],
+    ['unsafe number', `${evidence} holds a pull request number that is not a positive whole number.${rebuild}`],
+    ['duplicate pull request', `${evidence} lists the same pull request twice.${rebuild}`],
+    ['foreign repository id', `${evidence} names a different repository.${rebuild}`],
+    ['more than 200 pull requests', `${evidence} holds more than 200 pull requests.${rebuild}`],
+    ['state and dates disagree', `${evidence} holds a state or evidence value a review read never writes.${rebuild}`],
+    ['ready before created', `${evidence} holds a state or evidence value a review read never writes.${rebuild}`],
+    ['ready after the read', `${evidence} holds a state or evidence value a review read never writes.${rebuild}`],
+    ['first response before created', `${evidence} holds a state or evidence value a review read never writes.${rebuild}`],
+    ['first response after the read', `${evidence} holds a state or evidence value a review read never writes.${rebuild}`],
+    ['closed after the read', `${evidence} holds a state or evidence value a review read never writes.${rebuild}`],
+    ['created after the read', `${evidence} holds a state or evidence value a review read never writes.${rebuild}`],
+  ];
+  const result = evaluate(({ read, flow, names }) => {
+    const { repositoryId, ...valid } = flow[0];
+    const dataset = GITHUB_REPOSITORY_SOURCE.map(read).dataset;
+    const stored = (change) => {
+      const evidence = structuredClone(valid);
+      change(evidence);
+      const live = { rawRows: structuredClone(dataset.rawRows), columns: dataset.columns, githubProject: null,
+        liveBoardConfig: null, githubRepository: { ...structuredClone(dataset.githubRepository), engineeringFlow: evidence } };
+      const checked = githubStoredSource(live);
+      return { refusal: checked.refusal, flow: (checked.repository)?.engineeringFlow ?? null };
+    };
+    const changes = {
+      'extra key': e => { e.reviews.pullRequests[0].author = 'octocat'; },
+      'non-instant': e => { e.reviews.pullRequests[0].createdAt = '2026-02-31T09:00:00Z'; },
+      'unknown enum': e => { e.reviews.pullRequests[0].state = 'FUTURE'; },
+      'unsafe number': e => { e.reviews.pullRequests[0].number = Number.MAX_SAFE_INTEGER + 1; },
+      'duplicate pull request': e => { e.reviews.pullRequests.push(structuredClone(e.reviews.pullRequests[0])); },
+      'foreign repository id': e => { e.repositoryId = 'R_FOREIGN'; },
+      'more than 200 pull requests': e => {
+        const oldest = e.reviews.pullRequests[2];
+        e.reviews.pullRequests.push(...Array.from({ length: 198 }, (_, i) => ({ ...oldest, id: `PR_MANY_${i}`, number: 100 + i })));
+      },
+      'state and dates disagree': e => { e.reviews.pullRequests[2].closedAt = null; },
+      'ready before created': e => { e.reviews.pullRequests[1].readyAt = '2026-08-01T12:00:00Z'; },
+      'ready after the read': e => { e.reviews.pullRequests[1].readyAt = '2026-09-02T00:00:00Z'; },
+      'first response before created': e => { e.reviews.pullRequests[1].firstResponseAt = '2026-08-09T09:00:00Z'; },
+      'first response after the read': e => { e.reviews.pullRequests[1].firstResponseAt = '2026-09-02T00:00:00Z'; },
+      'closed after the read': e => { e.reviews.pullRequests[2].closedAt = '2026-09-02T00:00:00Z'; },
+      'created after the read': e => { e.reviews.pullRequests[0].createdAt = '2026-09-02T00:00:00Z'; },
+    };
+    const refused = names.map((name) => ({ name, ...stored(changes[name]) }));
+    const bind = (entries) => {
+      const source = GITHUB_REPOSITORY_SOURCE.map(structuredClone(read)).dataset.githubRepository;
+      return { refusal: githubBindEngineeringFlow(githubRepositoryMembers(source), entries, 'repository'), source };
+    };
+    const draftResponse = stored(e => { e.reviews.pullRequests[1].firstResponseAt = '2026-08-10T10:00:00Z'; });
+    return { valid: stored(() => {}), refused, validFlow: valid, draftResponse,
+      foreign: bind([{ ...flow[0], repositoryId: 'R_FOREIGN' }]).refusal, missing: bind([]).refusal,
+      bound: bind(structuredClone(flow)).source.engineeringFlow };
+  }, { read: REPOSITORY_READ, flow: ENGINEERING, names: cases.map(([name]) => name) });
+  assert.deepEqual(result.valid, { refusal: '', flow: result.validFlow });
+  // A first response between opening and ready is the "responded to while a draft" case, and stays legal.
+  assert.equal(result.draftResponse.refusal, '');
+  assert.equal((result.draftResponse.flow).reviews.pullRequests[1].firstResponseAt, '2026-08-10T10:00:00Z');
+  for (const [index, [name, refusal]] of cases.entries()) {
+    assert.deepEqual(result.refused[index], { name, refusal, flow: null }, name);
+  }
+  assert.equal(result.foreign, bound);
+  assert.equal(result.missing, bound);
+  assert.deepEqual(result.bound, result.validFlow);
+});
+
+// existing behaviour
+test('review rounds bind from a live read, refuse malformed values by name and stay optional on a stored pull', () => {
+  const { GITHUB_REPOSITORY_SOURCE, githubStoredSource, githubBindEngineeringFlow, githubRepositoryMembers } = freshPage(['GITHUB_REPOSITORY_SOURCE', 'githubStoredSource', 'githubBindEngineeringFlow', 'githubRepositoryMembers']);
+  const evidence = 'its stored pull request and deployment evidence';
+  const rebuild = ' Load the repository again from GitHub to rebuild it.';
+  const fields = `${evidence} has fields other than the ones a review read writes.${rebuild}`;
+  const value = `${evidence} holds a state or evidence value a review read never writes.${rebuild}`;
+  // Each case breaks one rule on a pull request that meets every other: the answer's first pull request has no
+  // first response and counts 0 rounds, its second was first answered on 11 August and counts 1.
+  const cases = [
+    ['review rounds extra key', fields],
+    ['rounds -1', value],
+    ['rounds 31', value],
+    ['rounds 1.5', value],
+    ['unknown reason', value],
+    ['counted 2 with no first response', value],
+    ['reviews-capped evidence with counted rounds', value],
+    ['unknown reviews-capped on a read pull with a first response', value],
+    ['unknown reviews-capped with matching evidence and a first response', value],
+    ['unknown reviews-capped on a read pull with no first response', value],
+  ];
+  // Every form the desktop read writes: counted 0, 1 and 2, and each reason a count is unknown.
+  const live = { repositoryId: 'R_REPOSITORY', readAt: '2026-09-01T00:00:00Z', reviews: { status: 'read', capped: false,
+    oldestCreatedAt: '2026-07-01T09:00:00Z', pullRequests: ENGINEERING_FIXTURE.clockCases.expected.map((c) => c.pullRequest) },
+    changes: ENGINEERING[0].changes };
+  const result = evaluate(({ read, flow, live, names }) => {
+    const { repositoryId, ...valid } = flow[0];
+    const dataset = GITHUB_REPOSITORY_SOURCE.map(read).dataset;
+    const stored = (change) => {
+      const evidence = structuredClone(valid);
+      change(evidence);
+      const saved = { rawRows: structuredClone(dataset.rawRows), columns: dataset.columns, githubProject: null,
+        liveBoardConfig: null, githubRepository: { ...structuredClone(dataset.githubRepository), engineeringFlow: evidence } };
+      const checked = githubStoredSource(saved);
+      return { refusal: checked.refusal, flow: (checked.repository)?.engineeringFlow ?? null };
+    };
+    const changes = {
+      'review rounds extra key': e => { e.reviews.pullRequests[1].reviewRounds.oid = 'feedfacefeedfacefeedfacefeedfacefeedface'; },
+      'rounds -1': e => { e.reviews.pullRequests[0].reviewRounds.rounds = -1; },
+      'rounds 31': e => { e.reviews.pullRequests[1].reviewRounds.rounds = 31; },
+      'rounds 1.5': e => { e.reviews.pullRequests[1].reviewRounds.rounds = 1.5; },
+      'unknown reason': e => { e.reviews.pullRequests[0].reviewRounds = { kind: 'unknown', reason: 'future' }; },
+      'counted 2 with no first response': e => { e.reviews.pullRequests[0].reviewRounds.rounds = 2; },
+      'reviews-capped evidence with counted rounds': e => { e.reviews.pullRequests[0].evidence = 'reviews-capped'; },
+      'unknown reviews-capped on a read pull with a first response': e => { e.reviews.pullRequests[1].reviewRounds = { kind: 'unknown', reason: 'reviews-capped' }; },
+      'unknown reviews-capped with matching evidence and a first response': e => { e.reviews.pullRequests[1].evidence = 'reviews-capped'; e.reviews.pullRequests[1].reviewRounds = { kind: 'unknown', reason: 'reviews-capped' }; },
+      'unknown reviews-capped on a read pull with no first response': e => { e.reviews.pullRequests[0].reviewRounds = { kind: 'unknown', reason: 'reviews-capped' }; },
+    };
+    const bind = (entries) => {
+      const source = GITHUB_REPOSITORY_SOURCE.map(structuredClone(read)).dataset.githubRepository;
+      return { refusal: githubBindEngineeringFlow(githubRepositoryMembers(source), entries, 'repository'), flow: source.engineeringFlow ?? null };
+    };
+    const entries = [structuredClone(live)];
+    const bound = bind(entries);
+    const without = structuredClone(flow);
+    without[0].reviews.pullRequests.forEach((pull) => { delete pull.reviewRounds; });
+    const unread = (e) => { e.reviews.pullRequests.forEach((pull) => { delete pull.reviewRounds; }); };
+    const older = structuredClone(valid);
+    unread(older);
+    return { bound, liveWithout: bind(without).refusal,
+      // The bound counts are copies, so a later change to the read's answer never reaches them.
+      copied: (bound.flow)?.reviews.pullRequests.every((pull, i) => pull.reviewRounds !== entries[0].reviews.pullRequests[i].reviewRounds) ?? null,
+      refused: names.map((name) => ({ name, ...stored(changes[name]) })), older: stored(unread), olderFlow: older,
+      limit: stored(e => { e.reviews.pullRequests[1].reviewRounds.rounds = 30; }) };
+  }, { read: REPOSITORY_READ, flow: ENGINEERING, live, names: cases.map(([name]) => name) });
+  const { repositoryId, ...boundFlow } = live;
+  assert.deepEqual(result.bound, { refusal: '', flow: boundFlow });
+  assert.equal(result.copied, true);
+  assert.equal(result.liveWithout, 'GitHub’s pull request and deployment evidence has fields other than the ones a review read writes. Load the repository again.');
+  assert.deepEqual(result.refused, cases.map(([name, refusal]) => ({ name, refusal, flow: null })));
+  // A Snapshot saved before review rounds were counted still loads, and gains no count.
+  assert.deepEqual(result.older, { refusal: '', flow: result.olderFlow });
+  // Thirty, the most reviews the read takes, is the highest count a pull request can have.
+  assert.equal(result.limit.refusal, '');
+  assert.deepEqual((result.limit.flow).reviews.pullRequests[1].reviewRounds, { kind: 'counted', rounds: 30 });
+});
+
+// existing behaviour
+test('a pull request id repeated in two repositories counts only the record\'s own repository', () => {
+  const { githubRepositoriesToSnapshot, githubBindEngineeringFlow, githubRepositoryMembers, qualityReviewRounds } = freshPage(['githubRepositoriesToSnapshot', 'githubBindEngineeringFlow', 'githubRepositoryMembers', 'qualityReviewRounds']);
+  // A damaged combined Snapshot: team/a read PR_FLOW_11 with 1 round, team/b read the same id with 3.
+  const flows = ['a', 'b'].map((name, i) => {
+    const flow = structuredClone(ENGINEERING[0]);
+    flow.repositoryId = `R_${name}`;
+    flow.reviews.pullRequests.find((pull) => pull.id === 'PR_FLOW_11').reviewRounds = { kind: 'counted', rounds: i === 0 ? 1 : 3 };
+    return flow;
+  });
+  const reads = ['a', 'b'].map(name => {
+    const read = structuredClone(REPOSITORY_READ);
+    read.repository = { ...read.repository, id: `R_${name}`, nameWithOwner: `team/${name}` };
+    read.issues = [];
+    return read;
+  });
+  const result = evaluate(({ reads, flows }) => {
+    const source = githubRepositoriesToSnapshot({ reads }).githubRepository;
+    const refusal = githubBindEngineeringFlow(githubRepositoryMembers(source), flows, 'repository');
+    const members = githubRepositoryMembers(source);
+    const rounds = (repository) => qualityReviewRounds({ id: 'PR_FLOW_11', number: 11, repository, mergedAt: null, review: { kind: 'missing' } }, members);
+    return { refusal, a: rounds('team/a'), b: rounds('team/b'), upper: rounds('TEAM/B') };
+  }, { reads, flows });
+  assert.equal(result.refusal, '');
+  assert.deepEqual(result.a, { source: 'github', rounds: 1, reviewed: true, lineIgnored: false });
+  assert.deepEqual(result.b, { source: 'github', rounds: 3, reviewed: true, lineIgnored: false });
+  assert.deepEqual(result.upper, result.b);
+});
+
+// existing behaviour
+test('a review line in the open form is admitted as the line kind and its copies must agree', () => {
+  const { GITHUB_REPOSITORY_SOURCE, githubStoredSource } = freshPage(['GITHUB_REPOSITORY_SOURCE', 'githubStoredSource']);
+  const unreadable = 'GitHub returned unreadable closing pull requests. Reload the repository. Your current dataset is unchanged.';
+  const result = evaluate(({ read }) => {
+    // PR_501 closes issues #1 and #61, so the read carries two records of it that must agree.
+    const withReview = (first, second = first) => {
+      const copy = structuredClone(read);
+      const records = copy.issues.flatMap((issue) => issue.closingPrs?.reviews ?? []).filter((r) => r.id === 'PR_501');
+      records[0].review = first;
+      records[1].review = second;
+      return copy;
+    };
+    const mapped = GITHUB_REPOSITORY_SOURCE.map(withReview({ kind: 'line', rounds: 0 }));
+    const reviews = mapped.dataset?.rawRows.flatMap((row) => row.github.closingPrReviews ?? [])
+      .filter((r) => r.id === 'PR_501').map((r) => r.review) ?? null;
+    const reopened = mapped.dataset ? githubStoredSource({ rawRows: structuredClone(mapped.dataset.rawRows), columns: mapped.dataset.columns,
+      githubProject: null, liveBoardConfig: null, githubRepository: structuredClone(mapped.dataset.githubRepository) }).refusal : null;
+    const malformed = {
+      'rounds -1': [{ kind: 'line', rounds: -1 }],
+      'rounds 1.5': [{ kind: 'line', rounds: 1.5 }],
+      'no rounds': [{ kind: 'line' }],
+      'extra key': [{ kind: 'line', rounds: 0, fields: 9 }],
+      'copies disagree': [{ kind: 'line', rounds: 0 }, { kind: 'line', rounds: 3 }],
+    };
+    const refused = Object.entries(malformed).map(([name, [first, second]]) =>
+      ({ name, refusal: GITHUB_REPOSITORY_SOURCE.map(withReview(first, second)).refusal ?? '' }));
+    return { refusal: mapped.refusal ?? '', reviews, reopened, refused };
+  }, { read: REPOSITORY_READ });
+  assert.equal(result.refusal, '');
+  assert.deepEqual(result.reviews, [{ kind: 'line', rounds: 0 }, { kind: 'line', rounds: 0 }]);
+  assert.equal(result.reopened, '');
+  assert.deepEqual(result.refused, ['rounds -1', 'rounds 1.5', 'no rounds', 'extra key', 'copies disagree']
+    .map(name => ({ name, refusal: unreadable })));
+});
+
+// existing behaviour
+test('stored change evidence refuses hostile values by name', () => {
+  const { GITHUB_REPOSITORY_SOURCE, githubStoredSource } = freshPage(['GITHUB_REPOSITORY_SOURCE', 'githubStoredSource']);
+  const head = 'its stored pull request and deployment evidence';
+  const rebuild = ' Load the repository again from GitHub to rebuild it.';
+  const fields = 'has fields other than the ones a deployment read writes';
+  const state = 'holds a state or evidence value a deployment read never writes';
+  const date = 'holds a date that is not a valid instant';
+  const cases = [
+    ['changes extra key', fields],
+    ['deployments extra key', fields],
+    ['pulls extra key', fields],
+    ['merge extra key', fields],
+    ['unavailable without deploymentsMissing', fields],
+    ['unknown status', state],
+    ['changes read date not an instant', date],
+    ['merge date not an instant', date],
+    ['committer date not an instant', date],
+    ['oldest deployment not an instant', date],
+    ['unavailable reset not an instant', date],
+    ['unsafe merge number', 'holds a pull request number that is not a positive whole number'],
+    ['duplicate merge number', 'lists the same pull request twice'],
+    ['more than 300 merged pull requests', 'holds more than 300 merged pull requests'],
+    ['unknown trace', state],
+    ['unknown commits value', state],
+    ['awaiting merge dated after the read', state],
+    ['untraced merge dated after the read', state],
+    ['deployed before merged', state],
+    ['deployed after the read', state],
+    ['untraced with a deployment date', state],
+    ['traced without a deployment date', state],
+    ['traced without commits', state],
+    ['commits on an untraced merge', state],
+    ['read commits without times', state],
+    ['times without read commits', state],
+    ['more than 249 commit times', 'holds more commits for one pull request than a read keeps'],
+    ['commits read for more than 100 pull requests', 'reads commits for more than 100 pull requests'],
+    ['merge before the oldest pull request', state],
+    ['outside history without capped deployments', state],
+    ['outside history at the oldest deployment', state],
+    ['traced merge before a capped oldest deployment', state],
+    ['traced merge with no production deployment', state],
+    ['production above read', state],
+    ['deployments read above 300', state],
+    ['statuses capped above production', state],
+    ['statuses-capped trace without capped statuses', state],
+    ['deployments oldest missing', state],
+    ['deployments capped not a boolean', state],
+    ['pulls oldest missing', state],
+    ['reset under a non-budget reason', state],
+    ['unknown unavailable reason', state],
+    ['deploymentsMissing under a non-permission reason', state],
+    ['permission without an account', state],
+    ['permission naming two accounts', state],
+    ['account that is not a login', 'names an account that is not a GitHub login'],
+    ['production deployment extra key', fields],
+    ['production deployments not an array', fields],
+    ['production deployments shorter than production', state],
+    ['production deployments longer than production', state],
+    ['production deployment date not an instant', date],
+    ['production deployment capped flag not a boolean', state],
+    ['capped production deployment with a date', state],
+    ['production deployment succeeded after the read', state],
+    ['production deployment succeeded before the oldest deployment', state],
+    ['capped production deployments differ from statuses capped', state],
+  ];
+  const result = evaluate(({ read, flow, names }) => {
+    const { repositoryId, ...valid } = flow[0];
+    const dataset = GITHUB_REPOSITORY_SOURCE.map(read).dataset;
+    const stored = (change) => {
+      const evidence = structuredClone(valid);
+      change(evidence);
+      const live = { rawRows: structuredClone(dataset.rawRows), columns: dataset.columns, githubProject: null,
+        liveBoardConfig: null, githubRepository: { ...structuredClone(dataset.githubRepository), engineeringFlow: evidence } };
+      const checked = githubStoredSource(live);
+      return { refusal: checked.refusal, evidence, flow: (checked.repository)?.engineeringFlow ?? null };
+    };
+    const unavailable = (reason, reset, deploymentsMissing) =>
+      ({ status: 'unavailable', reason, reset, deploymentsMissing });
+    const extra = (count, extension) => Array.from({ length: count }, (_, i) => ({
+      number: 100 + i, mergedAt: '2026-08-21T09:00:00Z', trace: 'untraced', deployedAt: null, commits: null, committedAt: [], ...extension(i) }));
+    const tracedExtra = (count) => extra(count, () => ({ mergedAt: '2026-08-18T12:00:00Z', trace: 'traced',
+      deployedAt: '2026-08-20T10:05:00Z', commits: 'capped' }));
+    const changes = {
+      'changes extra key': e => { e.changes.author = 'octocat'; },
+      'deployments extra key': e => { e.changes.deployments.environment = 'production'; },
+      'pulls extra key': e => { e.changes.pulls.title = 'secret'; },
+      'merge extra key': e => { e.changes.merges[0].sha = 'abc'; },
+      'unavailable without deploymentsMissing': e => { e.changes = { status: 'unavailable', reason: 'budget', reset: null }; },
+      'unknown status': e => { e.changes.status = 'partial'; },
+      'changes read date not an instant': e => { e.changes.readAt = '2026-02-31T09:00:00Z'; },
+      'merge date not an instant': e => { e.changes.merges[2].mergedAt = '2026-08-12 09:00'; },
+      'committer date not an instant': e => { e.changes.merges[1].committedAt[0] = '2026-08-16 08:00'; },
+      'oldest deployment not an instant': e => { e.changes.deployments.oldestCreatedAt = 'yesterday'; },
+      'unavailable reset not an instant': e => { e.changes = unavailable('budget', 'soon', []); },
+      'unsafe merge number': e => { e.changes.merges[0].number = Number.MAX_SAFE_INTEGER + 1; },
+      'duplicate merge number': e => { e.changes.merges.push(structuredClone(e.changes.merges[2])); },
+      'more than 300 merged pull requests': e => { e.changes.merges.push(...extra(297, () => ({}))); },
+      'unknown trace': e => { e.changes.merges[2].trace = 'lost'; },
+      'unknown commits value': e => { e.changes.merges[1].commits = 'partial'; },
+      'awaiting merge dated after the read': e => { e.changes.merges[0].mergedAt = '2026-09-02T00:00:00Z'; },
+      'untraced merge dated after the read': e => { e.changes.merges[2].mergedAt = '2026-09-02T00:00:00Z'; },
+      'deployed before merged': e => { e.changes.merges[1].deployedAt = '2026-08-18T11:00:00Z'; },
+      'deployed after the read': e => { e.changes.merges[1].deployedAt = '2026-09-02T00:00:00Z'; },
+      'untraced with a deployment date': e => { e.changes.merges[2].deployedAt = '2026-08-20T10:05:00Z'; },
+      'traced without a deployment date': e => { e.changes.merges[1].deployedAt = null; },
+      'traced without commits': e => { e.changes.merges[1].commits = null; e.changes.merges[1].committedAt = []; },
+      'commits on an untraced merge': e => { e.changes.merges[2].commits = 'not-read'; },
+      'read commits without times': e => { e.changes.merges[1].committedAt = []; },
+      'times without read commits': e => { e.changes.merges[1].commits = 'capped'; },
+      'more than 249 commit times': e => { e.changes.merges[1].committedAt = Array(250).fill('2026-08-16T08:00:00Z'); },
+      'commits read for more than 100 pull requests': e => { e.changes.merges.push(...tracedExtra(99)); },
+      'merge before the oldest pull request': e => { e.changes.merges[3].mergedAt = '2026-08-05T08:00:00Z'; },
+      'outside history without capped deployments': e => { e.changes.merges[2].trace = 'outside-history'; },
+      'outside history at the oldest deployment': e => {
+        e.changes.deployments.capped = true;
+        Object.assign(e.changes.merges[2], { trace: 'outside-history', mergedAt: '2026-08-06T10:00:00Z' });
+      },
+      'traced merge before a capped oldest deployment': e => {
+        e.changes.deployments.capped = true;
+        e.changes.deployments.read = 300;
+      },
+      'traced merge with no production deployment': e => { e.changes.deployments.production = 0; },
+      'production above read': e => { e.changes.deployments.production = 5; },
+      'deployments read above 300': e => { e.changes.deployments.read = 301; },
+      'statuses capped above production': e => { e.changes.deployments.statusesCapped = 4; },
+      'statuses-capped trace without capped statuses': e => { e.changes.merges[2].trace = 'statuses-capped'; },
+      'deployments oldest missing': e => { e.changes.deployments.oldestCreatedAt = null; },
+      'deployments capped not a boolean': e => { e.changes.deployments.capped = 'no'; },
+      'pulls oldest missing': e => { e.changes.pulls.oldestCreatedAt = null; },
+      'reset under a non-budget reason': e => { e.changes = unavailable('access', '2026-09-01T01:00:00Z', []); },
+      'unknown unavailable reason': e => { e.changes = unavailable('blocked', null, []); },
+      'deploymentsMissing under a non-permission reason': e => { e.changes = unavailable('access', null, ['octocat']); },
+      'permission without an account': e => { e.changes = unavailable('permission', null, []); },
+      'permission naming two accounts': e => { e.changes = unavailable('permission', null, ['octocat', 'hubot']); },
+      'account that is not a login': e => { e.changes = unavailable('permission', null, ['not a login!']); },
+      'production deployment extra key': e => { e.changes.productionDeployments[0].environment = 'production'; },
+      'production deployments not an array': e => { e.changes.productionDeployments = 'none'; },
+      'production deployments shorter than production': e => { e.changes.productionDeployments.pop(); },
+      'production deployments longer than production': e => { e.changes.productionDeployments.push({ succeededAt: null, statusesCapped: false }); },
+      'production deployment date not an instant': e => { e.changes.productionDeployments[0].succeededAt = '2026-08-20 10:05'; },
+      'production deployment capped flag not a boolean': e => { e.changes.productionDeployments[1].statusesCapped = 'no'; },
+      'capped production deployment with a date': e => {
+        e.changes.deployments.statusesCapped = 1;
+        e.changes.productionDeployments[0].statusesCapped = true;
+      },
+      'production deployment succeeded after the read': e => { e.changes.productionDeployments[0].succeededAt = '2026-09-02T00:00:00Z'; },
+      'production deployment succeeded before the oldest deployment': e => { e.changes.productionDeployments[2].succeededAt = '2026-08-06T09:00:00Z'; },
+      'capped production deployments differ from statuses capped': e => { e.changes.productionDeployments[1].statusesCapped = true; },
+    };
+    const admitted = {
+      'the fixture answer': () => {},
+      'permission naming one account': e => { e.changes = unavailable('permission', null, ['Octo-Team']); },
+      'budget with its reset': e => { e.changes = unavailable('budget', '2026-09-01T01:00:00Z', []); },
+      'read-failed': e => { e.changes = unavailable('read-failed', null, []); },
+      'exactly 300 merged pull requests': e => { e.changes.merges.push(...extra(296, () => ({}))); },
+      'commits read for exactly 100 pull requests': e => { e.changes.merges.push(...tracedExtra(98)); },
+      'exactly 249 commit times': e => { e.changes.merges[1].committedAt = Array(249).fill('2026-08-16T08:00:00Z'); },
+      'deployed at the merge instant': e => { e.changes.merges[1].deployedAt = e.changes.merges[1].mergedAt; },
+      'outside history before the oldest deployment': e => {
+        e.changes.deployments.capped = true;
+        Object.assign(e.changes.merges[2], { trace: 'outside-history', mergedAt: '2026-08-06T09:00:00Z' });
+        Object.assign(e.changes.merges[3], { trace: 'outside-history', deployedAt: null, commits: null, committedAt: [] });
+      },
+      'statuses-capped with a capped status': e => {
+        e.changes.deployments.statusesCapped = 1;
+        e.changes.productionDeployments[1] = { succeededAt: null, statusesCapped: true };
+        e.changes.merges[2].trace = 'statuses-capped';
+      },
+      'an older Snapshot without production deployments': e => { delete e.changes.productionDeployments; },
+      'no deployments and no pull requests': e => {
+        e.changes.deployments = { read: 0, capped: false, oldestCreatedAt: null, production: 0, statusesCapped: 0 };
+        e.changes.productionDeployments = [];
+        e.changes.pulls = { read: 0, capped: false, oldestCreatedAt: null };
+        e.changes.merges = [];
+      },
+    };
+    return {
+      refused: names.map((name) => ({ name, ...stored(changes[name]) })),
+      admitted: Object.entries(admitted).map(([name, change]) => ({ name, ...stored(change) })),
+    };
+  }, { read: REPOSITORY_READ, flow: ENGINEERING, names: cases.map(([name]) => name) });
+  for (const [index, [name, reason]] of cases.entries()) {
+    assertHolds(result.refused[index], { name, refusal: `${head} ${reason}.${rebuild}`, flow: null }, name);
+  }
+  for (const entry of result.admitted) {
+    assert.equal(entry.refusal, '', entry.name);
+    assert.deepEqual(entry.flow, entry.evidence, entry.name);
+  }
+});
+
+// existing behaviour
+test("a card's time off the Project is held in no Status and counts as waiting in Cycle Time: calculation", () => {
+  const { computeFlowFromTransitions } = freshPage(['computeFlowFromTransitions']);
+  // A delivered rejoin through the same flow engine: committed into Building on 07-02, removed
+  // on 07-04, back in Building on 08-09 and Done on 08-12. By hand: Cycle Time 07-02 → 08-12 is
+  // 41 days; Active Time is 2 days before the removal plus 3 after the re-add, 5 days; the 36 days
+  // off the Project are the waiting, and Flow Efficiency is 5 / 41.
+  const delivered = evaluate(() => {
+    const catOf = (s) => (({ Ready: 'todo', Building: 'active', Done: 'done' })[s]);
+    const f = computeFlowFromTransitions([
+      { from: '', to: 'Ready', at: '2026-07-01T09:00:00Z' },
+      { from: 'Ready', to: 'Building', at: '2026-07-02T09:00:00Z' },
+      { from: 'Building', to: '', at: '2026-07-04T09:00:00Z' },
+      { from: '', to: 'Building', at: '2026-08-09T09:00:00Z' },
+      { from: 'Building', to: 'Done', at: '2026-08-12T09:00:00Z' },
+    ], {
+      created: '2026-07-01T09:00:00Z', end: '2026-08-12T09:00:00Z', now: '2026-08-12T09:00:00Z',
+      catOf: catOf, currentStatus: 'Done', // the map names its categories as plain strings
+    });
+    return { cycleMs: f.cycleMs, activeMs: f.activeMs, flowEfficiency: f.flowEfficiency };
+  });
+  const DAY_MS = 86_400_000;
+  assert.equal(delivered.cycleMs, 41 * DAY_MS);
+  assert.equal(delivered.activeMs, 5 * DAY_MS);
+  assert.equal(delivered.cycleMs - delivered.activeMs, 36 * DAY_MS);
+  closeTo(delivered.flowEfficiency, 5 / 41, 10);
+});
+
+// existing behaviour
+test('GitHub cancellation follows the approved close-reason and label precedence: calculation', () => {
+  const { state, isCancelled } = loadProject(CANCELLATION_READ, ['isCancelled']);
+  const matrix = evaluate(() => {
+    const base = state.rows[0];
+    return [
+      { github: { state: 'OPEN', stateReason: 'NOT_PLANNED' }, labels: ['wontfix'] },
+      { github: { state: null, stateReason: 'COMPLETED' }, labels: ['wontfix'] },
+      { github: { state: 'CLOSED', stateReason: null }, labels: ['wontfix'] },
+      { github: { state: 'CLOSED', stateReason: 'REOPENED' }, labels: ['invalid'] },
+      { github: null, labels: ['wontfix'], resolution: '' },
+    ].map(patch => isCancelled({ ...base, ...patch })); // github: null stands for a row with no GitHub source
+  });
+  assert.deepEqual(matrix, [true, false, true, true, false]);
+});
+
+// existing behaviour
+test('a not-planned or duplicate issue added to the board after closing is never described as delivered: calculation', () => {
+  const { state, isDiscarded, isAbandoned, isCompleted, isCancelled } = loadProject(ADDED_CLOSED_REASONS_READ,
+    ['isDiscarded', 'isAbandoned', 'isCompleted', 'isCancelled']);
+  assert.deepEqual(evaluate(() => {
+    const row = (n) => state.rows.find((r) => r.key.endsWith(`#${n}`));
+    return {
+      1317: { discarded: isDiscarded(row(1317)), abandoned: isAbandoned(row(1317)) },
+      1318: { completed: isCompleted(row(1318)), cancelled: isCancelled(row(1318)) },
+    };
+  }), {
+    1317: { discarded: true, abandoned: false },
+    1318: { completed: false, cancelled: true },
+  });
 });

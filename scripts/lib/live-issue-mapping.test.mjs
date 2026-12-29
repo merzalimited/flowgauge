@@ -2,31 +2,58 @@ import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import vm from 'node:vm';
+import { loadPage, pageSource } from './page-source.mjs';
+import { closeTo } from './test-numbers.mjs';
+
+process.env.TZ = 'Europe/London';
 
 // Pieces in the build's concatenation order: 02c supplies _toMs, 02g and 03b the workflow checks the board seed is held to,
-// 02h isGithubRow and 07 the blocked episode id.
-const source = ['02c-transition-flow', '02f-date-calculations', '02g-workflow-classification', '02h-normalized-issues', '03b-settings-restoration',
-  '00a-live-issue-mapping', '07-breakdown'].map(name => readFileSync(resolve(`src/script/${name}.js`), 'utf8')).join('\n');
+// 02h isGithubRow, 03c the import route and 07 the blocked episode id.
+const source = pageSource([
+  '02c-transition-flow', '02f-date-calculations', '02g-workflow-classification', '02h-normalized-issues',
+  '03b-settings-restoration', '03c-dataset-exchange', '00a-live-issue-mapping', '07-breakdown',
+]);
+// detectInputFormat reads the page's `state` global; a test that needs it sets its own on this sandbox.
+const sandbox = {};
 const { jiraFlagsToBlockedIntervals, jiraIsFlagItem, jiraLinksToDependencies, blockedEpisodeId, jiraChangelogToTransitions,
   jiraIssueToCsvRow, getBlockedTime, jiraResolveFlagFieldId, jiraBoardConfigToShape, deriveBoardWorkflowDefinition,
-  validateWorkflowDefinition, deriveStatusCategoriesFromStages } = vm.runInNewContext(
-  `${source}\n;({ jiraFlagsToBlockedIntervals, jiraIsFlagItem, jiraLinksToDependencies, blockedEpisodeId, jiraChangelogToTransitions, jiraIssueToCsvRow, getBlockedTime, jiraResolveFlagFieldId, jiraBoardConfigToShape, deriveBoardWorkflowDefinition, validateWorkflowDefinition, deriveStatusCategoriesFromStages })`,
-);
+  validateWorkflowDefinition, deriveStatusCategoriesFromStages, detectInputFormat, JIRA_LIVE_COLUMNS } = loadPage(source, [
+  'jiraFlagsToBlockedIntervals', 'jiraIsFlagItem', 'jiraLinksToDependencies', 'blockedEpisodeId',
+  'jiraChangelogToTransitions', 'jiraIssueToCsvRow', 'getBlockedTime', 'jiraResolveFlagFieldId',
+  'jiraBoardConfigToShape', 'deriveBoardWorkflowDefinition', 'validateWorkflowDefinition',
+  'deriveStatusCategoriesFromStages', 'detectInputFormat', 'JIRA_LIVE_COLUMNS',
+], sandbox).page;
 
 // Results cross the vm boundary, so each is cloned into this realm before it is compared.
-const run = (fn, ...args) => structuredClone(fn(...args));
-// Playwright's toBeCloseTo(x, n): the difference is under 10 ** -n / 2.
-const closeTo = (actual, expected, digits = 2) => assert.ok(Math.abs(actual - expected) < 10 ** -digits / 2, `${actual} is not close to ${expected}`);
+
 const fixtureJson = name => JSON.parse(readFileSync(resolve('fixtures', name), 'utf8'));
 
 // Live-pull PURE adapters (00a-live-issue-mapping.js). The Flag
 // shape used here is the one Jira returns
 // (fixtures/jira_flag_changelog_shape.json): fieldId 'customfield_10021', label
 // 'Flagged' (NOT 'Flag'), toString 'Impediment' (on) / '' (off).
-// (browser wiring: tests/live-connect-adapters.spec.ts)
 describe('Live-connect pure adapters', () => {
   // --- jiraFlagsToBlockedIntervals ------------------------------------------
+
+  // Create-flagged and NEVER changed: a flag set on the create screen and never cleared emits
+  // ZERO Flagged changelog entries, so reconstruction sees nothing — but the CURRENT flag is on. The
+  // 6th arg (currentFlag, from issue.fields.flagged) recovers the creation->cap block. Without it the
+  // item reads 0 blocked while showing as currently flagged.
+  test('created-flagged with NO changelog events at all: currentFlag recovers the creation->now block', () => {
+    const D = (m, d) => new Date(Date.UTC(2025, m - 1, d)).toISOString();
+    const created = D(1, 2);            // created flagged on Jan2, never changed
+    const noEvents = [];                // empty changelog — no flag history at all
+    const withFlag = structuredClone(jiraFlagsToBlockedIntervals(noEvents, null, Date.UTC(2025, 0, 12), created, undefined, true));
+    const withoutFlag = structuredClone(jiraFlagsToBlockedIntervals(noEvents, null, Date.UTC(2025, 0, 12), created, undefined, false));
+    // Current flag ON + no events => synthesize creation(Jan2) -> now(Jan12) = 10 days, still open.
+    assert.equal(withFlag.timesBlocked, 1);
+    closeTo(withFlag.totalBlockedDays, 10, 5);
+    assert.equal(withFlag.currentlyFlagged, true);
+    // Current flag OFF + no events => genuinely never blocked; no synthesis (mutation that drops the
+    // currentFlag guard would wrongly fabricate a block here => red).
+    assert.equal(withoutFlag.timesBlocked, 0);
+    closeTo(withoutFlag.totalBlockedDays, 0, 5);
+  });
 
   test('blocked intervals: one add->remove pair = one interval of the right length', () => {
     const D = (m, d) => new Date(Date.UTC(2025, m - 1, d)).toISOString();
@@ -34,7 +61,7 @@ describe('Live-connect pure adapters', () => {
       { created: D(1, 2), items: [{ field: 'Flagged', fieldId: 'customfield_10021', toString: 'Impediment' }] },
       { created: D(1, 5), items: [{ field: 'Flagged', fieldId: 'customfield_10021', toString: '' }] },
     ];
-    const r = run(jiraFlagsToBlockedIntervals, histories, null, Date.UTC(2025, 0, 10));
+    const r = structuredClone(jiraFlagsToBlockedIntervals(histories, null, Date.UTC(2025, 0, 10)));
     assert.equal(r.available, true);
     assert.equal(r.timesBlocked, 1);
     closeTo(r.totalBlockedDays, 3, 5); // Jan2 -> Jan5
@@ -49,7 +76,7 @@ describe('Live-connect pure adapters', () => {
       { created: D(1, 8), items: [{ fieldId: 'customfield_10021', toString: 'Impediment' }] },
       { created: D(1, 9), items: [{ fieldId: 'customfield_10021', toString: '' }] },
     ];
-    const r = run(jiraFlagsToBlockedIntervals, histories, null, Date.UTC(2025, 0, 20));
+    const r = structuredClone(jiraFlagsToBlockedIntervals(histories, null, Date.UTC(2025, 0, 20)));
     assert.equal(r.timesBlocked, 2);
     closeTo(r.totalBlockedDays, 3, 5); // 2 + 1
   });
@@ -57,7 +84,7 @@ describe('Live-connect pure adapters', () => {
   test('open block on a WIP item closes at now (still currently flagged)', () => {
     const D = (m, d) => new Date(Date.UTC(2025, m - 1, d)).toISOString();
     const histories = [{ created: D(1, 2), items: [{ fieldId: 'customfield_10021', toString: 'Impediment' }] }];
-    const r = run(jiraFlagsToBlockedIntervals, histories, null, Date.UTC(2025, 0, 12));
+    const r = structuredClone(jiraFlagsToBlockedIntervals(histories, null, Date.UTC(2025, 0, 12)));
     assert.equal(r.timesBlocked, 1);
     closeTo(r.totalBlockedDays, 10, 5); // Jan2 -> now(Jan12)
     assert.equal(r.currentlyFlagged, true);
@@ -74,7 +101,7 @@ describe('Live-connect pure adapters', () => {
       // Re-flagged AFTER the Jan 10 completion: currentlyFlagged, but the span is clamped to zero and not recorded.
       { created: D(1, 20), items: [{ fieldId: 'customfield_10021', toString: 'Impediment' }] },
     ];
-    const r = run(jiraFlagsToBlockedIntervals, histories, Date.UTC(2025, 0, 10), Date.UTC(2025, 0, 25));
+    const r = structuredClone(jiraFlagsToBlockedIntervals(histories, Date.UTC(2025, 0, 10), Date.UTC(2025, 0, 25)));
     assert.equal(r.currentlyFlagged, true);
     assert.equal(r.intervals.length, 1);
     assert.equal(r.intervals[0].open, false);   // closed by a flag remove: marked false, never left for position to decide
@@ -84,7 +111,7 @@ describe('Live-connect pure adapters', () => {
     const D = (m, d) => new Date(Date.UTC(2025, m - 1, d)).toISOString();
     // flagged Jan3, never explicitly cleared; item completed Jan5; page opened Jan30
     const histories = [{ created: D(1, 3), items: [{ fieldId: 'customfield_10021', toString: 'Impediment' }] }];
-    const r = run(jiraFlagsToBlockedIntervals, histories, Date.UTC(2025, 0, 5), Date.UTC(2025, 0, 30));
+    const r = structuredClone(jiraFlagsToBlockedIntervals(histories, Date.UTC(2025, 0, 5), Date.UTC(2025, 0, 30)));
     // Clamped at completion (Jan5), NOT now (Jan30): 2 days, not 27. Mutation that
     // drops the issueEnd clamp makes this ~27 -> red.
     closeTo(r.totalBlockedDays, 2, 5);
@@ -97,7 +124,7 @@ describe('Live-connect pure adapters', () => {
       { created: D(1, 10), items: [{ fieldId: 'customfield_10021', toString: 'Impediment' }] },
       { created: D(1, 15), items: [{ fieldId: 'customfield_10021', toString: '' }] },
     ];
-    const r = run(jiraFlagsToBlockedIntervals, histories, Date.UTC(2025, 0, 5), Date.UTC(2025, 0, 30));
+    const r = structuredClone(jiraFlagsToBlockedIntervals(histories, Date.UTC(2025, 0, 5), Date.UTC(2025, 0, 30)));
     // The interval clamps to start>end and is dropped — no 0-duration phantom episode.
     // Without the end>openStart guard, timesBlocked would wrongly be 1.
     assert.equal(r.timesBlocked, 0);
@@ -112,8 +139,8 @@ describe('Live-connect pure adapters', () => {
       { created: D(1, 5), items: [{ fieldId: 'customfield_10021', toString: '' }] },
     ];
     const danglingH = [{ created: D(1, 5), items: [{ fieldId: 'customfield_10021', toString: '' }] }]; // remove, no open
-    const doubleAdd = run(jiraFlagsToBlockedIntervals, doubleAddH, null, Date.UTC(2025, 0, 20));
-    const danglingRemove = run(jiraFlagsToBlockedIntervals, danglingH, null, Date.UTC(2025, 0, 20));
+    const doubleAdd = structuredClone(jiraFlagsToBlockedIntervals(doubleAddH, null, Date.UTC(2025, 0, 20)));
+    const danglingRemove = structuredClone(jiraFlagsToBlockedIntervals(danglingH, null, Date.UTC(2025, 0, 20)));
     assert.equal(doubleAdd.timesBlocked, 1);            // not 2 — the redundant add is ignored
     closeTo(doubleAdd.totalBlockedDays, 3, 5); // Jan2 -> Jan5
     assert.equal(danglingRemove.timesBlocked, 0);       // nothing to close
@@ -132,7 +159,7 @@ describe('Live-connect pure adapters', () => {
       { created: D(1, 5), items: [{ field: 'Flagged', fieldId: 'customfield_10021', from: '[10019]', fromString: 'Impediment', to: '', toString: '' }] },
     ];
     const created = D(1, 2); // issue created flagged on Jan2
-    const r = run(jiraFlagsToBlockedIntervals, histories, null, Date.UTC(2025, 0, 10), created);
+    const r = structuredClone(jiraFlagsToBlockedIntervals(histories, null, Date.UTC(2025, 0, 10), created));
     // Block runs creation(Jan2) -> first clear(Jan5) = 3 days. Without the synthesis the
     // lone clear is dropped -> timesBlocked 0 -> red.
     assert.equal(r.timesBlocked, 1);
@@ -148,8 +175,8 @@ describe('Live-connect pure adapters', () => {
     // With a real prior-flagged clear but the legacy 3-arg call (no creation anchor),
     // behaviour is unchanged: nothing to synthesize from.
     const withFrom = [{ created: D(1, 5), items: [{ fieldId: 'customfield_10021', from: '[10019]', fromString: 'Impediment', to: '', toString: '' }] }];
-    const noFromInfo = run(jiraFlagsToBlockedIntervals, noFrom, null, Date.UTC(2025, 0, 10), D(1, 2));
-    const omittedCreation = run(jiraFlagsToBlockedIntervals, withFrom, null, Date.UTC(2025, 0, 10));
+    const noFromInfo = structuredClone(jiraFlagsToBlockedIntervals(noFrom, null, Date.UTC(2025, 0, 10), D(1, 2)));
+    const omittedCreation = structuredClone(jiraFlagsToBlockedIntervals(withFrom, null, Date.UTC(2025, 0, 10)));
     assert.equal(noFromInfo.timesBlocked, 0);       // no prior-flagged signal -> not created-flagged
     assert.equal(omittedCreation.timesBlocked, 0);  // legacy 3-arg call unchanged (no anchor)
   });
@@ -161,7 +188,7 @@ describe('Live-connect pure adapters', () => {
       { created: D(1, 8), items: [{ fieldId: 'customfield_10021', from: null, fromString: null, to: '[10019]', toString: 'Impediment' }] }, // re-flag
       { created: D(1, 9), items: [{ fieldId: 'customfield_10021', from: '[10019]', fromString: 'Impediment', to: '', toString: '' }] }, // clear again
     ];
-    const r = run(jiraFlagsToBlockedIntervals, histories, null, Date.UTC(2025, 0, 20), D(1, 2));
+    const r = structuredClone(jiraFlagsToBlockedIntervals(histories, null, Date.UTC(2025, 0, 20), D(1, 2)));
     assert.equal(r.timesBlocked, 2);               // [Jan2->Jan5] + [Jan8->Jan9]
     closeTo(r.totalBlockedDays, 4, 5); // 3 + 1
   });
@@ -177,8 +204,8 @@ describe('Live-connect pure adapters', () => {
       { created: '2026-02-08T00:00:00.000Z', items: [{ field: 'Flag', toString: 'Impediment' }] },
       { created: '2026-02-10T00:00:00.000Z', items: [{ field: 'Flag', toString: '' }] },
     ];
-    const flagged = run(jiraFlagsToBlockedIntervals, jiraH, null, Date.parse('2026-04-01T00:00:00Z'));
-    const labelOnly = run(jiraFlagsToBlockedIntervals, labelH, null, Date.parse('2026-03-01T00:00:00Z'));
+    const flagged = structuredClone(jiraFlagsToBlockedIntervals(jiraH, null, Date.parse('2026-04-01T00:00:00Z')));
+    const labelOnly = structuredClone(jiraFlagsToBlockedIntervals(labelH, null, Date.parse('2026-03-01T00:00:00Z')));
     assert.equal(flagged.timesBlocked, 1);
     assert.ok(flagged.totalBlockedDays > 21); // ~21.08 days
     assert.ok(flagged.totalBlockedDays < 22);
@@ -201,9 +228,9 @@ describe('Live-connect pure adapters', () => {
       { created: D(1, 5), items: [{ field: 'Markiert', fieldId: 'customfield_10300', toString: '' }] },
     ];
     // 5th arg = resolved flag field id
-    const resolved = run(jiraFlagsToBlockedIntervals, histories, null, Date.UTC(2025, 0, 10), undefined, 'customfield_10300');
+    const resolved = structuredClone(jiraFlagsToBlockedIntervals(histories, null, Date.UTC(2025, 0, 10), undefined, 'customfield_10300'));
     // no resolved id → default, which misses this tenant
-    const defaultId = run(jiraFlagsToBlockedIntervals, histories, null, Date.UTC(2025, 0, 10));
+    const defaultId = structuredClone(jiraFlagsToBlockedIntervals(histories, null, Date.UTC(2025, 0, 10)));
     // With the resolved id threaded, the block is recovered (Jan2 -> Jan5 = 3d).
     assert.equal(resolved.timesBlocked, 1);
     closeTo(resolved.totalBlockedDays, 3, 5);
@@ -233,17 +260,17 @@ describe('Live-connect pure adapters', () => {
   // would swap blocker and blocked (fixture case 3).
   test('issue links conform to the shared fixture: only inward blocking-type links become dependencies', () => {
     const fixture = fixtureJson('issue_links_conformance.json');
-    const out = run(jiraLinksToDependencies, fixture.flattened);
+    const out = structuredClone(jiraLinksToDependencies(fixture.flattened));
     assert.deepEqual(out, fixture.dependencies);
   });
 
   test('issue links: a missing or non-array field is null (unavailable), an empty array is zero links', () => {
     const out = {
-      absent: run(jiraLinksToDependencies, undefined),
-      nul: run(jiraLinksToDependencies, null),
-      string: run(jiraLinksToDependencies, 'nope'),
-      empty: run(jiraLinksToDependencies, []),
-      junk: run(jiraLinksToDependencies, [null, 42, { direction: 'inward', inward: 'is blocked by' }, { direction: 'inward', inward: 'is blocked by', key: 'OK-1' }]),
+      absent: structuredClone(jiraLinksToDependencies(undefined)),
+      nul: structuredClone(jiraLinksToDependencies(null)),
+      string: structuredClone(jiraLinksToDependencies('nope')),
+      empty: structuredClone(jiraLinksToDependencies([])),
+      junk: structuredClone(jiraLinksToDependencies([null, 42, { direction: 'inward', inward: 'is blocked by' }, { direction: 'inward', inward: 'is blocked by', key: 'OK-1' }])),
     };
     assert.equal(out.absent, null);
     assert.equal(out.nul, null);
@@ -261,7 +288,7 @@ describe('Live-connect pure adapters', () => {
     const createFlagged = [{ created: D(1, 5), items: [{ field: 'Flagged', fieldId: 'customfield_10021', fromString: 'Impediment', toString: '' }] }];
     const later = [{ created: D(1, 8), items: [{ field: 'Flagged', fieldId: 'customfield_10021', toString: 'Impediment' }] }];
     const id = (h, created) => {
-      const b = run(jiraFlagsToBlockedIntervals, h, null, Date.UTC(2025, 0, 12), created);
+      const b = structuredClone(jiraFlagsToBlockedIntervals(h, null, Date.UTC(2025, 0, 12), created));
       return b.intervals.map(iv => blockedEpisodeId('TEAM-1', iv.start));
     };
     const out = {
@@ -286,7 +313,7 @@ describe('Live-connect pure adapters', () => {
         { field: 'assignee', toString: 'Ann' },                                     // must be filtered out
       ] },
     ];
-    const t = run(jiraChangelogToTransitions, histories);
+    const t = structuredClone(jiraChangelogToTransitions(histories));
     assert.equal(t.length, 2);                          // 2 status items, the Flag + assignee dropped
     // sorted: Jan10 first
     assert.equal(t[0].from, 'To Do');
@@ -301,7 +328,7 @@ describe('Live-connect pure adapters', () => {
 
   test('zero-transition issue emits a single blank-transition row', () => {
     const issue = { key: 'TEAM-9', fields: { status: 'To Do', created: '2025-01-01T00:00:00Z', flagged: false }, changelog: { histories: [] } };
-    const rows = run(jiraIssueToCsvRow, issue);
+    const rows = structuredClone(jiraIssueToCsvRow(issue));
     assert.equal(rows.length, 1);
     assert.equal(rows[0]['Issue key'], 'TEAM-9');
     assert.equal(rows[0]['Status Transition.date'], '');               // blank -> buildTransitionRows yields empty timeline
@@ -312,14 +339,46 @@ describe('Live-connect pure adapters', () => {
 
   test('getBlockedTime returns the blocked map only when present, else null', () => {
     const out = {
-      withBlocked: run(getBlockedTime, { flow: { blocked: { available: true, totalBlockedDays: 5, timesBlocked: 2 } } }),
-      noBlocked: run(getBlockedTime, { flow: {} }),
-      noFlow: run(getBlockedTime, {}),
+      withBlocked: structuredClone(getBlockedTime({ flow: { blocked: { available: true, totalBlockedDays: 5, timesBlocked: 2 } } })),
+      noBlocked: structuredClone(getBlockedTime({ flow: {} })),
+      noFlow: structuredClone(getBlockedTime({})),
     };
     assert.equal(out.withBlocked.totalBlockedDays, 5);
     assert.equal(out.withBlocked.timesBlocked, 2);
     assert.equal(out.noBlocked, null);
     assert.equal(out.noFlow, null);
+  });
+
+  test('issue->csv rows carry the transition columns AND make detectInputFormat route to transitions', () => {
+    const issue = {
+      key: 'TEAM-1',
+      fields: { summary: 'S', issuetype: 'Story', status: 'Done', statusCategory: 'Done', priority: 'High', assignee: 'Ann', reporter: 'Bob', project: 'TEAM', labels: ['backend', 'api'], resolutiondate: '2025-01-20T00:00:00Z', created: '2025-01-01T00:00:00Z', flagged: true },
+      changelog: { histories: [
+        { created: '2025-01-10T00:00:00Z', author: { displayName: 'Ann' }, items: [{ field: 'status', fromString: 'To Do', toString: 'In Progress' }] },
+        { created: '2025-01-20T00:00:00Z', author: { displayName: 'Bob' }, items: [{ field: 'status', fromString: 'In Progress', toString: 'Done' }] },
+      ] },
+    };
+    const rows = structuredClone(jiraIssueToCsvRow(issue));
+    // Route detection keys on state.columns — prove the emitted column names are load-bearing.
+    sandbox.state = { columns: JIRA_LIVE_COLUMNS };
+    const detected = detectInputFormat();
+    // Mutate a required column name off-contract -> must fall back to snapshot.
+    sandbox.state.columns = JIRA_LIVE_COLUMNS.map(c => (c === 'Status Transition.from' ? 'transitionFrom' : c));
+    const detectedAfterRename = detectInputFormat();
+    assert.equal(rows.length, 2);                                     // one row per status transition
+    assert.equal(rows[0]['Issue key'], 'TEAM-1');
+    assert.equal(rows[0]['Custom field (Flagged)'], 'Impediment');    // current flag carried -> norm.flagged
+    // Field parity with the CSV path (filters + Label breakdown + item detail).
+    assert.equal(rows[0]['Priority'], 'High');
+    assert.equal(rows[0]['Assignee'], 'Ann');
+    assert.equal(rows[0]['Reporter'], 'Bob');
+    assert.equal(rows[0]['Project key'], 'TEAM');
+    assert.equal(rows[0]['Labels'], 'backend');                       // each label its own column...
+    assert.equal(rows[0]['Labels_1'], 'api');                         // ...so collectMultiValue('Labels') -> ['backend','api']
+    assert.equal(rows[0]['Status Transition.from'], 'To Do');
+    assert.equal(rows[1]['Status Transition.to'], 'Done');
+    assert.equal(detected, 'transitions');                            // the column bridge works
+    assert.equal(detectedAfterRename, 'snapshot');                    // ...and is load-bearing
   });
 
   // --- jiraResolveFlagFieldId (match by NAME, not a hardcoded id) ---
@@ -379,7 +438,7 @@ describe('Live-connect board-config adapters', () => {
         ] },
       ],
     };
-    const shape = run(jiraBoardConfigToShape, raw);
+    const shape = structuredClone(jiraBoardConfigToShape(raw));
     assert.deepEqual(shape.columns.map(c => c.name), ['To Do', 'In Progress', 'Done', 'Design']);
     assert.deepEqual(shape.columns[2].statusNames, ['Done']);          // 999 dropped (no resolvable name)
     assert.deepEqual(shape.columns[3].statusNames, ['Ready for Design']);   // empty column resolves its status
@@ -393,6 +452,33 @@ describe('Live-connect board-config adapters', () => {
   });
 
   // --- deriveBoardWorkflowDefinition ----------------------------------------
+  test('a changelog-only status is interleaved at its visit-rank position, not appended after Done', () => {
+    const columns = [
+      { name: 'To Do', statusNames: ['To Do'] },
+      { name: 'In Progress', statusNames: ['In Progress'] },
+      { name: 'Done', statusNames: ['Done'] },
+    ];
+    const nameCategory = { 'To Do': 'todo', 'In Progress': 'active', 'Done': 'done' };
+    // 'Selected for Development' is a renamed/removed column: in issue history, not on the
+    // current board. detected = board statuses PLUS the off-board status.
+    const detected = ['To Do', 'In Progress', 'Done', 'Selected for Development'];
+    // Changelog visit rank (lower = earlier): it historically sat BETWEEN To Do and In Progress.
+    const rank = { 'To Do': 0, 'Selected for Development': 1, 'In Progress': 2, 'Done': 3 };
+    const def = structuredClone(deriveBoardWorkflowDefinition(columns, nameCategory, detected, rank));
+    const out = {
+      order: def.stages.map(s => s.statuses[0]),
+      partitions: validateWorkflowDefinition(def, detected),
+      selIdx: def.stages.findIndex(s => s.statuses.includes('Selected for Development')),
+      doneIdx: def.stages.findIndex(s => s.statuses.includes('Done')),
+    };
+    assert.equal(out.partitions, true);   // still an exact partition (no blanks, no inference fallback)
+    // Interleaved at its true spot (after To Do, before In Progress), NOT appended after Done.
+    assert.deepEqual(out.order, ['To Do', 'Selected for Development', 'In Progress', 'Done']);
+    // The CFD-load-bearing invariant: the off-board status sits BEFORE Done in stage order
+    // (the buggy append-after-Done would put it last → selIdx > doneIdx → flat band below Done).
+    assert.ok(out.selIdx < out.doneIdx);
+  });
+
   test('builds an exact partition: board order, empty columns kept, orphans appended', () => {
     const columns = [
       { name: 'To Do', statusNames: ['To Do'] },
@@ -403,7 +489,7 @@ describe('Live-connect board-config adapters', () => {
     const nameCategory = { 'To Do': 'todo', 'Ready for Review': 'active', 'In Review': 'active', 'Ready for Design': 'todo', 'Done': 'done' };
     // detected = the board statuses (augmented) PLUS a retired status not on the board.
     const detected = ['To Do', 'Ready for Review', 'In Review', 'Ready for Design', 'Done', 'Legacy Status'];
-    const def = run(deriveBoardWorkflowDefinition, columns, nameCategory, detected);
+    const def = structuredClone(deriveBoardWorkflowDefinition(columns, nameCategory, detected));
     const out = {
       order: def.stages.map(s => s.name),
       statuses: def.stages.map(s => s.statuses),
@@ -436,7 +522,7 @@ describe('Live-connect board-config adapters', () => {
     // (a late-visited queue) — raw-rank ordering would push it BELOW Done; the category clamp
     // must keep a non-done status above Done so it can't pin items in the CFD.
     const rank = { 'To Do': 0, 'In Progress': 1, 'Done': 2, 'Awaiting Sign-off': 5 };
-    const def = run(deriveBoardWorkflowDefinition, columns, nameCategory, detected, rank);
+    const def = structuredClone(deriveBoardWorkflowDefinition(columns, nameCategory, detected, rank));
     const out = {
       order: def.stages.map(s => s.statuses[0]),
       partitions: validateWorkflowDefinition(def, detected),
@@ -462,7 +548,7 @@ describe('Live-connect board-config adapters', () => {
     // raw-rank ordering, drop it ABOVE the active stage; the clamp keeps it in the done region
     // (after the active stages), so the CFD's outcome bands stay after active work.
     const rank = { 'To Do': 0, 'Released': 1, 'In Progress': 2, 'Done': 3 };
-    const def = run(deriveBoardWorkflowDefinition, columns, nameCategory, detected, rank);
+    const def = structuredClone(deriveBoardWorkflowDefinition(columns, nameCategory, detected, rank));
     const out = {
       order: def.stages.map(s => s.statuses[0]),
       partitions: validateWorkflowDefinition(def, detected),
@@ -480,7 +566,7 @@ describe('Live-connect board-config adapters', () => {
     const columns = [{ name: 'In Review', statusNames: ['Reviewing', 'Approved'] }];
     const nameCategory = { 'Reviewing': 'active', 'Approved': 'done' };   // mixed!
     const detected = ['Reviewing', 'Approved'];
-    const def = run(deriveBoardWorkflowDefinition, columns, nameCategory, detected);
+    const def = structuredClone(deriveBoardWorkflowDefinition(columns, nameCategory, detected));
     const out = {
       nStages: def.stages.length,
       cats: deriveStatusCategoriesFromStages(def),
@@ -499,7 +585,7 @@ describe('Live-connect board-config adapters', () => {
     ];
     const nameCategory = { 'Shared': 'active', 'A-only': 'active', 'B-only': 'active' };
     const detected = ['Shared', 'A-only', 'B-only'];
-    const def = run(deriveBoardWorkflowDefinition, columns, nameCategory, detected);
+    const def = structuredClone(deriveBoardWorkflowDefinition(columns, nameCategory, detected));
     const colA = def.stages.find(s => s.name === 'Col A');
     const colB = def.stages.find(s => s.name === 'Col B');
     const out = {

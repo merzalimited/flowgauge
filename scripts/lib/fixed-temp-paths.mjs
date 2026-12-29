@@ -1,5 +1,4 @@
-// fixed-temp-paths.mjs — the guard that finds a fixed /tmp path in a test source. It is kept out of
-// repo-invariants.mjs because the Windows hook lane loads that module with no packages installed.
+// fixed-temp-paths.mjs — the guard that finds a fixed /tmp path in a test source.
 
 import { stripTypeScriptTypes } from 'node:module';
 import { parse, tokenize } from 'espree';

@@ -5,12 +5,13 @@
 // `{"requestId","outputTokens"}` line per record in `usage-telemetry.jsonl` beside the usage file,
 // and discards every other attribute, the identity ones included, before anything is written.
 //
-// The listener is open only while the usage store is ready and Recording is On: from launch when
-// both hold, after each successful regenerate, and after Recording is set back to On. Every 2 s it
-// checks for the store; once the store is gone it closes the socket. A pause closes it before it
-// is acknowledged. The listener never deletes the spool; only Delete usage data does
-// (`usage/delete.rs`). It serves one connection at a time, each within a 5 s deadline, and accepts
-// only a Content-Length-framed, uncompressed JSON POST to /v1/logs addressed to this port.
+// The listener is open only while the usage store is ready and Recording is On, and never starts
+// while a delete is in force: from launch when all hold, after each successful regenerate, and
+// after Recording is set back to On. Every 2 s it checks for the store; once the store is gone it
+// closes the socket. A pause closes it before it is acknowledged. The listener never deletes the
+// spool; only Delete usage data does (`usage/delete.rs`). It serves one connection at a time, each
+// within a 5 s deadline, and accepts only a Content-Length-framed, uncompressed JSON POST to
+// /v1/logs addressed to this port.
 
 use std::collections::HashSet;
 use std::fs::{self, OpenOptions};
@@ -28,7 +29,7 @@ use serde_json::Value;
 use crate::json_lines::json_line;
 use crate::sync::lock_field;
 use crate::time::epoch_ms;
-use crate::usage::{recording, store_ready, RecordingState, MAX_VIEW_COUNT};
+use crate::usage::{deletion_in_force, recording, store_ready, RecordingState, MAX_VIEW_COUNT};
 
 const TELEMETRY_ADDR: SocketAddrV4 = SocketAddrV4::new(Ipv4Addr::LOCALHOST, 14318);
 pub(crate) const SPOOL_FILE: &str = "usage-telemetry.jsonl";
@@ -146,6 +147,9 @@ impl TelemetryListener {
         if self.state.load(Ordering::SeqCst) == LISTENING {
             return;
         }
+        if deletion_in_force(data_dir) {
+            return;
+        }
         // Nonblocking, so the accept loop can check the store and Recording between connections.
         match bind().and_then(|listener| listener.set_nonblocking(true).map(|()| listener)) {
             Ok(listener) => {
@@ -182,15 +186,23 @@ impl TelemetryListener {
     }
 
     // Appends the export's well-formed api_request records to the spool. The spool lock is waited
-    // on until the connection's deadline; a refusal after that counts the records `dropped`.
-    fn accept(&self, data_dir: &Path, export: ExportLogsRequest, deadline: Instant) -> Reply {
+    // on until the connection's deadline, as `now` tells the time, pausing through `wait` between
+    // tries; a refusal after that counts the records `dropped`.
+    fn accept(
+        &self,
+        data_dir: &Path,
+        export: ExportLogsRequest,
+        deadline: Instant,
+        now: impl Fn() -> Instant,
+        wait: impl FnMut(Duration),
+    ) -> Reply {
         let (records, rejected) = spool_records(export);
         self.rejected.fetch_add(rejected, Ordering::SeqCst);
         if records.is_empty() {
             return Reply::Accepted;
         }
         let count = records.len() as u64;
-        let Some(_spool) = lock_until(&self.spool, deadline) else {
+        let Some(_spool) = lock_until(&self.spool, deadline, now, wait) else {
             self.dropped.fetch_add(count, Ordering::SeqCst);
             return Reply::Unavailable;
         };
@@ -342,7 +354,14 @@ fn serve_connection(
     // (see listen_for_callback).
     let _ = stream.set_nonblocking(false);
     let _ = stream.set_write_timeout(Some(WRITE_TIMEOUT));
-    let reply = answer(&mut stream, data_dir, telemetry, deadline)?;
+    let reply = answer(
+        &mut stream,
+        data_dir,
+        telemetry,
+        deadline,
+        Instant::now,
+        thread::sleep,
+    )?;
     if stream.write_all(reply.response().as_bytes()).is_ok() {
         // Reads on until the client closes, within the same deadline: request bytes left unread
         // would turn the close into a reset that can discard the reply before the client reads it.
@@ -360,6 +379,8 @@ fn answer(
     data_dir: &Path,
     telemetry: &TelemetryListener,
     deadline: Instant,
+    now: impl Fn() -> Instant,
+    wait: impl FnMut(Duration),
 ) -> Option<Reply> {
     let mut bytes = Vec::new();
     let head_end = loop {
@@ -382,7 +403,7 @@ fn answer(
         read_more(stream, &mut bytes, deadline)?;
     }
     Some(match serde_json::from_slice(&bytes[head_end..body_end]) {
-        Ok(export) => telemetry.accept(data_dir, export, deadline),
+        Ok(export) => telemetry.accept(data_dir, export, deadline, now, wait),
         Err(_) => Reply::BadRequest,
     })
 }
@@ -498,17 +519,22 @@ fn read_more(stream: &mut TcpStream, bytes: &mut Vec<u8>, deadline: Instant) -> 
 }
 
 // std's Mutex has no timed lock, so the wait polls. A poisoned lock guards no data.
-fn lock_until(lock: &Mutex<()>, deadline: Instant) -> Option<MutexGuard<'_, ()>> {
+fn lock_until(
+    lock: &Mutex<()>,
+    deadline: Instant,
+    now: impl Fn() -> Instant,
+    mut wait: impl FnMut(Duration),
+) -> Option<MutexGuard<'_, ()>> {
     loop {
         match lock.try_lock() {
             Ok(guard) => return Some(guard),
             Err(TryLockError::Poisoned(poisoned)) => return Some(poisoned.into_inner()),
             Err(TryLockError::WouldBlock) => {
-                let left = deadline.saturating_duration_since(Instant::now());
+                let left = deadline.saturating_duration_since(now());
                 if left.is_zero() {
                     return None;
                 }
-                thread::sleep(left.min(LOCK_POLL));
+                wait(left.min(LOCK_POLL));
             }
         }
     }

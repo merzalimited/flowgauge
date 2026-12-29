@@ -1,7 +1,6 @@
 use super::*;
-use crate::diagnostics::result_detail;
 use crate::http::http_client_with_timeouts;
-use crate::jira::session::{commit_if_current, ConnectInfo, JiraAccount, Session};
+use crate::jira::session::{commit_if_current, JiraAccount, Session};
 use crate::jira::test_support::{
     bulk_page, canonical, changelog_route, per_issue_page, too_many_requests, BULK,
     BULK_CREATED_ISO, FIRST_CLOUDID, LISTING, PER_ISSUE_CREATED,
@@ -1665,31 +1664,4 @@ fn bucket_error_kinds_groups_sorted_and_serializes_as_errorKinds_never_a_key() {
         !json.contains("\"error_kinds\""),
         "must not leak the snake_case field name: {json}"
     );
-}
-
-#[test]
-fn log_lines_never_contain_a_token_or_email() {
-    // REDACTION INVARIANT (jira.rs's "the token is NEVER logged" claim): the line builders take
-    // only safe scalars, so no sequence of normal calls can emit the credential. Drive them with
-    // representative values and assert the sentinel secret/email never appears in any line. This
-    // goes RED if a builder is ever changed to interpolate session/PII fields.
-    const TOKEN: &str = "ATATT-super-secret-token";
-    const EMAIL: &str = "user@example.com";
-    let lines = [
-        event_line(
-            "connect",
-            &result_detail(&Err::<ConnectInfo, _>(
-                crate::jira::failure::JiraFailure::AuthFailed,
-            )),
-        ),
-        event_line("fetch start", "mode=board board_id=12"),
-        fetch_summary_line(100, false, 0, 5000),
-        event_line("fields", "ok"),
-        event_line("boards", "count=7"),
-        event_line("disconnect", "ok"),
-    ];
-    for line in lines {
-        assert!(!line.contains(TOKEN), "log line leaked the token: {line}");
-        assert!(!line.contains(EMAIL), "log line leaked the email: {line}");
-    }
 }

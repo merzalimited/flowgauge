@@ -175,7 +175,7 @@ function filtersDrawerHtml() {
       <div class="filters-drawer-header">
         <span class="controls-summary-left">
           <span class="controls-title">Filters &amp; Settings</span>
-          <button class="btn btn-ghost btn-icon info-btn" data-tip="Work-item filters change delivery views. Parent items always use the full loaded dataset. Hover each (i) for details; click one to pin it open." data-coach-guide="filters" data-coach-link="Understand Filters and Settings → Coach" type="button" aria-label="About Filters and Settings"></button>
+          <button class="btn btn-ghost btn-icon info-btn" data-tip="Work-item filters change delivery views. Epics always use the full loaded dataset. Hover each (i) for details; click one to pin it open." data-coach-guide="filters" data-coach-link="Understand Filters and Settings → Coach" type="button" aria-label="About Filters and Settings"></button>
         </span>
         <button class="btn btn-icon" id="filtersClose" type="button" aria-label="Close filters">${icon('close')}</button>
       </div>
@@ -286,15 +286,6 @@ function nowTabHtml() {
   // or a centred "unavailable" placeholder when the TiS coverage is
   // below the availability threshold.
   //
-  // Quality / BUGS cluster. Moved here from the always-visible KPI row
-  // (overview-first restructure): two full charts above the tab strip
-  // pushed the tab nav ~2000px down the page, so headline KPIs and the
-  // first flow chart never shared a screen. Keeps the .kpi-cluster
-  // classes so the quality-* CSS and the drill-down wiring carry over
-  // unchanged. The chart cells start EMPTY — renderQualityKPIs()
-  // injects the canvases via its restore guards (bugSnapshotInnerHTML /
-  // bugFlowInnerHTML), then renderBugChart / renderBugStatusChart draw
-  // onto them; all three run in refresh()'s 'now' branch.
   return html`    <div class="tab-pane active" data-tab-pane="now">
       <div class="grid">
         <div class="card grid-full" id="throughputCard">
@@ -379,23 +370,54 @@ function nowTabHtml() {
         </div>
 
         <div class="kpi-cluster grid-full" data-group="quality">
-          <div class="kpi-group-label">Quality</div>
-          <div class="quality-signals" id="qualitySignals"></div>
-          <div class="kpi-group">
-            <div class="quality-stats" id="bugCardStats"></div>
-            <div class="quality-chart-wrap" id="bugCardSnapshot"></div>
-            <div class="quality-chart-wrap" id="bugCardBody"></div>
+          <div class="quality-heading">
+            <div class="kpi-group-label">Quality</div>
+            <span class="card-subtitle" id="qualityScope"></span>
+            <button class="btn btn-ghost" type="button" data-kpi-action="quality-coverage">Data coverage</button>
           </div>
+          <div class="kpi-group">
+            <div class="quality-chart-wrap" id="bugCardBody"></div>
+            <div id="qualitySignals"><div class="quality-stats" id="bugCardStats"></div></div>
+          </div>
+          <div id="qualitySnapshotStore" hidden><div class="quality-chart-wrap" id="bugCardSnapshot"></div></div>
         </div>
         ${state.githubRepository || state.githubProject ? html`
+        <section class="grid-full engineering-flow" id="engineeringFlow" aria-labelledby="engineeringTitle">
+          <div class="engineering-heading">
+            <h2 class="card-title" id="engineeringTitle">Engineering flow</h2>
+            <select class="engineering-repository-select" id="reviewResponseRepository" aria-label="Repository shown" hidden></select>
+            <button class="btn btn-ghost" type="button" data-inspect="reviewResponseCard" hidden>Review coverage</button>
+          </div>
+          <div class="engineering-strip">
+            ${engineeringAction('reviewResponseCard', 'Review response time')}
+            ${engineeringAction('review-rounds', 'Review rounds')}
+            ${engineeringAction('ci-failures', 'CI before green')}
+            ${engineeringAction('reverts', 'Reverts')}
+          </div>
+          <div class="engineering-heading" id="productionHeading">
+            <h2 class="card-title">Production delivery (DORA)</h2>
+            <select class="engineering-repository-select" id="deploymentFrequencyRepository" aria-label="Repository shown" hidden></select>
+          </div>
+          <div class="engineering-production" id="productionGrid">
+            ${engineeringAction('deploymentFrequencyCard', 'Deployment frequency')}
+            ${engineeringAction('changeLeadCard', 'Change lead time')}
+            ${engineeringAction('changeFailureCard', 'Change failure rate')}
+            ${engineeringAction('recoveryCard', 'Failed deployment recovery')}
+          </div>
+          <div class="engineering-rest" id="productionRest">
+            <h2 class="engineering-label" id="productionStatus"></h2>
+            <button class="btn btn-ghost" type="button" data-inspect="productionInfo">What turns DORA on</button>
+          </div>
+        </section>
+        <div id="engineeringEvidence" hidden>
+          <div id="productionInfo" class="card-empty">A recorded GitHub production deployment activates production delivery, even if it has not succeeded. Deploy to a production environment, then reload the source. Mark it as production in GitHub or name the environment production.</div>
+          <div id="changeFailureCard" class="card-empty">Change failure rate is not yet measured. It needs evidence of which production deployments required immediate intervention. Reverts and failed checks alone cannot tell us that.</div>
+          <div id="recoveryCard" class="card-empty">Failed deployment recovery is not yet measured. It needs the time of each production failure and the time service was restored. A later successful deployment alone cannot establish recovery.</div>
         <div class="card" id="reviewResponseCard">
           <div class="card-header">
             <div>
               <h3 class="card-title">Review Response Time <button class="btn btn-ghost btn-icon info-btn" data-tip="${"Review response time runs from when a pull request is ready for review (when it opened, or left draft) to its first submitted review by someone other than its author. Bot reviews, the author's own reviews and conversation comments do not count. Automation that reviews from an ordinary user account, not a bot account, counts as a person. A review shows when someone responded, not when they started reading. This is separate from the Lead Time and Cycle Time of work items."}" type="button" aria-label="How to read the Review Response Time chart"></button></h3>
               <div class="card-subtitle">Time from ready for review to the first review by someone other than the author</div>
-            </div>
-            <div class="card-header-controls">
-              <select class="engineering-repository-select" id="reviewResponseRepository" aria-label="Repository shown" hidden></select>
             </div>
           </div>
           <div class="card-body">
@@ -415,9 +437,6 @@ function nowTabHtml() {
               <h3 class="card-title">Change Lead Time <button class="btn btn-ghost btn-icon info-btn" data-tip="${"Time from each commit to the first successful production deployment that shipped it, the DORA (DevOps Research and Assessment) measure. Only pull requests whose exact merge commit was deployed are timed: when one deployment ships several merges, the earlier ones are left out, which can move the figure either way. Commits dated after their deployment are left out, not counted as zero. In a date range, deployed pull requests count by deployment date, the rest by merge date, and those waiting to deploy at any date. Separate from work-item Lead Time, Cycle Time and Review Response Time."}" type="button" aria-label="How to read the Change Lead Time chart"></button></h3>
               <div class="card-subtitle">Time from a commit to the production deployment that shipped it</div>
             </div>
-            <div class="card-header-controls">
-              <select class="engineering-repository-select" id="changeLeadRepository" aria-label="Repository shown" hidden></select>
-            </div>
           </div>
           <div class="card-body">
             <div class="diagnostic-takeaway" id="changeLeadTakeaway" hidden></div>
@@ -436,9 +455,6 @@ function nowTabHtml() {
               <h3 class="card-title">Deployment Frequency <button class="btn btn-ghost btn-icon info-btn" data-tip="${"The number of production deployments that succeeded each week, the DORA (DevOps Research and Assessment) measure, shown for one repository at a time. Each production deployment counts once, in the week of its first success; a redeploy counts again, and a deployment that never succeeded isn't counted. Weeks start on Monday, in local time. Separate from Change Lead Time, which times each commit to the deployment that shipped it."}" type="button" aria-label="How to read the Deployment Frequency chart"></button></h3>
               <div class="card-subtitle">Successful production deployments per week</div>
             </div>
-            <div class="card-header-controls">
-              <select class="engineering-repository-select" id="deploymentFrequencyRepository" aria-label="Repository shown" hidden></select>
-            </div>
           </div>
           <div class="card-body">
             <div class="chart-wrap flow-bar-frame">
@@ -451,11 +467,15 @@ function nowTabHtml() {
             <div class="chart-footnote" id="deploymentFrequencyFootnote" hidden></div>
             <div class="quality-review-list" id="deploymentFrequencyRecords" role="region" aria-label="Production deployments per repository" tabindex="0" hidden><ul></ul></div>
           </div>
+        </div>
         </div>` : ''}
         <div class="card grid-full" id="parentItemsCard">
           <div class="card-header">
             <div>
-              <h3 class="card-title">Parent items <button class="btn btn-ghost btn-icon info-btn" data-tip="${PARENT_ITEMS_TIP}" type="button" aria-label="About Parent items"></button></h3>
+              <div class="epic-card-heading">
+                <h3 class="card-title">Epics</h3>
+                <button class="btn btn-ghost btn-icon info-btn" data-tip="${EPICS_TIP}" data-coach-guide="filters" data-coach-link="Understand Filters and Settings → Coach" type="button" aria-label="About Epics"></button>
+              </div>
               <div class="card-subtitle">Progress, elapsed time and finish forecasts from directly linked loaded children</div>
             </div>
           </div>
@@ -762,6 +782,7 @@ function readStoredTab() {
 }
 
 function renderDashboard() {
+  if (document.querySelector('#detailPanel .engineering-inspector')) closeItemDetail();
   closeBreakdownMenu();
   state._headlineDetail = null;
   /** @type {HTMLElement} */ (document.getElementById('emptyState')).style.display = 'none';
@@ -839,8 +860,9 @@ function persistLayout() {
 function wireTabStrip() {
   /** @type {NodeListOf<HTMLElement>} */ (document.querySelectorAll('.tab-strip button')).forEach(btn => {
     btn.addEventListener('click', () => {
-      const changed = btn.dataset.tab !== state.activeTab;
-      switchTab(/** @type {string} */ (btn.dataset.tab));
+      const tab = /** @type {string} */ (btn.dataset.tab);
+      const changed = tab !== state.activeTab;
+      switchTab(tab);
       if (changed) window.scrollTo({ top: 0, behavior: 'instant' });
     });
   });
@@ -851,14 +873,16 @@ function wireTabStrip() {
 function switchTab(tab) {
   state.activeTab = tab;
   try { localStorage.setItem('flowDash.activeTab', tab); } catch (e) { /* localStorage unavailable */ }
-  applyActiveTab();
+  applyActiveTab(true);
 }
 
 // Apply state.activeTab to the DOM: highlight the right tab button, show the
 // right pane, and re-trigger Chart.js's resize on any charts in the newly-visible
 // pane (otherwise charts that were display:none during their parent's render
 // can have 0-width canvases until something else triggers a resize).
-function applyActiveTab() {
+// `byReader` is a tab the reader picked, not one restored or re-applied.
+function applyActiveTab(byReader = false) {
+  const hasBoard = document.body.classList.contains('has-data');
   /** @type {NodeListOf<HTMLElement>} */ (document.querySelectorAll('.tab-strip button')).forEach(b => {
     const on = b.dataset.tab === state.activeTab;
     b.classList.toggle('active', on);
@@ -871,9 +895,11 @@ function applyActiveTab() {
     i.classList.toggle('active', i.dataset.tabIntro === state.activeTab);
   });
   // The Usage tab owns the Usage view's lifecycle: showing it reads the usage file, and
-  // leaving it releases the read data and keeps the filter choices.
-  if (state.activeTab === 'usage') {
-    if (!state.usage.open) usageActivate();
+  // leaving it releases the read data and keeps the filter choices. With no board the start
+  // screen shows instead, and the picked tab waits for the next board.
+  if (state.activeTab === 'usage' && hasBoard) {
+    if (!state.usage.open) usageActivate(byReader);
+    else if (byReader) usageReaderOpened();
     return;
   }
   if (state.usage.open) usageDeactivate(false);
@@ -882,7 +908,7 @@ function applyActiveTab() {
   // first switch onto a tab is what mounts its charts; repeat switches morph
   // or no-op via upsertChart). An ejected board keeps its rows but not has-data,
   // and its charts stay unbuilt.
-  if (state.rows && state.rows.length > 0 && document.body.classList.contains('has-data')) {
+  if (state.rows && state.rows.length > 0 && hasBoard) {
     refresh();
     return;
   }
@@ -900,9 +926,8 @@ function applyActiveTab() {
 // `hidden` attribute and the toggle's aria-expanded, which turns the chevron in CSS. Called
 // after every renderDashboard() rebuild (fresh markup always starts closed) and
 // from the toggle's own click handler. The sampling strip + histogram canvases
-// inside the fold body sit at zero size while `hidden`; Chart.js's own
-// ResizeObserver sizes them on the open transition (no manual resize needed —
-// mc-evidence-fold.spec.ts pins the non-zero-after-open invariant).
+// inside the fold body sit at zero size while `hidden`; the toggle's click sizes
+// them through playChartRise, and Chart.js's own ResizeObserver covers a rebuild.
 function applyMCEvidenceOpen() {
   const body = document.getElementById('mcEvidenceBody');
   const toggle = document.getElementById('mcEvidenceToggle');
@@ -1224,6 +1249,7 @@ function attachControlListeners() {
   document.getElementById('mcEvidenceToggle')?.addEventListener('click', () => {
     state.mcEvidenceOpen = !state.mcEvidenceOpen;
     applyMCEvidenceOpen();
+    if (state.mcEvidenceOpen) ['mcThroughputStrip', 'throughputHist'].forEach(playChartRise);
   });
   // MC sampling-basis brush controls: the keyboard-operable presets + reset that
   // sit alongside the drag (the drag is the primary control; these are the a11y

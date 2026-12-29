@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
-import vm from 'node:vm';
+import { loadPage, pageSource, usageReferenceEngineSource } from './page-source.mjs';
 
 // ── the parity corpus ─────────────────────────────────────────────────────────
 // src-tauri/fixtures/usage_summary_parity.json holds hand-written cases: a usage file's lines in store order, the
@@ -18,13 +18,12 @@ import vm from 'node:vm';
 // Pieces in the build's concatenation order, as scripts/lib/usage-join.test.mjs loads them, then the reference engine
 // (tests/_usage-reference-engine.js), which holds the JavaScript engine the page no longer runs. The engine's "All"
 // filter is its own Symbol; PAGE_FILTER_ALL is the page's, which the page's usageSummaryQuery reads.
-const source = ['00-saved-github', '01d-usage-prices', '01e-usage-model', '02c-transition-flow', '05b-throughput-pool', '06d-parent-items']
-  .map(name => readFileSync(resolve(`src/script/${name}.js`), 'utf8')).join('\n');
-const engine = readFileSync(resolve('tests/_usage-reference-engine.js'), 'utf8');
+const source = pageSource(['00-saved-github', '01d-usage-prices', '01e-usage-model', '02c-transition-flow', '05b-throughput-pool', '06d-parent-items']);
 const { USAGE_PRICES, USAGE_FILTER_ALL, PAGE_FILTER_ALL, parseUsageJsonl, aggregateUsage, usageLocalDay, usageLocalDate, usageRowFacts, usageAnalyzePullRequests, joinUsageToWorkItems,
-  usageRankSessions, usageAllUnpriced, usageSessionDetail, usageBranchesInSelection, usageAllowanceDays, dailyByToolOf, sessionTurnsOf, usageSummaryQuery } = vm.runInNewContext(
-  `${source}\n${engine}\n;({ ...usageReferenceEngine(), PAGE_FILTER_ALL: USAGE_FILTER_ALL, usageLocalDay, usageLocalDate, usageAllUnpriced, usageSummaryQuery })`,
-);
+  usageRankSessions, usageAllUnpriced, usageSessionDetail, usageBranchesInSelection, usageAllowanceDays, dailyByToolOf, sessionTurnsOf, usageSummaryQuery } = loadPage(
+  `${source}\n${usageReferenceEngineSource()}`,
+  ['...usageReferenceEngine()', 'PAGE_FILTER_ALL: USAGE_FILTER_ALL', 'usageLocalDay', 'usageLocalDate', 'usageAllUnpriced', 'usageSummaryQuery'],
+).page;
 
 const CORPUS = JSON.parse(readFileSync(resolve('src-tauri', 'fixtures', 'usage_summary_parity.json'), 'utf8'));
 const HOUR = 3_600_000;
@@ -376,8 +375,7 @@ test("parity answers equal the JavaScript usage engine's in each case's time zon
 // (the first Turn, the first allowance reading, the range and the pull requests) to two days after the latest (the last Turn, the last
 // reading, the range, the pull requests and now). The page's functions are looked up where the test calls them, so an absent one fails alone.
 test("usageZoneTable holds the zone's offset at both span ends and each change to the millisecond", () => {
-  const page = vm.createContext({});
-  vm.runInContext(source, page);
+  const { page } = loadPage(source, ['usageZoneTable', 'USAGE_FILTER_ALL', 'usageSummaryQuery']);
   const DAY = 24 * HOUR;
   const OFF_HOUR = 17 * 60 * 1000 + 1;
   const at = (iso) => Date.parse(iso);
@@ -393,7 +391,7 @@ test("usageZoneTable holds the zone's offset at both span ends and each change t
     // The span starts and ends off the hour, so the hourly walk straddles each change and only the bisection finds it to the millisecond.
     const from = Math.min(reading, first) - 2 * DAY - OFF_HOUR;
     const to = Math.max(last, now) + 2 * DAY + OFF_HOUR;
-    const table = vm.runInContext('usageZoneTable', page)(from, to);
+    const table = page.usageZoneTable(from, to);
     const within = (table, instant, message) => assert.strictEqual(tableOffset(table, instant), zoneOffset(instant), `${zone} ${message} ${new Date(instant).toISOString()}`);
     assert.ok(table[0].fromMs === 0 && table.every(({ fromMs }, i) => i === 0 || fromMs > table[i - 1].fromMs), `${zone} table starts at 0 and increases`);
     within(table, from, 'span start');
@@ -412,12 +410,12 @@ test("usageZoneTable holds the zone's offset at both span ends and each change t
 
     // The query spans the allowance reading and the Turn after now: its table holds the zone's offset at every hour from the first
     // reading to the last Turn.
-    const all = vm.runInContext('USAGE_FILTER_ALL', page);
+    const all = page.USAGE_FILTER_ALL;
     const selection = { range: { preset: '30d', from: null }, runtime: all, repo: all, branch: all, compare: { mode: 'off', from: null, to: null },
       costDay: null, session: null, workItemStartType: all };
     const extent = { displayName: null, turns: 2, allowanceByRuntime: [['codex', 1]], firstMs: first, lastMs: last, allowanceFirstMs: reading, allowanceLastMs: reading,
       runtimes: ['claude-code'], repositories: [], unattributedRepository: true };
-    const { query } = vm.runInContext('usageSummaryQuery', page)(selection, extent, new Date(now), { workItems: null, pullRequests: null });
+    const { query } = page.usageSummaryQuery(selection, extent, new Date(now), { workItems: null, pullRequests: null });
     for (let instant = reading; instant <= last; instant += HOUR) within(query.zone, instant, 'query hour');
   }
 });

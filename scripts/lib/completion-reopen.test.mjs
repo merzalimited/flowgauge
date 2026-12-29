@@ -1,14 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
-import vm from 'node:vm';
+import { loadPage, pageSource } from './page-source.mjs';
 
-const flowSource = readFileSync(resolve('src/script/02c-transition-flow.js'), 'utf8');
-const completionSource = readFileSync(resolve('src/script/02e-completion-reopen.js'), 'utf8');
-const { firstDoneEntryMs, countReopensFromDone } = vm.runInNewContext(
-  `${flowSource}\n${completionSource}\n;({ firstDoneEntryMs, countReopensFromDone })`,
-);
+const source = pageSource(['02c-transition-flow', '02e-completion-reopen']);
+const { firstDoneEntryMs, countReopensFromDone } = loadPage(
+  source, ['firstDoneEntryMs', 'countReopensFromDone'],
+).page;
 
 test('firstDoneEntryMs: reopen → FIRST Done entry, born-done → created, never/zero → null', () => {
   const D = (m, d) => Date.UTC(2025, m - 1, d);

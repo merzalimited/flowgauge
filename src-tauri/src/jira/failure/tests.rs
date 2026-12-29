@@ -38,6 +38,10 @@ fn expected(failure: JiraFailure) -> (serde_json::Value, &'static str) {
             json!({ "kind": "oauth-renewal-unavailable" }),
             "oauth-renewal-unavailable",
         ),
+        JiraFailure::OauthNotConfigured => (
+            json!({ "kind": "oauth-not-configured" }),
+            "oauth-not-configured",
+        ),
         JiraFailure::RngFailed => (json!({ "kind": "rng-failed" }), "rng-failed"),
         JiraFailure::PortInUse => (json!({ "kind": "port-in-use" }), "port-in-use"),
         JiraFailure::BrowserOpenFailed => (
@@ -188,6 +192,7 @@ fn every_kind_serialises_and_logs_as_pinned() {
         JiraFailure::OauthRenewalAuthFailed,
         JiraFailure::OauthRenewalNetwork,
         JiraFailure::OauthRenewalUnavailable,
+        JiraFailure::OauthNotConfigured,
         JiraFailure::RngFailed,
         JiraFailure::PortInUse,
         JiraFailure::BrowserOpenFailed,

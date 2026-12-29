@@ -87,16 +87,19 @@ const MAX_PERIOD_BUCKETS = 1000;
 /**
  * @param {readonly number[]} sortedKeys
  * @param {unknown} period
+ * @param {boolean} [exactWeeks] count the calendar weeks in the span, so the cap and `.dropped` are exact
  * @returns {Date[] & {dropped?: number}}
  */
-function gapFilledPeriodAxis(sortedKeys, period) {
+function gapFilledPeriodAxis(sortedKeys, period, exactWeeks = false) {
   if (!sortedKeys || sortedKeys.length === 0) return [];
   const stepDays = period === 'day' ? 1 : 7;
   const firstKey = sortedKeys[0];
   const lastKey = sortedKeys[sortedKeys.length - 1];
   // ms-division only SIZES the window (approximate across DST); the forward walk
-  // below is the source of truth for the actual dates.
-  const spanPeriods = Math.floor((lastKey - firstKey) / (stepDays * MS_PER_DAY)) + 1;
+  // below is the source of truth for the actual dates. Week keys are local midnights,
+  // so a clock shift is far below half a week and rounding counts the weeks exactly.
+  const toWhole = exactWeeks ? Math.round : Math.floor;
+  const spanPeriods = toWhole((lastKey - firstKey) / (stepDays * MS_PER_DAY)) + 1;
   let dropped = 0;
   let cursor = new Date(firstKey);
   if (spanPeriods > MAX_PERIOD_BUCKETS) {

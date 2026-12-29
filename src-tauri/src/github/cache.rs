@@ -104,7 +104,8 @@ impl CiCache {
             | CiEvidence::Capped
             | CiEvidence::Unreadable
             | CiEvidence::BudgetExhausted { .. }
-            | CiEvidence::NotRead => return false,
+            | CiEvidence::NotRead
+            | CiEvidence::OutsideWindow { .. } => return false,
         };
         self.entries.insert(
             id.to_string(),

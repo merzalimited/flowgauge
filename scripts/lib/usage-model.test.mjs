@@ -3,27 +3,24 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
-import vm from 'node:vm';
+import { loadPage, pageSource, usageReferenceEngineSource } from './page-source.mjs';
+import { closeTo } from './test-numbers.mjs';
 
 process.env.TZ = 'UTC';
 
 // Pieces in the build's concatenation order, then the reference engine (tests/_usage-reference-engine.js), which
 // holds the pricing and aggregation the page no longer runs.
-const source = ['00-saved-github', '01d-usage-prices', '01e-usage-model', '02c-transition-flow', '02d-percentiles', '05b-throughput-pool']
-  .map(name => readFileSync(resolve(`src/script/${name}.js`), 'utf8')).join('\n');
-const engine = readFileSync(resolve('tests/_usage-reference-engine.js'), 'utf8');
-// One context, so the prototype check below reads the same realm the model ran in. TextEncoder is Node's own
-// WHATWG Encoding API, the same one the browser supplies, handed in because a bare context has no globals.
-const context = vm.createContext({ TextEncoder });
-const { USAGE_PRICES, parseUsageJsonl, priceTurn, aggregateUsage, usageAnalyzePullRequests, usageRankSessions, usageSessionDetail, usageRangeBounds, usageCostPeriods, usageRowFacts, USAGE_FILTER_ALL, usageFigureChange, usageChangeBasis, usageTokensProcessed, usageLowerBoundReasons, USAGE_CODEX_ALIASES, USAGE_ANTIGRAVITY_MODELS, USAGE_UNPRICED_REASONS, USAGE_CLAUDE_LONG_CONTEXT, USAGE_OPENAI_LONG_CONTEXT } = vm.runInContext(
-  `${source}\n${engine}\n;({ ...usageReferenceEngine(), usageRangeBounds, usageCostPeriods, usageFigureChange, usageChangeBasis, usageTokensProcessed, usageLowerBoundReasons, USAGE_CODEX_ALIASES, USAGE_UNPRICED_REASONS, USAGE_OPENAI_LONG_CONTEXT })`,
-  context,
+const source = pageSource(['00-saved-github', '01d-usage-prices', '01e-usage-model', '02c-transition-flow', '02d-percentiles', '05b-throughput-pool']);
+// One context, so the prototype check below reads the same realm the model ran in: `pageObject` makes a plain object there.
+// TextEncoder is Node's own WHATWG Encoding API, the same one the browser supplies, handed in because a bare context has no globals.
+const { context, page: { USAGE_PRICES, parseUsageJsonl, priceTurn, aggregateUsage, usageAnalyzePullRequests, usageRankSessions, usageSessionDetail, usageRangeBounds, usageCostPeriods, usageRowFacts, USAGE_FILTER_ALL, usageFigureChange, usageChangeBasis, usageTokensProcessed, usageLowerBoundReasons, USAGE_CODEX_ALIASES, USAGE_ANTIGRAVITY_MODELS, USAGE_UNPRICED_REASONS, USAGE_CLAUDE_LONG_CONTEXT, USAGE_OPENAI_LONG_CONTEXT, pageObject } } = loadPage(
+  `${source}\n${usageReferenceEngineSource()}`,
+  ['...usageReferenceEngine()', 'usageRangeBounds', 'usageCostPeriods', 'usageFigureChange', 'usageChangeBasis', 'usageTokensProcessed', 'usageLowerBoundReasons', 'USAGE_CODEX_ALIASES', 'USAGE_UNPRICED_REASONS', 'USAGE_OPENAI_LONG_CONTEXT', 'pageObject: () => ({})'],
+  { TextEncoder },
 );
 // The delivery and overview metrics, read off the context's global object as the 01e functions land.
 const { usageSankeyDestinations, usageMergedTokenShare, usagePeakDay, usageDailyMergedCounts, usageTurnsPerPr, usageSessionPercentiles, usageMedianCycleHours, usagePrFacts, usagePrQuickPicks } = context;
 
-// Playwright's toBeCloseTo(x, n): the difference is under 10 ** -n / 2.
-const closeTo = (actual, expected, digits = 2, message) => assert.ok(Math.abs(actual - expected) < 10 ** -digits / 2, message ?? `${actual} is not close to ${expected}`);
 // A priced Turn's exact amount in billionths of a dollar: the sum of its class amounts.
 const exactTotal = ({ input, cacheRead, cacheWrite, output }) => input + cacheRead + cacheWrite + output;
 // Playwright's expect.arrayContaining: every expected element deep-equals some actual element.
@@ -31,7 +28,7 @@ const arrayContaining = (actual, expected) => {
   for (const element of expected) assert.ok(actual.some(candidate => isDeepStrictEqual(candidate, element)), `missing ${JSON.stringify(element)}`);
 };
 
-// ── usage pricing and aggregation (wiring: tests/usage-pricing.spec.ts) ───────
+// ── usage pricing and aggregation ─────────────────────────────────────────────
 // THE USAGE MODEL: the price table (src/script/01d-usage-prices.js) and the parser and
 // aggregator over the usage file (src/script/01e-usage-model.js). Every expected dollar figure is
 // hand-computed below from the rates in the price table (USD per million tokens), never read back
@@ -59,7 +56,7 @@ const arrayContaining = (actual, expected) => {
 //   gpt-5.6-luna 1/0.10/6 (07-09), then 0.20/0.02/1.20 (07-30)
 //   gpt-5.6-terra 2.50/0.25/15 (07-09), then 2/0.20/12 (07-30)
 //   gpt-5.6-sol 5/0.50/30 (07-09), then 4/0.40/20 (08-21), then 5/0.50/30 (12-01)
-//   gpt-6-astra 10/1/50 (09-03); gpt-6-sol 2/0.20/10 (09-22); gpt-6-luna 0.10/0.01/0.50 (09-22); gpt-6.1-sol 2/0.10/10 (09-29); gpt-6.1-terra 1/0.05/5 (10-26); gpt-6.2-astra 8/0.40/40 (11-17); gpt-6.2-sol 2/0.10/10 (11-17)
+//   gpt-6-astra 10/1/50 (09-03); gpt-6-sol 2/0.20/10 (09-22); gpt-6-luna 0.10/0.01/0.50 (09-22); gpt-6.1-sol 2/0.10/10 (09-29); gpt-6.1-terra 1/0.05/5 (10-26); gpt-6.2-astra 8/0.40/40 (11-17); gpt-6.2-sol 2/0.10/10 (11-17); gpt-6.3-astra 8/0.40/40 (12-11)
 //   codex-auto-review is gpt-5.4 from 2026-04-16 and gpt-5.6-luna from 2026-07-30; gpt-reserve has no price.
 // fixtures/usage-view/codex-epochs.jsonl: every epoch Turn is 100,000 input, 100,000 cached, 10,000 output and
 // 5,000 thinking at UTC noon, so its cost = 0.1 x input rate + 0.1 x cached rate + 0.01 x output rate.
@@ -117,7 +114,7 @@ function aggregateIn(text, range, today, repo, branch, extraSonnetEpoch = null, 
     byWeek: [...a.byWeek.entries()].map(([k, t]) => [ymd(new Date(k)), t.turns]),
     byMonth: [...a.byMonth.entries()].map(([k, t]) => [ymd(new Date(k)), t.turns]),
     tokensProcessed: a.tokensProcessed, cacheHitRatio: a.cacheHitRatio, averageCostPerDay: a.averageCostPerDay,
-    prototypeTouched: vm.runInContext('({}).turns !== undefined || ({}).cost !== undefined', context),
+    prototypeTouched: pageObject().turns !== undefined || pageObject().cost !== undefined,
   });
 }
 
@@ -222,8 +219,10 @@ describe('usage price table and pricing', () => {
     // Official pricing, model and launch pages supply independent USD per million token rates.
     // Claude prompts total 50K: 10K input/read/5m and 20K 1h, with 10K output; Codex keeps its 1M counts and free writes.
     const cases = [
-      // A 250K prompt (210K input), past the historical 200K premium threshold, still takes standard rates.
+      // 250K prompts (210K input), past the historical 200K premium threshold, still take standard rates.
       { runtime: 'claude-code', model: 'claude-mythos-5-2', release: '2026-11-09', counts: { inputTokens: 210_000 }, input: 1.68, cacheRead: 0.002, cacheWrite: 0.42, output: 0.4, total: 2.502 },
+      { runtime: 'claude-code', model: 'claude-opus-5-6', release: '2026-12-21', counts: { inputTokens: 210_000 }, input: 0.84, cacheRead: 0.002, cacheWrite: 0.21, output: 0.2, total: 1.252 },
+      { runtime: 'claude-code', model: 'claude-sonnet-5-6', release: '2026-12-21', counts: { inputTokens: 210_000 }, input: 0.42, cacheRead: 0.001, cacheWrite: 0.105, output: 0.1, total: 0.626 },
       { runtime: 'claude-code', model: 'claude-fable-5-2', release: '2026-11-09', input: 0.08, cacheRead: 0.002, cacheWrite: 0.42, output: 0.4, total: 0.902 },
       { runtime: 'claude-code', model: 'claude-mythos-5-1', release: '2026-09-01', input: 0.1, cacheRead: 0.0025, cacheWrite: 0.525, output: 0.5, total: 1.1275 },
       { runtime: 'claude-code', model: 'claude-mythos-5', release: '2026-06-09', input: 0.1, cacheRead: 0.01, cacheWrite: 0.525, output: 0.5, total: 1.135 },
@@ -477,6 +476,7 @@ describe('usage price table and pricing', () => {
       'gpt-6.1-terra@2026-10-25': 'before-first-epoch', 'gpt-6.1-terra@2026-10-26': 0.155,
       'gpt-6.2-astra@2026-11-16': 'before-first-epoch', 'gpt-6.2-astra@2026-11-17': 1.24,
       'gpt-6.2-sol@2026-11-16': 'before-first-epoch', 'gpt-6.2-sol@2026-11-17': 0.31,
+      'gpt-6.3-astra@2026-12-10': 'before-first-epoch', 'gpt-6.3-astra@2026-12-11': 1.24,
     };
     for (const [turnId, want] of Object.entries(expected)) {
       if (typeof want === 'string') assert.deepStrictEqual(priced[turnId], { unpriced: want }, turnId);
@@ -492,6 +492,11 @@ describe('usage price table and pricing', () => {
     closeTo(sol.input, 0.2, 12);
     closeTo(sol.cacheRead, 0.01, 12);
     closeTo(sol.output, 0.1, 12);
+    // gpt-6.3-astra on 12-11: 100,000 x 8 / 1e6 = 0.8, 100,000 x 0.40 / 1e6 = 0.04, 10,000 x 40 / 1e6 = 0.4.
+    const astra63 = priced['gpt-6.3-astra@2026-12-11'].byClass;
+    closeTo(astra63.input, 0.8, 12);
+    closeTo(astra63.cacheRead, 0.04, 12);
+    closeTo(astra63.output, 0.4, 12);
     // gpt-5.6-sol on 12-01, the restored Standard rate: 100,000 x 5 / 1e6 = 0.5, 100,000 x 0.50 / 1e6 = 0.05, 10,000 x 30 / 1e6 = 0.3.
     const restored = priced['gpt-5.6-sol@2026-12-01'].byClass;
     closeTo(restored.input, 0.5, 12);
@@ -526,12 +531,12 @@ describe('usage price table and pricing', () => {
     // Only long-context-null-cache is priced without its cache read, so it alone reads as missing a charged class.
     assert.strictEqual(a.total.unreportedCache, 1);
     // Every Turn but cache-write@2026-09-22.
-    assert.strictEqual(a.total.cacheWriteUnreported, 49);
-    // Sixteen day-befores of a first epoch, one auto-review Turn before the first mapping, one long-context-unknown.
-    assert.deepStrictEqual(a.total.unpriced, { count: 18, reasons: { 'unknown-model': 0, 'before-first-epoch': 16, 'before-first-mapping': 1, 'cache-write-ttl-unknown': 0, 'unknown-runtime': 0, 'long-context-unknown': 1 } });
+    assert.strictEqual(a.total.cacheWriteUnreported, 51);
+    // Seventeen day-befores of a first epoch, one auto-review Turn before the first mapping, one long-context-unknown.
+    assert.deepStrictEqual(a.total.unpriced, { count: 19, reasons: { 'unknown-model': 0, 'before-first-epoch': 17, 'before-first-mapping': 1, 'cache-write-ttl-unknown': 0, 'unknown-runtime': 0, 'long-context-unknown': 1 } });
     // 3 x 0.3325 + 0.425 + 0.1275 + 0.85 + (0.17 + 0.17 + 0.034) + (0.425 + 0.425 + 0.34) + (0.85 + 0.85 + 0.64 + 0.64 + 0.85)
-    //   + 1.6 + 0.32 + 0.016 + (0.425 + 0.425 + 0.034) + 0.32 + (0.102 + 0.0484 + 0.5075 + 0.138) + 0.31 + 0.155 + 1.24 + 0.31 = $13.7449
-    closeTo(a.total.cost, 13.7449, 12);
+    //   + 1.6 + 0.32 + 0.016 + (0.425 + 0.425 + 0.034) + 0.32 + (0.102 + 0.0484 + 0.5075 + 0.138) + 0.31 + 0.155 + 1.24 + 0.31 + 1.24 = $14.9849
+    closeTo(a.total.cost, 14.9849, 12);
   });
 
   test('a Codex prompt over 272,000 tokens on a long-context model is charged 2x input and cache read and 1.5x output', () => {
@@ -574,7 +579,7 @@ describe('usage price table and pricing', () => {
       'gpt-5-codex': [false], 'gpt-5.1-codex': [false], 'gpt-5.1-codex-mini': [false], 'gpt-5.1-codex-max': [false],
       'gpt-5.2': [false], 'gpt-5.2-codex': [false], 'gpt-5.3-codex': [false], 'gpt-5.4': [true], 'gpt-5.4-mini': [false], 'gpt-5.5': [true],
       'gpt-5.6-luna': [true, true], 'gpt-5.6-terra': [true, true], 'gpt-5.6-sol': [true, true, true],
-      'gpt-6-astra': [true], 'gpt-6-sol': [true], 'gpt-6-luna': [true], 'gpt-6.1-sol': [true], 'gpt-6.1-terra': [true], 'gpt-6.2-astra': [true], 'gpt-6.2-sol': [true],
+      'gpt-6-astra': [true], 'gpt-6-sol': [true], 'gpt-6-luna': [true], 'gpt-6.1-sol': [true], 'gpt-6.1-terra': [true], 'gpt-6.2-astra': [true], 'gpt-6.2-sol': [true], 'gpt-6.3-astra': [true],
     });
   });
 
@@ -694,21 +699,27 @@ describe('usage price table and pricing', () => {
 
 describe('usage aggregation', () => {
   test('the range bounds are local calendar days anchored to today', () => {
-    const bounds = (() => {
-      const ymd = (d) => d && `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-      const today = new Date(2026, 8, 23, 17, 45);
-      return ['7d', '9d', '30d', 'all', 'from'].map((preset) => {
-        const b = usageRangeBounds(preset, preset === 'from' ? new Date(2026, 8, 5) : null, today);
-        return [preset, ymd(b.start), ymd(b.end)];
-      });
-    })();
-    assert.deepStrictEqual(bounds, [
-      ['7d', '2026-09-17', '2026-09-23'],   // today and the six days before it
-      ['9d', '2026-09-15', '2026-09-23'],   // new behaviour: today and the eight days before it
-      ['30d', '2026-08-25', '2026-09-23'],  // Aug 25-31 (7) + Sep 1-23 (23) = 30 days
-      ['all', null, null],                  // resolved from the first and last usage day
-      ['from', '2026-09-05', '2026-09-23'],
-    ]);
+    // The clocks go forward on 2026-03-29, so a walk of fixed 24-hour days lands a day early.
+    try {
+      process.env.TZ = 'Europe/London';
+      const bounds = (() => {
+        const ymd = (d) => d && `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+        const today = new Date(2026, 3, 2, 17, 45);
+        return ['7d', '14d', '30d', 'all', 'from'].map((preset) => {
+          const b = usageRangeBounds(preset, preset === 'from' ? new Date(2026, 2, 15) : null, today);
+          return [preset, ymd(b.start), ymd(b.end)];
+        });
+      })();
+      assert.deepStrictEqual(bounds, [
+        ['7d', '2026-03-27', '2026-04-02'],   // today and the six days before it
+        ['14d', '2026-03-20', '2026-04-02'],  // today and the thirteen days before it
+        ['30d', '2026-03-04', '2026-04-02'],  // Mar 4-31 (28) + Apr 1-2 (2) = 30 days
+        ['all', null, null],                  // resolved from the first and last usage day
+        ['from', '2026-03-15', '2026-04-02'],
+      ]);
+    } finally {
+      process.env.TZ = 'UTC';
+    }
   });
 
   test('every day of the range is emitted, zero days included; figures follow the house definitions', () => {
@@ -1027,7 +1038,7 @@ describe('usage file parsing', () => {
       { header: { schema: 1, displayName: 'Test Person' }, rows: 7 },
       { header: { schema: 1, displayName: null }, rows: 0 },
       { header: { schema: 1, displayName: null }, rows: 2 },
-      { header: { schema: 1, displayName: null }, rows: 50 },
+      { header: { schema: 1, displayName: null }, rows: 52 },
       { header: { schema: 1, displayName: '<img id=xss-name src=x onerror=window.__xss=1>"><img id=xss-name-attr src=x onerror=window.__xss=1>' }, rows: 2 },
       { header: { schema: 1, displayName: null }, rows: 5 },
     ]);
@@ -1182,7 +1193,7 @@ test('start types are checked in the file text', () => {
   }
 });
 
-// ── held row facts are never reused stale (wiring: tests/usage-view.spec.ts) ──
+// ── held row facts are never reused stale (wiring: tests/usage-breakdowns.spec.ts) ──
 // Every Turn's dates and price are worked out once per rows array, price table and time zone. The oracle is
 // fixtures/usage-view/midnight.jsonl: two opus-5 Turns at 2026-09-01T14:30Z and 15:30Z, 100 in and 10 out, no
 // cache, so each is 100 x $5/M + 10 x $25/M = 0.0005 + 0.00025 = $0.00075 and the pair is $0.0015.
@@ -1347,7 +1358,6 @@ describe('usage sessions', () => {
   const sessionId = (n) => `0000000${n}-0000-4000-8000-00000000000${n}`;
   const at = (iso) => Date.parse(iso);
   // The model runs in the vm context, whose arrays are not this realm's, so deep equality reads a clone.
-  const plain = (value) => structuredClone(value);
   const select = (rows, repo = USAGE_FILTER_ALL, branch = USAGE_FILTER_ALL, runtime = USAGE_FILTER_ALL) => {
     const facts = usageRowFacts(rows, USAGE_PRICES);
     return aggregateUsage(rows, RANGE_30D, repo, branch, USAGE_PRICES, TODAY, runtime, facts);
@@ -1365,7 +1375,7 @@ describe('usage sessions', () => {
   test('sessions rank costliest first and wholly unpriced sessions last, each with its tools, repositories and first Turn', () => {
     const rows = rowsOf(fixture('basic.jsonl'));
     const { usage, ranked } = rank(rows);
-    assert.deepStrictEqual(plain(ranked.map((s) => s.sessionId)), [sessionId(1), sessionId(2), sessionId(3), sessionId(5)]);
+    assert.deepStrictEqual(structuredClone(ranked.map((s) => s.sessionId)), [sessionId(1), sessionId(2), sessionId(3), sessionId(5)]);
     assert.strictEqual(ranked.length, usage.total.sessions.size);
     ranked.forEach((s) => assert.strictEqual(s.tally, usage.sessionSelection.byId.get(s.sessionId).tally));
     const [s1, s2, s3, s5] = ranked.map((s) => ({ ...figures(s.tally), ...structuredClone({ runtimes: s.runtimes, repositories: s.repositories }), first: s.first }));
@@ -1376,7 +1386,7 @@ describe('usage sessions', () => {
     assert.deepStrictEqual([s2.turns, s2.tokens, s2.unreported, s2.runtimes, s2.repositories, s2.first], [2, 35000, 1, claude, new Set(['github.com/acme/app', null]), at('2026-09-12T09:00:00Z')]);
     assert.deepStrictEqual([s3.turns, s3.cost, s3.tokens, s3.repositories, s3.first], [1, 0, 600, new Set(['github.com/acme/api']), at('2026-09-13T08:00:00Z')]);
     assert.deepStrictEqual([s5.turns, s5.cost, s5.tokens, s5.repositories, s5.first], [1, 0, 450, new Set(['github.com/acme/app']), at('2026-09-14T10:00:00Z')]);
-    assert.deepStrictEqual(plain(ranked.map((s) => s.tally.unpriced.count)), [0, 0, 1, 1]);
+    assert.deepStrictEqual(structuredClone(ranked.map((s) => s.tally.unpriced.count)), [0, 0, 1, 1]);
 
     // A repository filter narrows the tools and repositories to the Turns that pass it, and the first Turn with them.
     const narrowed = rank(rows, 'github.com/acme/app').ranked.find((s) => s.sessionId === sessionId(2));
@@ -1399,12 +1409,12 @@ describe('usage sessions', () => {
       turn('zero-priced', {}),
       turn('unpriced', { model: 'claude-future-9', inputTokens: 500, repository: 'github.com/acme/api' }),
     ].join('\n'));
-    const ids = (ranked) => plain(ranked.map((s) => s.sessionId));
+    const ids = (ranked) => structuredClone(ranked.map((s) => s.sessionId));
     const everything = rank(rows);
     assert.deepStrictEqual(ids(everything.ranked), ['__proto__', 'A-session', 'B-session', 'A-later', 'zero-priced', 'unpriced']);
-    assert.deepStrictEqual(plain(everything.ranked.map((s) => s.tally.unpriced.count)), [0, 0, 0, 0, 0, 1]);
+    assert.deepStrictEqual(structuredClone(everything.ranked.map((s) => s.tally.unpriced.count)), [0, 0, 0, 0, 0, 1]);
     assert.deepStrictEqual(ids(rank(rows, 'github.com/acme/app').ranked), ['__proto__', 'A-session', 'B-session', 'A-later', 'zero-priced']);
-    assert.strictEqual(vm.runInContext('({}).turns', context), undefined);
+    assert.strictEqual(pageObject().turns, undefined);
   });
 
   test('one session splits its Turns by model, by local day with its first and last Turn, and by the work item each names', () => {
@@ -1431,7 +1441,7 @@ describe('usage sessions', () => {
     closeTo(byModel['claude-haiku-4-5-20251001'][1], 0.017, 6);
     assert.deepStrictEqual([byModel['claude-opus-5'][0], byModel['claude-sonnet-5'][0], byModel['claude-haiku-4-5-20251001'][0]], [1, 1, 1]);
 
-    assert.deepStrictEqual(plain(s1.days.map((d) => [ymd(d.day), d.tally.turns, d.first, d.last])), [
+    assert.deepStrictEqual(structuredClone(s1.days.map((d) => [ymd(d.day), d.tally.turns, d.first, d.last])), [
       ['2026-09-10', 2, at('2026-09-10T10:00:00Z'), at('2026-09-10T12:00:00Z')],
       ['2026-09-12', 1, at('2026-09-12T15:00:00Z'), at('2026-09-12T15:00:00Z')],
     ]);
@@ -1446,7 +1456,7 @@ describe('usage sessions', () => {
     closeTo(work['null'][1], 0.017, 6);
 
     const s2 = detail(rows, sessionId(2));
-    assert.deepStrictEqual(plain([...s2.byWorkItem.keys()]), ['PROJ-7']);
+    assert.deepStrictEqual(structuredClone([...s2.byWorkItem.keys()]), ['PROJ-7']);
     closeTo(s2.byWorkItem.get('PROJ-7').cost, 0.0245, 6);
     assert.deepStrictEqual([s2.byWorkItem.get('PROJ-7').turns, s2.byWorkItem.get('PROJ-7').unreportedCache], [1, 1]);
     // A filter that holds none of the session's Turns leaves nothing to split.
@@ -1455,7 +1465,7 @@ describe('usage sessions', () => {
   });
 });
 
-// ── cost per merged pull request (wiring: tests/usage-pull-requests.spec.ts) ──
+// ── cost per merged pull request (wiring: tests/usage-pull-request-cost.spec.ts) ──
 // fixtures/usage-view/pull-requests.jsonl, UTC. Each Turn is 1,000 input tokens of claude-opus-4-7 at $5 per
 // million = $0.005, except `mixed` (future-model, unpriced, output not recorded):
 //   #42 job/6 merged 09-11: before (09-01), during (09-10) and mixed = 3 Turns, $0.010, 1 unpriced, 1 output unrecorded
@@ -1975,4 +1985,18 @@ test('every Turn in the price conformance snapshot carries the JavaScript engine
     if (!isDeepStrictEqual(answer, turn.js)) mismatches.push(`Turn ${index}: the engine now answers ${JSON.stringify(answer)}`);
   });
   assert.ok(mismatches.length === 0, `${mismatches.length} Turns carry a stale JavaScript price:\n${mismatches.join('\n')}`);
+});
+
+// fixtures/usage-view/midnight.jsonl: two Turns at 2026-09-01T14:30Z and 15:30Z.
+// Asia/Tokyo is UTC+9: 23:30 on 1 Sept and 00:30 on 2 Sept.
+describe('usage days in Asia/Tokyo', () => {
+  test('a Turn after local midnight lands on the next day', () => {
+    try {
+      process.env.TZ = 'Asia/Tokyo';
+      const a = aggregateIn(fixture('midnight.jsonl'), { preset: 'all' }, [2026, 9, 23]);
+      assert.deepStrictEqual(a.days.map((d) => [d.day, d.turns]), [['2026-09-01', 1], ['2026-09-02', 1]]);
+    } finally {
+      process.env.TZ = 'UTC';
+    }
+  });
 });

@@ -25,12 +25,13 @@ async function withLiveLoadGuard(fn) {
   return await withLiveLoadResult(fn) !== null;
 }
 
-/** @template T @param {() => T} fn */
-async function withLiveLoadResult(fn) {
-  if (state.liveLoading) return null;
+/** @template T @param {() => T} fn @param {LiveBoardStartup} [startup] */
+async function withLiveLoadResult(fn, startup) {
+  if (state.liveLoading || (startup && !startup.current())) return null;
   state.liveLoading = true;
   githubSyncLoadBusy();
   const owner = ++state.liveLoadGuardToken;
+  startup?.acquired(owner);
   try {
     return { value: await fn() };
   } finally {
@@ -220,10 +221,13 @@ function liveLoadCommitted(outcome) {
  * @template Request
  * @param {LiveSource<Request>} source @param {Request} request @param {LiveSurface} surface @param {() => boolean} isCurrent
  * @param {boolean} [fresh] @param {SavedBoardReloadMode|null} [mode] @param {boolean} [allowSavedFallback]
+ * @param {LiveBoardStartup} [startup]
  * @returns {Promise<SavedBoardReloadOutcome>}
  */
-async function liveIngestOutcome(source, request, surface, isCurrent, fresh = false, mode = null, allowSavedFallback = true) {
+async function liveIngestOutcome(source, request, surface, isCurrent, fresh = false, mode = null, allowSavedFallback = true, startup) {
   if (!isCurrent()) return { kind: 'superseded' };
+  const savedPull = source.savedPull;
+  const replayAccount = (startup && savedPull?.currentAccountKey()) ?? null;
   const signInGeneration = source.signInGeneration && source.signInGeneration();
   const discardIfSuperseded = () => {
     if (isCurrent()) return false;
@@ -277,14 +281,27 @@ async function liveIngestOutcome(source, request, surface, isCurrent, fresh = fa
   // failure KIND exactly, so a real error that merely mentions "cancel" isn't swallowed as a user
   // cancel.
   if (state.liveCancelRequested || (failed && /** @type {LiveFailure|null|undefined} */ (failure)?.kind === 'cancelled')) {
+    if (startup) startup.cancelled = true;
     liveSetStatus(surface, source.copy.cancelled);
     return { kind: 'cancelled', sentence: source.copy.cancelled };
   }
   // A read that could not reach the source shows the copy of this board saved on this device instead, when
   // there is one under the signed-in account. Its read and its cause tags are awaits too, each followed by a
   // fence before anything is committed.
-  const savedPull = source.savedPull;
-  if (allowSavedFallback && savedPull && (failed ? liveUnreachable(failure) : savedPull.answerUnreachable(answer))) {
+  if (startup && savedPull?.key === 'jira') {
+    const result = /** @type {Partial<JiraPullResult>|undefined} */ (answer);
+    if (result?.partial && !result.issues?.length && Array.isArray(result.errorKinds)) {
+      for (const failure of result.errorKinds) liveNoteStartupFailure(startup, 'jira', failure);
+    }
+  }
+  const unreachable = failed ? liveUnreachable(failure) : savedPull?.answerUnreachable(answer);
+  if (startup && savedPull && unreachable) {
+    startup.unreachable.set(savedPull.key, { id: boardCopyId(savedPull.key, savedPull.identity(request)),
+      accountKey: replayAccount, request });
+    if (failed) throw failure;
+    return { kind: 'unreachable', copy: 'kept' };
+  }
+  if (allowSavedFallback && savedPull && unreachable) {
     if (mode === 'keep') {
       liveSetStatus(surface, '');
       return { kind: 'unreachable', copy: 'kept' };
@@ -354,8 +371,11 @@ function liveCommitMapped(source, request, surface, mapped, fresh, trackReload =
     const record = source.restoreRecord(request);
     if (record) liveWriteRestore(source.restoreKey, record);
     else liveForgetRestoreLast();
-    // The board this load read is the Boards switcher's current one.
-    if (source.savedPull) state.boardShown = { id: boardCopyId(source.savedPull.key, source.savedPull.identity(request)), rawRows: state.rawRows };
+    if (source.savedPull) {
+      const id = boardCopyId(source.savedPull.key, source.savedPull.identity(request));
+      liveWriteRestoreBoard(id);
+      state.boardShown = { id, rawRows: state.rawRows };
+    }
   }
   const completion = mapped.committed?.(trackReload);
   renderDashboard();
@@ -418,10 +438,10 @@ function liveSavedPullAccountFits(source, record) {
  * @template Request
  * @param {LiveSavedPullValid} saved
  * @param {Awaited<ReturnType<typeof loadCauseTags>>} local @param {Request|null} request @param {boolean} syncs
- * @param {{sync: BoardSync, offline: boolean}} [startup]
+ * @param {{sync: BoardSync, offline: boolean}} [startup] @param {boolean} [rememberReplay]
  * @returns {LiveLoadedLoad}
  */
-function liveSavedPullLoad(saved, local, request, syncs, startup) {
+function liveSavedPullLoad(saved, local, request, syncs, startup, rememberReplay = true) {
   const { record, payload } = saved;
   return {
     dataset: {
@@ -444,11 +464,11 @@ function liveSavedPullLoad(saved, local, request, syncs, startup) {
     unusable: LIVE_SAVED_PULL_UNREADABLE,
     // beginNewDataset clears state.livePartial, so the copy's own partial pull is raised again after it.
     committed() {
-      // A copy shown with no load to replay is the board switched to: the next start reopens it.
-      if (request === null) {
+      if (request === null && rememberReplay) {
         if (record.restore) liveWriteRestore(record.source, record.restore);
         else liveForgetRestoreLast();
       }
+      liveWriteRestoreBoard(record.id);
       state.livePartial = record.partial;
       state.liveSavedPullShown = { id: record.id, key: record.source, record, rawRows: state.rawRows };
       state.boardShown = { id: record.id, rawRows: state.rawRows };
@@ -464,14 +484,14 @@ function liveSavedPullLoad(saved, local, request, syncs, startup) {
  * @template Request
  * @param {LiveSource<Request>} source @param {LiveSavedPullValid} saved @param {Request|null} request
  * @param {LiveSurface} surface @param {() => boolean} isCurrent @param {boolean} fresh @param {boolean} syncs
- * @param {{sync: BoardSync, offline: boolean}} [startup]
+ * @param {{sync: BoardSync, offline: boolean}} [startup] @param {boolean} [rememberReplay]
  * @returns {Promise<LiveBoardCommit|{kind: 'superseded'}>}
  */
-async function liveShowSavedPull(source, saved, request, surface, isCurrent, fresh, syncs, startup) {
+async function liveShowSavedPull(source, saved, request, surface, isCurrent, fresh, syncs, startup, rememberReplay) {
   const local = await loadCauseTags(saved.payload.causeTagsKey);
   if (!isCurrent() || state.boardCopiesWithdrawn.has(saved.record.id)
     || !liveSavedPullAccountFits(liveSavedPullSourceOf(saved.record.source).source, saved.record)) return { kind: 'superseded' };
-  return liveCommitMapped(source, request, surface, liveSavedPullLoad(saved, local, request, syncs, startup), fresh);
+  return liveCommitMapped(source, request, surface, liveSavedPullLoad(saved, local, request, syncs, startup, rememberReplay), fresh);
 }
 
 // The one test of whether a saved copy is on screen: the record of the last one shown counts only while its rows
@@ -507,6 +527,63 @@ function liveWithdrawSavedPullOffer(key, matches) {
   return offered;
 }
 
+// Capture ownership before any startup I/O. Only a startup-owned guard advances the expected token.
+function liveBoardStartupContext() {
+  const preferred = liveReadRestoreBoard();
+  const jiraFlow = state.liveCredentialGeneration;
+  const githubFlow = state.githubSignInGeneration;
+  const generation = state.loadGeneration;
+  let token = state.liveLoadGuardToken;
+  const legacySource = preferred === null ? Object.keys(LIVE_RESTORE_KEYS).find(key =>
+    liveRestoreIsLast(/** @type {LiveRestoreKey} */ (key))) : undefined;
+  const legacy = legacySource ? liveSavedPullSourceOf(/** @type {LiveSavedPullKey} */ (legacySource)).source : null;
+  const listing = refreshBoardCopies();
+  /** @type {LiveBoardStartup} */
+  const startup = {
+    preferred: preferred ?? (legacy ? liveRestoreRecordId(legacy) : null),
+    listing,
+    cancelled: false,
+    excluded: new Set(),
+    unreachable: new Map(),
+    current: () => jiraFlow === state.liveCredentialGeneration && githubFlow === state.githubSignInGeneration
+      && generation === state.loadGeneration && token === state.liveLoadGuardToken,
+    acquired: owner => { token = owner; },
+  };
+  return startup;
+}
+
+// Sign-in checks can settle in either order. Replay Jira before GitHub, then recover locally.
+function liveBoardStartup() {
+  const startup = liveBoardStartupContext();
+  /** @type {Promise<unknown>} */
+  let jiraReplay = Promise.resolve();
+  /** @type {Promise<LiveSavedPullMode>} */
+  const jiraStart = new Promise(resolve => { jiraReplay = rehydrateLiveSession(resolve, false, undefined, startup); });
+  /** @type {Promise<unknown>} */
+  let githubReplay = Promise.resolve();
+  /** @type {Promise<LiveSavedPullMode>} */
+  const githubStart = new Promise(resolve => { githubReplay = rehydrateGithubSession(jiraReplay, resolve, startup); });
+  liveShowSavedPullAtStart([
+    { source: JIRA_SOURCE, surface: LIVE_PROGRESS_TARGETS.connect, start: jiraStart },
+    { source: GITHUB_SOURCE, surface: GITHUB_SURFACE, start: githubStart },
+    { source: GITHUB_REPOSITORY_SOURCE, surface: GITHUB_REPOSITORY_SURFACE, start: githubStart },
+  ], startup, Promise.all([jiraReplay, githubReplay]));
+  return { jiraRehydrated: jiraReplay, githubStart };
+}
+
+/** @param {LiveSavedPullRecord} record @param {LiveBoardStartup} startup @param {LiveSavedPullMode} mode */
+function liveStartupCopyFits(record, startup, mode) {
+  const key = record.source;
+  const source = liveSavedPullSourceOf(key).source;
+  if (!mode || startup.excluded.has(key) || liveStartupBlocked(key, record.id) || state.boardCopiesWithdrawn.has(record.id)) return false;
+  if (!liveSavedPullAccountFits(source, record)) return false;
+  if (key === 'jira' && liveSavedPullStart(state.liveCredentialStatus) !== mode) return false;
+  if (mode !== 'connected') return mode !== 'offer';
+  if (source.savedPull.currentAccountKey() === null) return false;
+  return key !== 'github-project' || (githubVerifiedProjectCopyMatches(record) &&
+    (record.restore === null || source.savedPull.restoredIdentity(record.restore) === record.identity));
+}
+
 // The newest of several saved copies, by when each was pulled; null when there is none.
 /** @param {LiveSavedPullRecord[]} records @returns {LiveSavedPullRecord|null} */
 function liveLatestSavedPull(records) {
@@ -514,38 +591,64 @@ function liveLatestSavedPull(records) {
     latest === null || Date.parse(record.pulledAt) > Date.parse(latest.pulledAt) ? record : latest, null);
 }
 
-// After a restart each source's start mode settles once, from its first terminal sign-in status. A source that
-// could not check its saved sign-in for want of a connection (`show`), or has no usable one (`offer`), offers its
-// newest saved copy from the start screen; once every start has settled the newest `show` copy is shown, behind the
-// fence captured here, so any load, dataset commit, sign-in change or deletion since startup retires it.
-/** @param {LiveSavedPullStart[]} starts */
-async function liveShowSavedPullAtStart(starts) {
-  const fenced = liveRestartFence(JIRA_SOURCE);
-  const githubFlow = state.githubSignInGeneration;
-  const settled = await Promise.all(starts.map(async ({ source, surface, start }) => {
+/** @param {LiveSavedPullStart[]} starts @param {LiveBoardStartup} startup @param {Promise<unknown>} replaysSettled */
+async function liveShowSavedPullAtStart(starts, startup, replaysSettled) {
+  const listing = await startup.listing;
+  const copies = 'copies' in listing ? listing.copies : [];
+  const ids = copies.map(copy => copy.id);
+  if (startup.preferred && startup.preferred !== 'chooser') {
+    ids.unshift(startup.preferred);
+  }
+  const orderedIds = [...new Set(ids)];
+  const unreadable = new Set('unreadable' in listing ? listing.unreadable.filter(id => typeof id === 'string') : []);
+  /** @type {Map<string, LiveSavedPullLookup>} */
+  const offered = new Map();
+  const entries = await Promise.all(starts.map(async entry => {
+    const { source } = entry;
+    const mode = await entry.start;
     const key = source.savedPull.key;
-    const mode = await start;
-    if (!mode) return null;
-    const remembered = liveRestoreIsLast(key) ? source.savedPull.restoredIdentity(liveReadRestore(key)) : null;
-    const rememberedCopy = remembered === null ? null : await loadBoardCopy(boardCopyId(key, remembered));
-    const saved = rememberedCopy?.kind === 'valid' ? rememberedCopy : await loadLatestBoardCopy(key);
-    if (saved.kind === 'invalid') liveSavedPullSetStatus(key, LIVE_SAVED_PULL_UNREADABLE_AT_START[key]);
-    if (saved.kind !== 'valid') return null;
     const offerKey = liveOfferKeyOf(key);
-    if (offerKey) liveOfferSavedPull(offerKey, saved.record);
-    return mode === 'show' ? { key, offerKey, source, surface, saved } : null;
+    if (!mode || liveStartupBlocked(key)) return { ...entry, mode };
+    if (offerKey && mode !== 'connected') {
+      const candidates = copies.filter(copy => copy.source === key && liveSavedPullAccountFits(source, copy));
+      const newest = liveLatestSavedPull(candidates);
+      const offerIds = new Set([startup.preferred, newest?.id, ...candidates.map(copy => copy.id)]);
+      for (const id of offerIds) {
+        if (!id || boardCopyKey(id) !== key) continue;
+        const saved = await loadBoardCopy(id);
+        offered.set(id, saved);
+        if (saved.kind === 'invalid') unreadable.add(id);
+        if (saved.kind !== 'valid' || !liveSavedPullAccountFits(source, saved.record)) continue;
+        liveOfferSavedPull(offerKey, saved.record);
+        break;
+      }
+    }
+    if ('failed' in listing || [...unreadable].some(id => liveRestoreBoardKey(id) === key)) {
+      liveSavedPullSetStatus(key, LIVE_SAVED_PULL_UNREADABLE_AT_START[key]);
+    }
+    return { ...entry, mode };
   }));
-  /** @param {{offerKey: LiveOfferKey|null, saved: LiveSavedPullValid}} candidate */
-  const stillOffered = candidate => candidate.offerKey
-    ? state.liveOfflineCopies[candidate.offerKey] !== null : !state.boardCopiesWithdrawn.has(candidate.saved.record.id);
-  const candidates = settled.flatMap(candidate => candidate !== null && stillOffered(candidate) ? [candidate] : []);
-  const last = candidates.find(candidate => liveRestoreIsLast(candidate.key));
-  const record = last ? last.saved.record : liveLatestSavedPull(candidates.map(candidate => candidate.saved.record));
-  const shown = candidates.find(candidate => candidate.saved.record === record);
-  if (!shown) return;
-  const { source, surface, saved } = shown;
-  fenced(isCurrent => liveShowSavedPull(source, saved, null, surface,
-    () => isCurrent() && state.githubSignInGeneration === githubFlow && stillOffered(shown), true, true));
+  await replaysSettled;
+  if (state.rows.length || startup.cancelled || startup.preferred === 'chooser') return;
+  await withLiveLoadResult(async () => {
+    for (const id of orderedIds) {
+      const entry = entries.find(({ source }) => source.savedPull.key === boardCopyKey(id));
+      if (!entry || entry.mode === 'offer' || !entry.mode || startup.excluded.has(entry.source.savedPull.key)) continue;
+      const { source, surface, mode } = entry;
+      const saved = offered.get(id) ?? await loadBoardCopy(id, record => liveStartupCopyFits(record, startup, mode));
+      if (!startup.current()) return;
+      if (saved.kind === 'invalid') liveSavedPullSetStatus(source.savedPull.key, LIVE_SAVED_PULL_UNREADABLE_AT_START[source.savedPull.key]);
+      if (saved.kind !== 'valid' || !liveStartupCopyFits(saved.record, startup, mode)) continue;
+      const current = () => startup.current() && liveStartupCopyFits(saved.record, startup, mode);
+      const replay = startup.unreachable.get(saved.record.source);
+      // A matched connected Jira replay keeps its Refresh, Change board and Disconnect controls.
+      const request = mode === 'connected' && saved.record.source === 'jira' && replay?.id === id
+        && replay.accountKey === saved.record.accountKey ? replay.request : null;
+      const shown = await liveShowSavedPull(source, saved, request, surface, current, request === null,
+        mode === 'show' || !!replay, undefined, false);
+      if (shown.kind === 'fresh' || !startup.current()) return;
+    }
+  }, startup);
 }
 
 // Offer a saved copy from its source's start screen, unless another account is signed in to that source.
@@ -591,7 +694,7 @@ async function liveDeleteSavedPull(id) {
   state.boardCopiesWithdrawn.add(id);
   const sync = state.boardSync;
   if (sync?.startupProject && sync.id === id) boardSyncRetireStartupProject();
-  else if (liveSavedPullOnScreen()?.id === id) ejectLoadedDataset();
+  else if (liveSavedPullOnScreen()?.id === id) ejectLoadedDataset({ forgetRestore: true });
   if (key === 'github-project') githubStopWithdrawnStartupProject(id);
   const offered = liveWithdrawSavedPullOffer(key, copy => copy.id === id);
   try {
@@ -646,18 +749,54 @@ async function liveOpenSavedPull(id) {
 function liveWithdrawSavedPullOfOtherAccount(keys) {
   for (const key of keys) liveWithdrawSavedPullOffer(key, copy => !liveSavedPullAccountFits(liveSavedPullSourceOf(key).source, copy));
   const shown = liveSavedPullOnScreen();
-  if (shown && keys.includes(shown.key) && !liveSavedPullAccountFits(liveSavedPullSourceOf(shown.key).source, shown.record)) ejectLoadedDataset();
+  if (shown && keys.includes(shown.key) && !liveSavedPullAccountFits(liveSavedPullSourceOf(shown.key).source, shown.record)) {
+    ejectLoadedDataset({ forgetRestore: true });
+  }
 }
 
-// Each source's last load is remembered on this device under its own key, so loading one source never erases
-// another's; `last` names the source loaded last, the one a restart loads again. Storage failures are ignored: a
-// choice that cannot be kept is a choice made again.
+// Keep each source’s replay details alongside the exact board preference.
 const LIVE_RESTORE_KEYS = {
   jira: 'flowgauge.liveRestore.jira',
   'github-project': 'flowgauge.liveRestore.githubProject',
   'github-repository': 'flowgauge.liveRestore.githubRepository',
 };
 const LIVE_RESTORE_LAST_KEY = 'flowgauge.liveRestore.last';
+const LIVE_RESTORE_BOARD_KEY = 'flowgauge.liveRestore.lastBoard';
+
+/** @param {unknown} id @returns {LiveSavedPullKey|null} */
+function liveRestoreBoardKey(id) {
+  if (typeof id !== 'string') return null;
+  const separator = id.indexOf('|');
+  const key = boardCopyKey(id);
+  return separator > 0 && id.slice(separator + 1).trim() && Object.hasOwn(LIVE_RESTORE_KEYS, key) ? key : null;
+}
+
+function liveReadRestoreBoard() {
+  try {
+    const value = localStorage.getItem(LIVE_RESTORE_BOARD_KEY);
+    return value === 'chooser' || liveRestoreBoardKey(value) ? value : null;
+  } catch (e) { return null; }
+}
+
+/** @param {string} id */
+function liveWriteRestoreBoard(id) {
+  try { localStorage.setItem(LIVE_RESTORE_BOARD_KEY, id); } catch (e) {}
+}
+
+/** @param {LiveSource} source @param {any} [record] */
+function liveRestoreRecordId(source, record = liveReadRestore(source.restoreKey)) {
+  const identity = source.savedPull?.restoredIdentity(record);
+  return identity ? boardCopyId(source.restoreKey, identity) : null;
+}
+
+/** @param {LiveSource} source @param {any} record @param {LiveBoardStartup} [startup] */
+function liveShouldReplay(source, record, startup) {
+  const preferred = startup ? startup.preferred : liveReadRestoreBoard();
+  const id = liveRestoreRecordId(source, record);
+  // A copy chosen without reload details clears the replay marker, even if an older record names its ID.
+  return id !== null && liveRestoreIsLast(source.restoreKey) && !liveStartupBlocked(source.restoreKey, id) &&
+    (preferred === null || preferred === id);
+}
 /** @param {LiveRestoreKey} key @param {unknown} record */
 function liveWriteRestore(key, record) {
   try {
@@ -676,15 +815,22 @@ function liveReadRestore(key) {
 function liveRestoreIsLast(key) {
   try { return localStorage.getItem(LIVE_RESTORE_LAST_KEY) === key; } catch (e) { return false; }
 }
-// Nothing loads again at the next start; every source's choice stays.
+// Forget the legacy marker but keep each source’s replay details.
 function liveForgetRestoreLast() {
   try { localStorage.removeItem(LIVE_RESTORE_LAST_KEY); } catch (e) {}
 }
-// Disconnect forgets its sources' choices, and which source was loaded last when it was one of them.
+function liveRememberChooser() {
+  liveWriteRestoreBoard('chooser');
+  liveForgetRestoreLast();
+}
+
+// Disconnect forgets its sources’ choices, including a matching exact preference.
 /** @param {...LiveRestoreKey} keys */
 function liveForgetRestore(...keys) {
   try {
     if (keys.some(liveRestoreIsLast)) liveForgetRestoreLast();
+    const key = liveRestoreBoardKey(liveReadRestoreBoard());
+    if (key && keys.includes(key)) localStorage.removeItem(LIVE_RESTORE_BOARD_KEY);
     for (const key of keys) localStorage.removeItem(LIVE_RESTORE_KEYS[key]);
   } catch (e) {}
 }
@@ -708,19 +854,79 @@ function liveRestartFence(source) {
   };
 }
 
-// Re-pull the last board from its restore record. The caller falls back to its chooser if the pull was
-// unavailable or refused. A shared allowance refusal is thrown because the chooser would meet it too.
-/** @param {LiveSource} source @param {LiveSurface} surface @param {() => boolean} isCurrent @returns {Promise<SavedBoardReloadOutcome|null>} */
-async function liveRecoverBoard(source, surface, isCurrent) {
-  if (!liveRestoreIsLast(source.restoreKey)) return null;
+/** @param {LiveRestoreKey} key */
+const liveStartupBlockKey = key => key === 'jira' ? 'flowgauge.liveRestore.blockJira' : 'flowgauge.liveRestore.blockGithub';
+
+// After a failed Disconnect deletion, only a new exact choice can reopen a blocked copy automatically.
+/** @param {LiveRestoreKey} key @param {string|null} [id] */
+function liveStartupBlocked(key, id = null) {
   try {
-    const request = await source.restoreRequest(liveReadRestore(source.restoreKey), isCurrent);
+    return localStorage.getItem(liveStartupBlockKey(key)) !== null
+      && (id === null || liveReadRestoreBoard() !== id);
+  } catch (e) { return true; }
+}
+
+/** @type {Map<string, symbol>} */
+const liveCopyDeletions = new Map();
+
+/** @param {LiveSavedPullKey[]} keys @returns {Promise<string[]>} */
+async function liveDeleteCopiesOnDisconnect(keys) {
+  const key = liveStartupBlockKey(keys[0]);
+  const owner = Symbol();
+  liveCopyDeletions.set(key, owner);
+  const errors = [];
+  try { localStorage.setItem(key, 'blocked'); } catch (e) {
+    errors.push('Could not prevent automatic reopening of saved copies if deletion fails.');
+  }
+  try {
+    await deleteBoardCopiesOf(keys);
+    if (liveCopyDeletions.get(key) === owner) {
+      try { localStorage.removeItem(key); } catch (e) {
+        errors.push('The saved board copies were deleted, but automatic reopening is still blocked.');
+      }
+    }
+  } catch (e) {
+    errors.push(`Could not delete the board copy saved on this device (${savedPullErrorName(e)}).`);
+  } finally {
+    if (liveCopyDeletions.get(key) === owner) liveCopyDeletions.delete(key);
+  }
+  return errors;
+}
+
+/** @param {LiveBoardStartup|undefined} startup @param {LiveRestoreKey} key @param {unknown} failure */
+function liveNoteStartupFailure(startup, key, failure) {
+  if (!startup) return;
+  const { kind, status } = /** @type {LiveFailure} */ (Object(failure));
+  if (kind === 'cancelled') startup.cancelled = true;
+  const code = typeof kind === 'string' ? kind.split(' ')[0] : '';
+  const refused = LIVE_SIGNED_OUT_KINDS.has(code) || ['auth-failed', 'auth-lapsed', 'oauth-renewal-auth-failed',
+    'forbidden', 'access-denied', 'repository-unreadable', 'project-unreadable'].includes(code)
+    || (code === 'http-status' && (status === 401 || status === 403));
+  if (refused) {
+    startup.excluded.add(key);
+    if (key !== 'jira') {
+      startup.excluded.add('github-project');
+      startup.excluded.add('github-repository');
+    }
+  }
+}
+
+// Re-pull the validated preference. An ordinary failure leaves recovery to the local pass.
+/** @param {LiveSource} source @param {LiveSurface} surface @param {() => boolean} isCurrent
+ * @param {LiveBoardStartup} [startup] @returns {Promise<SavedBoardReloadOutcome|null>} */
+async function liveRecoverBoard(source, surface, isCurrent, startup) {
+  const record = liveReadRestore(source.restoreKey);
+  if (!liveShouldReplay(source, record, startup)) return null;
+  try {
+    const request = await source.restoreRequest(record, isCurrent);
     if (!isCurrent()) return { kind: 'superseded' };
     if (!request) return null;
-    return await liveIngestOutcome(source, request, surface, isCurrent);
+    return await liveIngestOutcome(source, request, surface, isCurrent, false, null, true, startup);
   } catch (e) {
+    if (!isCurrent()) return { kind: 'superseded' };
+    liveNoteStartupFailure(startup, source.restoreKey, e);
     if (/** @type {LiveFailure|null|undefined} */ (e)?.kind === 'shared-pool-exhausted') throw e;
-    return isCurrent() ? null : { kind: 'superseded' };
+    return null;
   }
 }
 
@@ -739,48 +945,26 @@ function loadedLiveSource() {
   return null;
 }
 
-// Eject on a loaded board or Project returns to THAT source's chooser (source.backToChooser), not
-// another source's picker. Change board reuses the Rust process session without re-auth, then
-// returns to the picker. A source that sets ejectAbandonsLoad moves the load generation on so a
-// load the user has just abandoned cannot land afterwards. The dataset itself is kept either way
-// (state.rows: the next load overwrites it).
-/** @param {LiveSource} source */
-function liveEjectToChooser(source) {
+// Boards navigation keeps the choice. Automatic withdrawal forgets it so another saved board can open at startup.
+/** @param {LiveSource|null} source @param {{keepRestore?: boolean, forgetRestore?: boolean}} [options] */
+function liveEjectToChooser(source, { keepRestore = false, forgetRestore = false } = {}) {
   if (liveEjectRefused(source)) return;
   liveReturnToEmpty();
-  if (source.ejectAbandonsLoad) state.loadGeneration++;
-  liveForgetRestoreLast();
-  source.backToChooser();
-  ejectFocusActiveTabWhileStartHidden();
+  if (keepRestore || forgetRestore || source?.ejectAbandonsLoad) state.loadGeneration++;
+  if (forgetRestore) {
+    try { localStorage.removeItem(LIVE_RESTORE_BOARD_KEY); } catch (e) {}
+    liveForgetRestoreLast();
+  } else if (!keepRestore) liveRememberChooser();
+  source?.backToChooser();
+  if (!source || keepRestore) {
+    const selectedTab = /** @type {HTMLElement|null} */ (document.querySelector('#connectSourceCard [role="tab"][aria-selected="true"]'));
+    (selectedTab || document.getElementById('uploadCsvBtn') || document.getElementById('loadSampleBtn'))?.focus();
+  }
 }
 
-// Eject focuses a start-screen control, but the start screen is hidden while Usage shows, so focus moves to the active
-// tab instead of staying on a control nobody can see.
-function ejectFocusActiveTabWhileStartHidden() {
-  if (document.getElementById('emptyState')?.getClientRects().length) return;
-  /** @type {HTMLElement|null} */ (document.querySelector('#tabStrip button.active'))?.focus();
-}
-
-// Return to the start screen (Connect to Jira / Upload / Sample) after data is loaded — the chooser
-// lives in #emptyState. The eject chip and the Filters drawer's Source section both call it.
-// Reuses liveReturnToEmpty() (a hoisted top-level fn from an
-// earlier concat piece); its live-only steps are safe no-ops on the CSV path.
-// Non-destructive — the cached-CSV "Reload last dataset" prompt brings the dataset
-// back. Focus moves INTO the start screen here (not inside liveReturnToEmpty, which
-// the live Change board / Disconnect paths share) so it doesn't strand on the now-gone chip.
-// A showing LIVE board ejects through liveEjectToChooser(JIRA_SOURCE) instead: the same return to
-// the picker, plus the liveActive / last-pull clears and forgetting which source was loaded last — a bare
-// liveReturnToEmpty would leave the board loaded last and a reload or restart would silently
-// re-pull the board the user just ejected. The source's backToChooser focuses the picker itself.
-function ejectLoadedDataset() {
-  // A showing GitHub PROJECT ejects through liveEjectToChooser(GITHUB_SOURCE) for the same reason:
-  // the return is to THAT source's chooser, not the Jira picker, and it must move both load
-  // generations on so a Project read still in flight can't land behind the eject.
-  const source = loadedLiveSource();
-  if (source) { liveEjectToChooser(source); return; }
-  liveReturnToEmpty();
-  (document.getElementById('uploadCsvBtn') || document.getElementById('loadSampleBtn'))?.focus();
-  ejectFocusActiveTabWhileStartHidden();
+/** @param {{keepRestore?: boolean, forgetRestore?: boolean}} [options] */
+function ejectLoadedDataset(options) {
+  liveEjectToChooser(loadedLiveSource(), options);
 }
 
 // Mount one header source chip and its empty menu from a source's chip descriptor, DESKTOP ONLY:

@@ -7,13 +7,14 @@
     /* The standard look's own copies of the tokens chart ink, on a canvas or not, and copied images
        read: they never take a runtime theme, so a chart is the same whichever look the page wears. */
     --standard-bg: #0e1116;
-    --standard-accent-rgb: 108 145 194;
+    --standard-accent-rgb: 96 165 250;
     --standard-surface: #161b22;
     --standard-border: #2a3340;
     --standard-text: #e6edf3;
     --github-mark-color: #fff;
-    --standard-text-dim: #8b96a5;
-    --standard-text-faint: #919cab;
+    --standard-text-dim: #9aa7b8;
+    --standard-text-faint: #7f8c9d;
+    --inset: #11161d;
     --surface: var(--standard-surface);
     --surface-2: #1c232d;
     --border: var(--standard-border);
@@ -22,43 +23,36 @@
     --text-dim: var(--standard-text-dim);
     /* Themed-select chevron. A data-URI image cannot read currentColor or var(), so each
        theme carries its own copy stroked in that theme's --text-dim hex. */
-    --select-caret: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2.5 4.5 6 8l3.5-3.5' fill='none' stroke='%238b96a5' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+    --select-caret: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2.5 4.5 6 8l3.5-3.5' fill='none' stroke='%239aa7b8' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
     --text-faint: var(--standard-text-faint);
     /* Brand-accent channels for chrome tints via rgb(var(--accent-rgb) / a).
        Monte Carlo data blue (--accent-4) keeps its own --accent-4-rgb channels;
        workflow categories use the independent --cat-*-rgb palette. Keeping these
        separate lets the brand accent change without changing chart meanings. */
     --accent-rgb: var(--standard-accent-rgb);
-    --accent: #6c91c2;
-    /* Hover-lighten of the brand accent for filled accent buttons (dark text on a
-       blue fill, so a lighter blue reads in both themes). One token so a re-tune is
-       one edit: .btn-primary's hover references it. */
-    --accent-hover: #84a8d6;
-    /* Pressed (:active) shade of the brand accent for filled accent buttons. */
-    --accent-pressed: #5f83b3;
-    /* Accent used as TEXT / state indicators. Equals --accent in dark mode (so
-       dark is byte-for-byte unchanged), but darkens in the light block below:
-       the brand blue fails WCAG AA as text on white (~3.3:1). Brand fills, borders,
-       and the ambient glow keep --accent in both themes. */
-    --accent-text: #6c91c2;
-    /* Ink on a saturated brand accent fill, in both themes. */
+    --accent: #60a5fa;
+    --accent-hover: #93c5fd;
+    --accent-pressed: #5293e3;
+    --accent-text: #93c5fd;
     --on-accent: #0e1116;
-    /* Faint accent wash for badges, selected rows and hover states. */
     --accent-tint: rgb(var(--accent-rgb) / 0.12);
+    /* Only selection, the active tab underline and keyboard focus follow a desktop accent. */
+    --selection-rgb: var(--accent-rgb);
+    --selection-ink: var(--accent-text);
+    --selection-mark: var(--accent);
+    --selection-alpha: 0.12;
+    --selection-tint: rgb(var(--selection-rgb) / var(--selection-alpha));
+    --segment-alpha: 0.15;
+    --segment-tint: rgb(var(--selection-rgb) / var(--segment-alpha));
     --accent-2: #2a9d8f;
-    /* RGB channels of --accent-2 for the teal ambient glow. */
-    --accent-2-rgb: 42 157 143;
-    /* Monte Carlo histogram data blue coincides with the brand accent but is
-       retuned independently. Workflow categories use their own palette. */
-    --accent-4: #6c91c2;
-    --accent-4-rgb: 108 145 194;
-    /* --p50 to --p95 colour a position on the fast-to-slow scale and nothing else, except the bug chart's
-       Opened and Closed bars and the Abandoned over time bars, which take --p95 and --p50 to say bad and
-       good. --good, --warn and --bad colour application state on chrome; --bad and --warn also mark an
-       Act or Watch verdict.
-       A figure with no verdict mark carries no state colour. */
+    --accent-4: #5b9cf6;
+    --accent-4-rgb: 91 156 246;
+    --chart-opened: #ef6f5a;
+    --chart-closed: #2fb8a6;
+    /* State colours mark application state and Act or Watch verdicts. */
     --good: #6bbf89;
-    --warn: #e9c46a;
+    --warn: #e5b85b;
+    --warn-edge: var(--warn);
     --bad: #e76f51;
     --p50: #6bbf89;
     --p70: #a8c878;
@@ -91,11 +85,11 @@
        group palette (--bd-1..6, --bd-other). Charts read all of these through
        06b-chart-theme.js, refreshed by applyAppearance(); no JS copy exists. */
     --cat-todo-rgb: 94 158 223;
-    --cat-active-rgb: 159 140 244;
+    --cat-active-rgb: 155 135 245;
     --cat-wait-rgb: 222 120 176;
-    --cat-done-rgb: 55 183 200;
+    --cat-done-rgb: 47 184 166;
     --cat-abandoned-rgb: 138 148 165;
-    --chart-grid: rgba(138, 150, 165, 0.12);
+    --chart-grid: rgba(145, 156, 171, 0.14);
     --chart-neutral-rgb: 84 94 108;
     --chart-neutral-soft-rgb: 139 150 165;
     --chart-neutral-faint-rgb: 145 156 171;
@@ -118,10 +112,6 @@
     --usage-flow-claude: #d6906f;
     --usage-flow-antigravity: #a98cf0;
     --usage-flow-unknown: #929eae;
-    --usage-flow-matched: var(--usage-flow-claude);
-    --usage-flow-other: #70d689;
-    --usage-flow-unlinked: #de78b0;
-    --usage-flow-default: var(--usage-flow-codex);
     --usage-flow-orange-idle: 0.28;
     --usage-flow-blue-idle: 0.19;
     --usage-flow-active: 0.7;
@@ -228,10 +218,13 @@
     /* Backdrop blur behind the frosted sticky chrome. */
     --blur-chrome: 10px;
     /* Edge: rings and stripes follow the theme through their colour tokens. */
-    --focus-ring: var(--accent-text);
+    --focus-ring: var(--selection-mark);
     --ring-focus: 0 0 0 2px var(--focus-ring);
     --ring-accent: 0 0 0 2px var(--accent);
-    --ring-selected: inset 0 0 0 1px var(--accent-text);
+    --ring-selected: inset 0 0 0 1px var(--selection-ink);
+    --ring-hover: inset 0 0 0 1px var(--accent-text);
+    --tab-underline: inset 0 -2px 0 0 var(--selection-mark);
+    --stripe-selected: inset 3px 0 0 0 var(--selection-mark);
     --ring-border: inset 0 0 0 1px var(--border);
     --ring-surface: 0 0 0 3px var(--surface);
     --stripe-start: inset 3px 0 0 0 var(--accent);

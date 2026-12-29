@@ -1,5 +1,6 @@
 use super::database::{
-    camel_case, open_store, write_usage_jsonl, MARKER_FILE, STORE_FILE, TURN_COLUMNS,
+    camel_case, open_store, write_usage_jsonl, DELETED_FILE, DELETE_ENDED_FILE, MARKER_FILE,
+    STORE_FILE, TURN_COLUMNS,
 };
 use super::failure::UsageFailure;
 use super::store::{INDEX_FILE, USAGE_FILE};
@@ -107,6 +108,8 @@ fn app_owned(name: &OsStr) -> bool {
         wal.as_str(),
         shm.as_str(),
         MARKER_FILE,
+        DELETED_FILE,
+        DELETE_ENDED_FILE,
         INDEX_FILE,
         SPOOL_FILE,
     ]

@@ -9,6 +9,10 @@ authors = ["Zain Gulel"]
 # Never registry-published (publish=false).
 license = "Apache-2.0"
 
+# Compiles the opt-in live GitHub permission probe (src/github/live_probe.rs) into the test binary.
+[features]
+live-github-probe = []
+
 [build-dependencies]
 sha2 = "=0.10.9"
 url = "=2.5.8"
@@ -100,6 +104,10 @@ windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Secur
 
 [target.'cfg(target_os = "windows")'.dev-dependencies]
 windows-sys = { version = "0.61.2", features = ["Win32_System_Com", "Win32_System_LibraryLoader", "Win32_UI_Shell"] }
+
+# Line tables keep file and line in backtraces and cost less to compile; tests inherit this.
+[profile.dev]
+debug = "line-tables-only"
 
 # Standard Tauri release profile: a paid desktop artifact should ship small
 # and stripped. panic="abort" is safe here — the smoke beacon fails via

@@ -64,14 +64,14 @@ Run the Wrangler commands in steps 2–4 from `workers/`, and the build commands
    ```
 
    **Build-time validation rules:**
-   - Both `FLOWGAUGE_JIRA_RELAY_URL` and `FLOWGAUGE_JIRA_CLIENT_ID` must be set together.
+   - Both `FLOWGAUGE_JIRA_RELAY_URL` and `FLOWGAUGE_JIRA_CLIENT_ID` must be set together. With both unset the build succeeds without browser sign-in; there is no fallback relay.
    - `FLOWGAUGE_JIRA_RELAY_URL` must be a valid `https://` URL with a non-empty host and no credentials (`@`), query string, fragment, backslashes, control characters, or whitespace.
    - `FLOWGAUGE_JIRA_CLIENT_ID` must be non-empty printable ASCII with no spaces.
 
 6. **Verify sign-in and persistence end-to-end.**
    - Quit every running copy of Flowgauge first; the single-instance lock can otherwise focus an already-open build instead of launching yours.
    - Open your build, choose **Connect with Jira**, and confirm the Atlassian consent screen names your registered app.
-   - Approve access, load a Jira project, quit, and relaunch to confirm the saved sign-in restores. Saved Jira sign-ins are isolated per relay URL and Client ID pair: changing either requires a fresh sign-in and keeps any standard build's saved sign-in separate.
+   - Approve access, load a Jira project, quit, and relaunch to confirm the saved sign-in restores. Saved Jira sign-ins are isolated per relay URL and Client ID pair: changing either requires a fresh sign-in and keeps any official build's saved sign-in separate.
 
 ## Configuration and HTTP status reference
 
@@ -88,6 +88,7 @@ Run the Wrangler commands in steps 2–4 from `workers/`, and the build commands
 | Error or HTTP status | Cause | How to recover |
 |---|---|---|
 | Build fails on `FLOWGAUGE_JIRA_*` validation | Only one variable set, URL not clean `https://` without credentials/query/fragment/whitespace, or Client ID has spaces/non-ASCII | Export both valid variables together and re-run `npm run tauri:build` |
+| **Connect with Jira** says "This copy of Flowgauge was built without Atlassian sign-in. Connect with email + API token instead." | The build had neither `FLOWGAUGE_JIRA_*` variable set | Rebuild with both variables as in step 5 |
 | **HTTP 400** from relay | Malformed JSON, unsupported `grant_type`, missing fields, or non-loopback `redirect_uri` | Expected for the step 4 probe; during sign-in, verify the Worker runs unmodified `oauth-relay.js` |
 | **HTTP 429** with `X-Flowgauge-Rate-Limit-Source: relay` | Per-IP cap (`20/60s`) or shared location upstream cap (`60/60s`) exceeded | Wait 60 seconds and retry, or adjust limits in your self-hosted config for shared office IPs |
 | **HTTP 500** from relay | `ATLASSIAN_CLIENT_ID`, `ATLASSIAN_CLIENT_SECRET`, or required `OAUTH_UPSTREAM_LIMITER` binding is missing | Set both Wrangler secrets and confirm `OAUTH_UPSTREAM_LIMITER` is in `wrangler.oauth.self-hosted.toml`, then redeploy |

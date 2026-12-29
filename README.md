@@ -37,10 +37,9 @@ Every screenshot below is reproducible and was captured from the bundled synthet
 ### Start screen
 
 Connect a live Jira Cloud board, GitHub organisation Project, or GitHub repositories under
-**Connect a source**, open local Claude Code, Codex and Antigravity **Usage**, or start immediately with
-**Load sample data** or **Upload a Jira CSV**.
+**Connect a source**, or start immediately with **Load sample data** or **Upload a Jira CSV**.
 
-![Flowgauge Desktop start screen showing Load sample data, Upload a Jira CSV, and Connect a source for Jira, GitHub, and Usage](docs/images/desktop-start.png)
+![Flowgauge Desktop start screen showing Load sample data, Upload a Jira CSV, and Connect a source for Jira and GitHub](docs/images/desktop-start.png)
 
 ### Now
 
@@ -77,10 +76,14 @@ you can also open an optional **Coach conversation** under your own model key; s
 
 ### Usage
 
-Track local Claude Code, Codex and Antigravity **Equivalent cost**, tokens processed and **Turns** in the fifth tab,
-**Usage**, with or without a board. Filter by repository, range and tool, then pick a sub-view: **Overview** for the
-totals, Token flow and daily trend; **Delivery & PRs** for cost matched to pull requests; **Activity & Details** for
-activity, models, sessions, exports and privacy controls.
+Track local Claude Code, Codex and Antigravity **Equivalent cost**, tokens processed and **Turns** in the
+**Usage** tab once a board is loaded. Filter by repository, branch, range and tool. Use **Compare** to see how
+cost changed between two periods.
+
+**Overview** shows Token flow and daily trends. **Delivery & PRs** plots the Equivalent cost of merged pull
+requests by merge date and Cycle Time. Pick a point or a table row to inspect a pull request. **Activity & Details**
+shows activity by weekday and hour, cost by model and your largest sessions. Open **Pricing & data** from any
+sub-view for price sources, tracking settings, exports and deletion.
 
 ![Flowgauge Desktop Usage tab on its Overview sub-view, showing the repository, range and tool filters, the Overview, Delivery & PRs and Activity & Details switch, and the top figures for local coding tools](docs/images/desktop-usage.png)
 

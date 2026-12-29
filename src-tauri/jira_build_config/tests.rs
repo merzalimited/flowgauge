@@ -8,13 +8,21 @@ const RELAY_SETTING: &str = "FLOWGAUGE_JIRA_RELAY_URL";
 const CLIENT_ID_SETTING: &str = "FLOWGAUGE_JIRA_CLIENT_ID";
 
 #[test]
-fn jira_build_defaults_to_the_hosted_pair() {
-    let config = resolve_jira_build_config(None, None).expect("hosted defaults");
-    assert_eq!(
-        config.relay_url,
-        "https://flowgauge-oauth.zain-gulel.workers.dev"
-    );
-    assert_eq!(config.client_id, "XTuEr2AywnFYoJj2ixf8syDqPPty1Rny");
+fn jira_build_without_settings_has_no_relay_or_client_id() {
+    let config = resolve_jira_build_config(None, None).expect("unconfigured build");
+    assert_eq!(config.relay_url, "");
+    assert_eq!(config.client_id, "");
+    assert_eq!(config.credential_scope, "unconfigured");
+}
+
+// Shipped apps saved their sign-ins under the empty scope, so any other scope would orphan them.
+#[test]
+fn jira_build_keeps_the_official_pair_on_the_original_credential_entry() {
+    let config = resolve_jira_build_config(
+        Some("https://flowgauge-oauth.zain-gulel.workers.dev".into()),
+        Some("XTuEr2AywnFYoJj2ixf8syDqPPty1Rny".into()),
+    )
+    .expect("official pair");
     assert_eq!(config.credential_scope, "");
 }
 

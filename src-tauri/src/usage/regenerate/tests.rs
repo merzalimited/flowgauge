@@ -348,7 +348,7 @@ fn store_launch_reads_nothing_until_first_regenerate() {
     let (tmp, home) = fixture_home();
     let root = home.join(".claude");
     let data = tmp.0.join("data");
-    // Before the first Regenerate, launch does not look at the Claude Code folder at all: a
+    // Before the first read, launch does not look at the Claude Code folder at all: a
     // folder that is not there is not reported missing, and no store or index appears.
     let gone = home.join("no-such-claude");
     let codex = no_codex(&home);
@@ -360,7 +360,7 @@ fn store_launch_reads_nothing_until_first_regenerate() {
                 &home,
                 &data,
                 None,
-                true,
+                RegenerateTrigger::Launch,
                 &TelemetryListener::default(),
                 write_atomically,
                 save
@@ -378,7 +378,7 @@ fn store_launch_reads_nothing_until_first_regenerate() {
                 &home,
                 &data,
                 None,
-                true,
+                RegenerateTrigger::Launch,
                 &TelemetryListener::default(),
                 write_atomically,
                 save
@@ -390,7 +390,7 @@ fn store_launch_reads_nothing_until_first_regenerate() {
     );
     assert!(
         !data.exists(),
-        "launch writes nothing before the first Regenerate"
+        "launch writes nothing before the first read"
     );
     // Regenerate itself starts the store; after that, launch regenerates as usual.
     let first = regenerate_on_request(
@@ -399,7 +399,7 @@ fn store_launch_reads_nothing_until_first_regenerate() {
         &home,
         &data,
         None,
-        false,
+        RegenerateTrigger::Press,
         &TelemetryListener::default(),
         write_atomically,
         save,
@@ -411,7 +411,7 @@ fn store_launch_reads_nothing_until_first_regenerate() {
         &home,
         &data,
         None,
-        true,
+        RegenerateTrigger::Launch,
         &TelemetryListener::default(),
         write_atomically,
         save,
@@ -1782,7 +1782,7 @@ fn paused_launch_refresh_is_idle() {
         &home,
         &data,
         None,
-        true,
+        RegenerateTrigger::Launch,
         &TelemetryListener::default(),
         write_atomically,
         save,
@@ -1814,7 +1814,7 @@ fn paused_launch_does_not_listen_and_keeps_the_spool() {
 }
 
 // A store file a refused migration left with no schema is not history the person started: launch
-// reads nothing, so no store is built without their opt-in. Mutation: the launch check takes any
+// reads nothing, so no store is built before they open Usage or press Regenerate. Mutation: the launch check takes any
 // present store file for history.
 #[test]
 fn launch_refresh_reads_nothing_when_the_store_file_holds_no_schema() {
@@ -1841,7 +1841,7 @@ fn launch_refresh_reads_nothing_when_the_store_file_holds_no_schema() {
         &home,
         &data,
         None,
-        true,
+        RegenerateTrigger::Launch,
         &TelemetryListener::default(),
         write_atomically,
         save,
@@ -1868,7 +1868,7 @@ fn regenerate_of_a_fresh_store_clears_a_stale_pause() {
         &home,
         &data,
         None,
-        false,
+        RegenerateTrigger::Press,
         &telemetry,
         write_atomically,
         save,

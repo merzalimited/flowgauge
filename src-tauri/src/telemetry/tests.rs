@@ -525,11 +525,17 @@ fn accept_refuses_once_recording_is_paused() {
     let export = || serde_json::from_slice::<ExportLogsRequest>(&body).unwrap();
     let spool = || fs::read_to_string(dir.0.join(SPOOL_FILE)).unwrap();
 
-    assert!(telemetry.accept(&dir.0, export(), deadline()) == Reply::Accepted);
+    assert!(
+        telemetry.accept(&dir.0, export(), deadline(), Instant::now, thread::sleep)
+            == Reply::Accepted
+    );
     assert_eq!(spool(), FIXTURE_LINE);
 
     telemetry.paused.store(true, Ordering::SeqCst);
-    assert!(telemetry.accept(&dir.0, export(), deadline()) == Reply::Unavailable);
+    assert!(
+        telemetry.accept(&dir.0, export(), deadline(), Instant::now, thread::sleep)
+            == Reply::Unavailable
+    );
     assert_eq!(spool(), FIXTURE_LINE);
 }
 
@@ -543,7 +549,15 @@ fn accept_waiting_on_the_spool_lock_refuses_a_pause_set_meanwhile() {
     let fixture_body = fixture();
     let fixture_export = serde_json::from_slice::<ExportLogsRequest>(&fixture_body).unwrap();
     let deadline = Instant::now() + CONNECTION_DEADLINE;
-    assert!(telemetry.accept(&dir.0, fixture_export, deadline) == Reply::Accepted);
+    assert!(
+        telemetry.accept(
+            &dir.0,
+            fixture_export,
+            deadline,
+            Instant::now,
+            thread::sleep
+        ) == Reply::Accepted
+    );
     let spool = || fs::read_to_string(dir.0.join(SPOOL_FILE)).unwrap();
     assert_eq!(spool(), FIXTURE_LINE);
     let rejected_before = telemetry.rejected.load(Ordering::SeqCst);
@@ -557,7 +571,8 @@ fn accept_waiting_on_the_spool_lock_refuses_a_pause_set_meanwhile() {
     let deadline = Instant::now() + CONNECTION_DEADLINE;
     let held = telemetry.spool.lock().unwrap();
     let reply = thread::scope(|scope| {
-        let accepting = scope.spawn(|| telemetry.accept(&dir.0, export, deadline));
+        let accepting =
+            scope.spawn(|| telemetry.accept(&dir.0, export, deadline, Instant::now, thread::sleep));
         while telemetry.rejected.load(Ordering::SeqCst) == rejected_before
             && Instant::now() < deadline
         {
@@ -575,52 +590,87 @@ fn accept_waiting_on_the_spool_lock_refuses_a_pause_set_meanwhile() {
     assert_eq!(spool(), FIXTURE_LINE);
 }
 
-// Mutation: refuse at once while the spool lock is held, or wait on it without a bound.
+// Mutation: refuse at once while the spool lock is held, wait on it without a bound, or have
+// `answer` hand the wait a deadline earlier or later than the connection's own.
 #[test]
 fn receiver_waits_on_the_spool_lock_until_its_deadline() {
     let receiver = Receiver::start("telemetry-lock");
-    let request = export(&fixture(), &[]);
+    let body = fixture();
+    let export_logs = || serde_json::from_slice::<ExportLogsRequest>(&body).unwrap();
+    let accept = |deadline, now: &dyn Fn() -> Instant, wait: &mut dyn FnMut(Duration)| {
+        receiver
+            .telemetry
+            .accept(&receiver.dir.0, export_logs(), deadline, now, wait)
+    };
 
-    let held = receiver.telemetry.spool.lock().unwrap();
-    let reply = thread::scope(|scope| {
-        let client = scope.spawn(|| exchange(receiver.port, &request));
-        // A fixed wait: the receiver polls try_lock and changes nothing observable before it
-        // holds the lock, so no signal marks it waiting. A run slow enough to drop the lock
-        // first still passes, without proving the wait.
-        thread::sleep(Duration::from_secs(1));
-        drop(held);
-        client.join().unwrap()
-    });
-    assert_status(&reply, 200);
+    let mut held = Some(receiver.telemetry.spool.lock().unwrap());
+    let mut waits = 0;
+    let reply = accept(
+        Instant::now() + CONNECTION_DEADLINE,
+        &Instant::now,
+        &mut |_| {
+            waits += 1;
+            drop(held.take());
+        },
+    );
+    assert!(reply == Reply::Accepted);
+    assert_eq!(waits, 1);
     assert_eq!(receiver.spool().as_deref(), Some(FIXTURE_LINE));
 
     let held = receiver.telemetry.spool.lock().unwrap();
-    let reply = exchange(receiver.port, &request);
-    drop(held);
-    assert_status(&reply, 503);
+    let mut waits = 0;
+    let deadline = Instant::now();
+    let reply = accept(deadline, &|| deadline, &mut |_| waits += 1);
+    assert!(reply == Reply::Unavailable);
+    assert_eq!(waits, 0);
     assert_eq!(receiver.status()["dropped"], 1);
+    assert_eq!(receiver.spool().as_deref(), Some(FIXTURE_LINE));
+
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let mut client = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+    client.write_all(&export(&body, &[])).unwrap();
+    let (mut stream, _) = listener.accept().unwrap();
+    // An earlier or later deadline changes the pauses.
+    let deadline = Instant::now() + CONNECTION_DEADLINE;
+    let clock = Cell::new(deadline - LOCK_POLL - Duration::from_millis(1));
+    let mut pauses = Vec::new();
+    let reply = answer(
+        &mut stream,
+        &receiver.dir.0,
+        &receiver.telemetry,
+        deadline,
+        || clock.get(),
+        |pause| {
+            pauses.push(pause);
+            clock.set(clock.get() + pause);
+        },
+    );
+    drop(held);
+    assert!(reply == Some(Reply::Unavailable));
+    assert_eq!(pauses, [LOCK_POLL, Duration::from_millis(1)]);
+    assert_eq!(receiver.status()["dropped"], 2);
     assert_eq!(receiver.spool().as_deref(), Some(FIXTURE_LINE));
 }
 
 // Mutation: write without checking, under the spool lock, that the usage file is still there.
 #[test]
 fn receiver_refuses_to_write_once_the_usage_file_is_gone() {
-    let receiver = Receiver::start("telemetry-gone");
-    let request = export(&fixture(), &[]);
-    let held = receiver.telemetry.spool.lock().unwrap();
-    let reply = thread::scope(|scope| {
-        let client = scope.spawn(|| exchange(receiver.port, &request));
-        // A fixed wait, as in receiver_waits_on_the_spool_lock_until_its_deadline: nothing
-        // observable marks the receiver waiting on the lock. A run slow enough to remove the
-        // file first still passes, without proving the check runs under the lock.
-        thread::sleep(Duration::from_millis(300));
-        remove_store(&receiver.dir.0);
-        drop(held);
-        client.join().unwrap()
+    let dir = TempDir::new("telemetry-gone");
+    ready_store(&dir.0);
+    let telemetry = TelemetryListener::default();
+    let export = serde_json::from_slice::<ExportLogsRequest>(&fixture()).unwrap();
+    let mut held = Some(telemetry.spool.lock().unwrap());
+    let mut waits = 0;
+    let deadline = Instant::now() + CONNECTION_DEADLINE;
+    let reply = telemetry.accept(&dir.0, export, deadline, Instant::now, |_| {
+        waits += 1;
+        remove_store(&dir.0);
+        drop(held.take());
     });
-    assert_status(&reply, 503);
-    assert_eq!(receiver.spool(), None);
-    assert_eq!(receiver.status()["dropped"], 0);
+    assert!(reply == Reply::Unavailable);
+    assert_eq!(waits, 1);
+    assert!(!dir.0.join(SPOOL_FILE).exists());
+    assert_eq!(telemetry.dropped.load(Ordering::SeqCst), 0);
 }
 
 // The store's files; removing them removes the store.
@@ -698,6 +748,12 @@ fn deleting_usage_data_closes_the_listener_and_a_later_start_listens_again() {
     );
 
     ready_store(&receiver.dir.0);
+    // A successful Press ends the delete by this rename.
+    fs::rename(
+        receiver.dir.0.join("usage-deleted"),
+        receiver.dir.0.join("usage-delete-ended"),
+    )
+    .unwrap();
     assert_ne!(listen(&receiver.telemetry, &receiver.dir.0), 0);
     assert_eq!(receiver.status()["listening"], true);
 }
@@ -884,6 +940,53 @@ fn on_restarts_the_listener() {
         fs::read_to_string(dir.0.join(SPOOL_FILE)).unwrap(),
         FIXTURE_LINE
     );
+}
+
+// Recording On is saved while a delete is in force, but opens nothing. The binder stands in for the
+// socket. Mutation: drop the deletion check in `start`.
+#[test]
+fn a_delete_in_force_keeps_the_listener_closed() {
+    let dir = TempDir::new("telemetry-delete-in-force");
+    ready_store(&dir.0);
+    fs::write(dir.0.join("usage-deleted"), "").unwrap();
+    let telemetry = Arc::new(TelemetryListener::default());
+    let bound = Cell::new(false);
+    let start = || {
+        telemetry.start(&dir.0, || {
+            bound.set(true);
+            Err(io::Error::from(ErrorKind::AddrInUse))
+        })
+    };
+
+    start();
+    assert!(!bound.get(), "a start during a delete binds nothing");
+    assert_eq!(
+        listener_state(&telemetry),
+        (json!(false), json!("usage-file-off")),
+        "the state after a start during a delete"
+    );
+
+    let lock = Mutex::new(());
+    assert_eq!(
+        pause(&lock, &dir.0, &telemetry),
+        Ok(json!({ "recording": "paused" })),
+        "pause during a delete"
+    );
+    assert_eq!(
+        wire(set_recording(&lock, &dir.0, &telemetry, true, start)),
+        Ok(json!({ "recording": "on" })),
+        "Recording On during a delete"
+    );
+    assert_eq!(stored_recording(&dir.0), "on", "Recording On is saved");
+    assert!(!bound.get(), "Recording On during a delete binds nothing");
+
+    fs::rename(
+        dir.0.join("usage-deleted"),
+        dir.0.join("usage-delete-ended"),
+    )
+    .unwrap();
+    start();
+    assert!(bound.get(), "a start after the delete has ended binds");
 }
 
 // With no store there is no setting to change: the answer is not-started, nothing is written and

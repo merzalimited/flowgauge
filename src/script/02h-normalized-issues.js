@@ -128,6 +128,12 @@ function mapSnapshotRows(rows, mapFields) {
   });
 }
 
+// The issue a status-change row belongs to; '' when it names none, so no item can be built from it.
+/** @param {RawIssueRow} row @returns {string} */
+function transitionRowKey(row) {
+  return String(row['Issue key'] || row['Issue Key'] || row['Key'] || '').trim();
+}
+
 /**
  * @param {readonly RawIssueRow[]} rows
  * @param {{mapIssueLevelFields: (src: RawIssueRow, idx: number) => IssueLevelFields,
@@ -138,7 +144,7 @@ function mapTransitionRows(rows, deps) {
   /** @type {Map<string, RawIssueRow[]>} */
   const groups = new Map();   // Key → [rawRow, …], first-seen order preserved
   rows.forEach(row => {
-    const key = String(row['Issue key'] || row['Issue Key'] || row['Key'] || '').trim();
+    const key = transitionRowKey(row);
     if (!key) return;
     const group = groups.get(key);
     if (group) group.push(row);
@@ -410,4 +416,13 @@ function mapImportedIssueRows(rows, context) {
   return context.inputFormat === 'transitions'
     ? mapTransitionRows(rows, { mapIssueLevelFields: mapFields, parseJiraDate: deps.parseJiraDate })
     : mapSnapshotRows(rows, mapFields);
+}
+
+// The status-change rows with no key, mapped one per row. They join no item and no count: how many issues
+// they stand for is unknowable, so they serve only as evidence that a figure is missing some.
+// The category map is built from keyed rows, so a status only a keyless row has is read by its name here.
+/** @param {readonly RawIssueRow[]} rows @param {IssueImportContext} context @returns {NormalizedIssue[]} */
+function mapKeylessTransitionRows(rows, context) {
+  return mapImportedIssueRows(rows.filter(row => !transitionRowKey(row)), { ...context, inputFormat: 'snapshot' })
+    .map(row => inferCategoryForStatus(row.statusCategory, row.status, null).category === 'done' ? { ...row, statusCategory: 'Done' } : row);
 }

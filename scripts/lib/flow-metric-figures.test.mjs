@@ -1,9 +1,7 @@
 import { beforeEach, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
-import vm from 'node:vm';
-import { PIECES } from '../build-concat.mjs';
+import { loadPage, pageSource } from './page-source.mjs';
+import { closeTo } from './test-numbers.mjs';
 
 process.env.TZ = 'Europe/London';
 
@@ -21,30 +19,21 @@ process.env.TZ = 'Europe/London';
 // • Net Flow (computeDemandCapability) counts a trailing PARTIAL week by its covered days. Coverage
 //   is controlled by one row's `updated` timestamp, not by mocking Date.now().
 
-const sources = PIECES.filter(name => [
-  'script/02c-transition-flow.js', 'script/02d-percentiles.js', 'script/02e-completion-reopen.js',
-  'script/02f-date-calculations.js', 'script/02g-workflow-classification.js',
-  'script/02h-normalized-issues.js', 'script/02i-duration-calculations.js', 'script/02l-duration-display.js',
-  'script/04-csv-parsing.js', 'script/04b-work-item-types.js', 'script/05-filtering.js', 'script/05b-throughput-pool.js',
-  'script/06-metrics.js', 'script/06a-metric-results.js', 'script/07a-demand-capability.js',
-].includes(name)).map(name => readFileSync(resolve('src', name), 'utf8')).join('\n');
-const context = vm.createContext({ state: {} });
-vm.runInContext(sources, context);
+const sources = pageSource([
+  '02c-transition-flow', '02d-percentiles', '02e-completion-reopen', '02f-date-calculations',
+  '02g-workflow-classification', '02h-normalized-issues', '02i-duration-calculations', '02l-duration-display',
+  '04-csv-parsing', '04b-work-item-types', '05-filtering', '05b-throughput-pool', '06-metrics', '06a-metric-results',
+  '07a-demand-capability',
+]);
 const {
-  flowEfficiencyAggregate, buildKpiTrendBuckets, bucketDate, computeDemandCapability,
-} = vm.runInContext(
-  '({ flowEfficiencyAggregate, buildKpiTrendBuckets, bucketDate, computeDemandCapability })',
-  context);
+  context, page: { flowEfficiencyAggregate, buildKpiTrendBuckets, bucketDate, computeDemandCapability },
+} = loadPage(sources,
+  ['flowEfficiencyAggregate', 'buildKpiTrendBuckets', 'bucketDate', 'computeDemandCapability'],
+  { state: {} });
 
 // A fresh page per browser test meant a fresh `state`; each test below starts from the page defaults the
 // figures read (an empty status map and row list, the weekly period) before the test sets anything.
 beforeEach(() => { context.state = { statusCategoriesById: {}, rows: [], throughputPeriod: 'week' }; });
-const plain = value => structuredClone(value);
-
-function closeTo(actual, expected, digits) {
-  assert.equal(typeof actual, 'number');
-  assert.ok(Math.abs(actual - expected) < 0.5 * 10 ** -digits, `${actual} should be close to ${expected}`);
-}
 
 // The headline FE % excludes active>cycle skew; the FE TREND/sparkline buckets must apply the SAME skip
 // rule, or the tile shows a ≤100% headline next to a >100% sparkline — the single-source mismatch.
@@ -85,7 +74,7 @@ describe('Flow Efficiency allowance for minute-rounded dates', () => {
     ];
     const activeByRow = new Map(rows.map(x => [x, x.active]));
     const cycleByRow = new Map(rows.map(x => [x, x.cycle]));
-    const agg = plain(flowEfficiencyAggregate({ completed: rows, activeByRow, cycleByRow, cycleAvailable: true }));
+    const agg = structuredClone(flowEfficiencyAggregate({ completed: rows, activeByRow, cycleByRow, cycleAvailable: true }));
     const series = rows.map(x => ({ row: { resolved: x.resolved }, active: x.active, cycle: x.cycle }));
     const bd = bucketDate(D, context.state.throughputPeriod);
     const { buckets } = buildKpiTrendBuckets(series, { statKind: 'ratio', grid: [{ date: bd, count: 4 }] });
@@ -110,7 +99,7 @@ test('degenerate: ALL completed rows skewed (active>cycle) -> FE not-computable,
   const rows = [{ k: 1 }, { k: 2 }, { k: 3 }, { k: 4 }]; // 4 completed, all skewed
   const activeByRow = new Map(rows.map(x => [x, 10]));   // active 10d
   const cycleByRow = new Map(rows.map(x => [x, 5]));     // cycle 5d  -> active>cycle for every row
-  const r = plain(flowEfficiencyAggregate({ completed: rows, activeByRow, cycleByRow, cycleAvailable: true }));
+  const r = structuredClone(flowEfficiencyAggregate({ completed: rows, activeByRow, cycleByRow, cycleAvailable: true }));
   assert.strictEqual(r.skewExcludedCount, 4); // all four excluded
   assert.strictEqual(r.n, 0);
   assert.strictEqual(r.computable, false);
@@ -126,7 +115,7 @@ test('degenerate: single partial period -> Net Flow returns null, no false rate'
   state.throughputPeriod = 'week';
   state.rows = [{ created: new Date(now - 1 * DAY), resolved: null, status: 'In Progress', statusCategory: 'In Progress' }];
   state.filtered = state.filteredNoDate = state.rows;
-  const dc = plain(computeDemandCapability());
+  const dc = structuredClone(computeDemandCapability());
   // The lone bucket is the current (partial) week -> dropped -> aligned empty -> null.
   assert.strictEqual(dc, null);
 });
@@ -176,7 +165,7 @@ describe('Net Flow — trailing partial week counted by its covered days', () =>
 
     state.rows = state.filtered = state.filteredNoDate = rows;
 
-    const dc = plain(computeDemandCapability());
+    const dc = structuredClone(computeDemandCapability());
 
     // Hand count. The coverage cutoff is the evidence row's `updated`, Wed 29 Jan 2025 00:00; the first covered day is
     // the start of the earliest creation or delivery day, Mon 6 Jan. The covered days are 6 to 28 Jan inclusive: 23,
@@ -241,7 +230,7 @@ function demandCapabilityOn(rows, { cutoffMs = fixtureCutoffMs, dcWindow = 4, fr
   state.dateRange = { from, to: null };
   state.rows = state.filtered = rows;
   state.filteredNoDate = rowsBeforeDateFilter;
-  return plain(computeDemandCapability({ rows, cutoffMs, dcWindow }));
+  return structuredClone(computeDemandCapability({ rows, cutoffMs, dcWindow }));
 }
 
 describe('Demand vs capability counted per day', () => {

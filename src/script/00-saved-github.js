@@ -29,7 +29,7 @@
  * @typedef {GithubSingleRepositorySource|GithubRepositoriesSource} GithubRepositorySource
  * @typedef {{id: string, number: number, repository: string, mergedAt: string|null,
  *   review: {kind: 'recorded'|'line', rounds: number}|{kind: 'missing'|'invalid'},
- *   reverts?: GithubRevertRecord[]|null, revertsCapped?: boolean, ci?: GithubCiVerdict|null}} GithubReviewRecord
+ *   reverts?: GithubRevertRecord[]|null, revertsCapped?: boolean, ci?: GithubCiVerdict|{kind: 'outsidewindow', readAt: string}|null}} GithubReviewRecord
  * @typedef {{id: string, number: number, repository: string, mergedAt: string}} GithubRevertRecord
  * @typedef {{kind: 'counted', failedHeads: number, green: boolean}|{kind: 'budgetexhausted', reset: string}|
  *   {kind: 'incomplete', unplaceable?: true}|
@@ -206,7 +206,17 @@ function githubReviewEvidenceValid(record, allowNotRead) {
   if (record.mergedAt === null) {
     return Array.isArray(record.reverts) && record.reverts.length === 0 && !record.revertsCapped && record.ci === null;
   }
-  return (record.reverts === null || githubRevertsValid(record.reverts)) && (record.ci === null || githubCiValid(record.ci, allowNotRead));
+  if (record.reverts !== null && !githubRevertsValid(record.reverts)) return false;
+  // A Snapshot keeps the load's window. The marker is never a verdict in a later result batch.
+  /** @type {Record<string, unknown>} */
+  const ci = Object(record.ci);
+  if (ci.kind === 'outsidewindow') {
+    if (!githubHasExactKeys(record.ci, ['kind', 'readAt']) || !githubEngineeringInstant(ci.readAt)
+      || !githubBlockedInstantValid(record.mergedAt)) return false;
+    const age = Date.parse(ci.readAt) - Date.parse(record.mergedAt);
+    return age < 0 || age > 30 * 86_400_000;
+  }
+  return record.ci === null || githubCiValid(record.ci, allowNotRead);
 }
 
 // `evidenceAllowed` false admits legacy records only, for a Project stored before the evidence was read.

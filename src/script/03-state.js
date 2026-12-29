@@ -61,7 +61,7 @@ const TAB_IDS = new Set(['now', 'risk', 'forecast', 'coach', ...(IS_DESKTOP ? ['
  * @typedef {{extendToCoverage?: boolean, cutoffMs?: number, floorMs?: number}} ThroughputBucketOptions
  * @typedef {number[] & {dropped?: number}} MCPoolCounts
  * @typedef {Record<string, unknown> & {
- *   rows: NormalizedIssue[], filtered: NormalizedIssue[], filteredNoDate: NormalizedIssue[],
+ *   rows: NormalizedIssue[], keylessRows: NormalizedIssue[], filtered: NormalizedIssue[], filteredNoDate: NormalizedIssue[],
  *   filterableCols: FilterColumn[], _filteredRowsComputes?: number,
  *   chartDateRanges: Record<string, ForecastDateWindow & {preset?: string|null}>,
  *   filters: Record<string, Set<unknown>>, completionRule: unknown, abandonedRule: unknown,
@@ -69,7 +69,7 @@ const TAB_IDS = new Set(['now', 'risk', 'forecast', 'coach', ...(IS_DESKTOP ? ['
  *   dcWindow: unknown, dcGreenRatio: unknown, dcAmberRatio: unknown, abandonedConcentrationThreshold: unknown,
  *   _getCompletedGlobalCalls?: number, _getCompletedComputes?: number, _getCycleSeriesComputes?: number,
  *   _throughputExtendBuilds?: number,
- *   throughputPeriod: unknown, throughputMovingAverage: boolean, throughputMaDays: number, childSplitExclusion: unknown, excludeContainers: unknown,
+ *   qualityMode: 'weekly'|'backlog', throughputPeriod: unknown, throughputMovingAverage: boolean, throughputMaDays: number, childSplitExclusion: unknown, excludeContainers: unknown,
  *   systemLTExcludeUnworked: unknown, slashDateOverride: 'mdy'|'dmy'|null, activeTab: unknown,
  *   inferredCategoryBaseline?: Readonly<Record<string, unknown>>, statusCategoriesKeyedByName?: boolean,
  *   statusCategoriesById: Record<string, unknown>, statusIdNames: Record<string, unknown>,
@@ -100,9 +100,12 @@ const TAB_IDS = new Set(['now', 'risk', 'forecast', 'coach', ...(IS_DESKTOP ? ['
  *   mcSamplingWindow: MCSamplingWindow|null, mcThroughputScale: number, mcSplitRate: MCRange,
  *   mcSprintWeeks: number, mcDisablePeriods: number, mcWarnPeriods: number,
  *   mcWarnRowCount?: number, mcDisableRowCount?: number,
- *   parentForecastMemo: Map<string, {key: string, result: Pick<MCWhenResult, 'p50'|'p70'|'p85'|'p95'>|null}>,
+ *   parentForecastMemo: Map<string, EpicForecastMemo>,
+ *   epicConfidence: EpicConfidence,
+ *   epicFilter: EpicFilter,
+ *   epicInspector: EpicInspectorState|null,
  *   cohortMemo: CohortMemo|null,
- *   usage: UsageState & {workItemCycleCostKey: string|null, repoSeeded: boolean},
+ *   usage: UsageState & {repoSeeded: boolean},
  *   charts: Record<string, MountedChart|undefined> & {aging?: AgingChart},
  *   chartRuntime: Record<string, ChartRuntime|undefined>, scatterSplitView: string, theme: string,
  *   omarchyLook: {available: boolean, follow: boolean, palette: OmarchyPalette|null, missedRead: boolean, reads: number},
@@ -118,6 +121,7 @@ const state = {
   rawRows: [],
   csvParseErrors: [], // PapaParse results.errors for the current CSV (written by commitDataset: results.errors from parseCSVFromText, empty from the live-pull, GitHub Project and live-snapshot-restore paths; preserved across a same-dataset re-normalize); drives the parse-errors advisory (16j)
   rows: [],          // normalized
+  keylessRows: [],   // status-history CSV rows with no issue key: in no count, read only to say what a bug figure lacks. Set in normalizeRows()
   filtered: [],      // after filters
   filteredNoDate: [], // after all filters EXCEPT the date range — basis for per-chart windows
   blockerClustering: null, // the Risk tab's blocked-episodes clustering as last rendered; the cluster-row click delegate reads it. Reset in beginNewDataset.
@@ -154,6 +158,7 @@ const state = {
   slashDateOrder: 'mdy',            // 'mdy' (US month-first, the default + connector locale) | 'dmy' (day-first/EU). Resolved per-dataset by detectSlashDateOrder() over the raw rows; read by the numeric-slash branch of parseJiraDate. '05/06/2025' is genuinely ambiguous per-cell, so we vote across the whole column.
   slashDateDetection: 'none',       // how slashDateOrder was decided: 'none' (no numeric-slash dates) | 'mdy' | 'dmy' (a >12 value disambiguated it) | 'ambiguous' (numeric-slash dates exist but all fields ≤12 — defaulted to mdy) | 'conflicting' (both orders evidenced — inconsistent export). Drives the missing-data banner note.
   slashDateOverride: null,          // user's explicit M/d⇄d/M choice for the GUESSED cases (ambiguous/conflicting), set via the missing-data banner toggle and applied by detectSlashDateOrder (which RE-PARSES the dataset). null = follow detection. Persisted in the localStorage CSV cache + snapshots; cleared on a fresh upload / sample-data load. Ignored when detection is unambiguous (a >12 value already decided it). Never set on the live/ISO path.
+  qualityMode: 'weekly',
   throughputPeriod: 'week',         // day | week
   throughputMovingAverage: false,   // the Throughput chart's optional moving-average line; session-only
   throughputMaDays: 14,             // its length in days; the Tweaks default, kept here as the typed safety net
@@ -189,6 +194,9 @@ const state = {
   mcForecastGroup: '__all',
   // Retain only confidence bounds per parent; session-only, reset for each dataset.
   parentForecastMemo: new Map(),
+  epicConfidence: 85,
+  epicFilter: 'all',
+  epicInspector: null,
   // Per-refresh memo for the GLOBAL completed cohort and its derived lead/cycle series, dropped by applyFilters(). Shape: { ref, config, completed, lead, cycle: Map<boolean, result> }. Session-only, never saved.
   cohortMemo: null,
   // Sprint-commitment forecast horizon (weeks). 1-4: the Scrum Guide caps a
@@ -330,9 +338,9 @@ const state = {
   //  • idleRebuild — its queued silent-build closure (or null), drained one
   //    chart per browser-idle slice (runIdlePrebuildSlice) so the first scroll
   //    finds the chart ready instead of constructing it during that scroll.
-  //    Builds are always silent — charts have NO entrance animation;
-  //    motion is reserved for the in-place
-  //    interaction morph (upsertChart).
+  //    Builds are always silent; motion belongs to
+  //    interaction: the in-place morph (upsertChart) and the
+  //    evidence fold's rise (playChartRise).
   // Records are created lazily as charts defer; the whole map is reset per
   // dataset (beginNewDataset) — a new CSV starts the user at the top,
   // so every chart re-defers from scratch.
@@ -411,8 +419,8 @@ const state = {
   hiddenTrayNotice: null,
   // DESKTOP Usage view, session-only and never persisted: whether it is open, the store's extent and the decoded
   // summary of the selection (from usage_extent and usage_summary, or the failure that left the file unreadable), the
-  // viewer's range and runtime, repository and branch filters the summary is asked for, the work-item start type,
-  // the Compare pick, the cost trend's period and the Turns chart's metric.
+  // viewer's range and runtime, repository and branch filters the summary is asked for, the Compare pick and
+  // the cost trend's period.
   usage: {
     open: false,
     subview: 'overview',                      // 'overview' | 'delivery' | 'activity': the sub-view shown; kept across a close and a scope reset, never persisted
@@ -422,33 +430,31 @@ const state = {
     summarySeq: 0,                           // bumped by each summary request; only the latest request's reply paints
     summaryKey: '',                          // the key of the latest summary request, answered or not
     unreadable: null,
-    refreshFailure: null,                    // { failure }, the rejection usageRegenerate last got, or null; usageLoad reads it and clears it before each read
-    range: { preset: '30d', from: null },   // '7d' | '9d' | '30d' | 'all' | 'from' (from: a local-midnight Date)
+    firstRead: 'idle',                       // 'idle' | 'wanted' | 'asked': whether the reader's opening may start the first read of the logs, and whether it was asked for or is no longer needed
+    regenerating: false,                     // whether a usage_regenerate run is under way, launch's included
+    run: { fileLine: 'Usage file: not run this session.', folderLines: [], message: '', isError: false }, // the latest run's lines for the Usage settings (folderLines: Claude Code, Codex, Antigravity), kept so launch's run shows once the view is built
+    refreshFailure: null,                    // { failure }, the rejection a launch or Regenerate run last got, or null; usageLoad reads it and clears it before each read
+    range: { preset: '30d', from: null },   // '7d' | '14d' | '30d' | 'all' | 'from' (from: a local-midnight Date)
     runtime: USAGE_FILTER_ALL,               // or a runtime name (01e-usage-model.js)
     repo: USAGE_FILTER_ALL,                  // or a name
     repoSeeded: false,                       // whether this board's opening already picked its repository; a scope reset clears it
-    repositoryFlow: null,
     sankeyOtherOpen: false,                  // whether Token flow shows Other by reason; a scope reset closes it
     tokenFlowPainted: null,                  // { summary, read }: the pair Token flow last painted, so Other reasons repaint the same figures; a clear drops it
     branch: USAGE_FILTER_ALL,                // a pick stays across Range and Tool changes; only a repository change and a scope reset clear it
-    branchSearch: '',                        // the Branch search's typed text; names file content, so a repository change and a scope reset drop it
+    branchSearch: '',                        // the Branch combobox draft, cleared on cancellation or a new selection
     branchChoices: [],                       // the loaded branches with usage in the selection, as the summary and its pages last listed them
-    branchShown: [],                         // branchChoices the search matches plus the pick; the Branch select's picks index it
+    branchShown: [],                         // the combobox options in display order, excluding All branches
     branchSearchPage: null,                  // { search, items, total }: the branches a search matches while some are unloaded, as usage_page answered them
-    unlinkedFlowPage: null,                  // { runtime, outcome, items, total }: the picked unlinked flow's own rows, as usage_page answered them
     pages: new Map(),                        // each long list's page state, { seq, loading, error }, by list; usageResetPages clears it
     pageSeq: 0,                              // bumped by each page request and each change of a list's scope, never reset; only the list's latest seq applies
     session: null,                           // the open Largest sessions row's session id, or null; names file content, so a close drops it
     costDay: null,                           // the local day opened from Cost trend, its origin and its separate session selection
-    workItemStartType: USAGE_FILTER_ALL,
-    workItemCycleCostKey: null,
     sessionsShown: [],                       // the session ids the list last showed; its row buttons index it, and a close drops it
-    pullRequests: { generation: 0, status: 'idle', offline: false, repository: null, choices: [], installationId: null, read: null, error: '', activeRead: null }, // status: 'idle' | 'loading' | 'updating' | 'ready' | 'unavailable'; 'updating' shows the list saved natively (github/usage_list.rs) while the fresh read runs
+    pullRequests: { generation: 0, status: 'idle', offline: false, repository: null, choices: [], installationId: null, read: null, error: '', activeRead: null }, // status: 'idle' | 'loading' | 'updating' | 'ready' | 'unavailable'; 'updating' shows a confirmed or saved list during refresh
     compare: { mode: 'off', from: null, to: null }, // 'off' | 'previous' | 'between' (from, to: the custom period's local-midnight Dates)
     selectedPr: null,                        // the id of the pull request the Delivery & PRs Inspector shows, or null; a pull request reset clears it
     prTable: { search: '', aboveP85: false, sortKey: 'merged', sortDirection: 'descending', rows: [], total: 0 }, // the pull request table's search, quick filter and sort; only the sort survives close
     costPeriod: 'day',                      // the cost trend's granularity: 'day' | 'week' | 'month'; survives close
-    turnsMetric: 'turns',                    // the Turns chart's metric: 'turns' | 'sessions'; survives close
     dailyMetric: 'cost',                     // the daily chart's metric: 'cost' | 'tokens' | 'turns'; survives close
   },
 };

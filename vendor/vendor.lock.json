@@ -1,5 +1,5 @@
 {
-  "_comment": "Integrity anchors for the inlined third-party assets (see scripts/vendor-sync.mjs). Verified by tests/vendor-integrity.spec.ts. Regenerate with `node scripts/vendor-sync.mjs --refresh`.",
+  "_comment": "Integrity anchors for the inlined third-party assets (see scripts/vendor-sync.mjs). Verified by scripts/lib/vendor-integrity.test.mjs. Regenerate with `node scripts/vendor-sync.mjs --refresh`.",
   "libs": [
     {
       "name": "papaparse",

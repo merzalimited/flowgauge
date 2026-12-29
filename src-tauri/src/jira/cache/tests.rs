@@ -134,8 +134,8 @@ fn changelog_cache_drops_wholesale_on_fingerprint_change_or_disconnect() {
     }
 
     // Disconnect must leave NO issue-derived data resident. jira_disconnect's State<'_, JiraSession>
-    // has no public constructor outside a real command dispatch (see the resolve_session test
-    // above), so this drives the exact clear seam it calls.
+    // has no public constructor outside a real command dispatch, so this drives the exact clear
+    // seam it calls.
     let js = JiraSession::default();
     *lock_field(&js.changelog_cache) = Some(cache);
     assert_eq!(

@@ -8,7 +8,7 @@
   if (file) parseCSV(file);
 });
 
-// One-click sample dataset — the demo-funnel hero action.
+// One-click sample dataset for the start screen.
 // Fetches the SYNTHETIC showcase fixture that ships alongside index.html
 // (fixtures/generate-demo-showcase.mjs is the generator; FIXTURES.md §2 has the
 // provenance — a fictional team authored to light up every capability: named
@@ -178,24 +178,17 @@ renderLiveConnectPanel();
 // GitHub's panel, read-only sign-in by device flow, sits beside Jira's in the storefront's
 // Connect a source card: same self-gate.
 renderGithubConnectPanel();
-// The Usage panel, the card's third source: same self-gate.
-renderUsageFilePanel();
-// The Usage tab, desktop only too: the view strip's fifth tab, shown with or without a board. The
-// view itself is built the first time the tab is shown. The header drops Upload CSV: the desktop
-// connect screen offers the CSV upload instead.
 if (IS_DESKTOP) {
+  const secondaryActions = /** @type {HTMLElement} */ (document.querySelector('.empty-state-ctas'));
+  secondaryActions.classList.replace('empty-state-ctas', 'connect-secondary-actions');
+  /** @type {HTMLElement} */ (document.getElementById('loadSampleBtn')).classList.replace('btn-primary', 'btn-ghost');
+  /** @type {HTMLElement} */ (document.getElementById('liveConnectStack')).append(secondaryActions);
   insertHtml(/** @type {HTMLElement} */ (document.getElementById('tabStrip')), 'beforeend',
     html`<button type="button" data-tab="usage" aria-pressed="false">${icon('bar-chart', 'sm')}Usage</button>`);
-  /** @type {HTMLElement} */ (document.getElementById('viewmodeStrip')).style.display = 'flex';
   if (window.__FLOWGAUGE_OS__ === 'linux') document.documentElement.dataset.chrome = 'opaque';
   /** @type {HTMLElement} */ (document.getElementById('headerUploadBtn')).remove();
 }
 wireTabStrip();
-// The desktop reopens the tab it was left on; only Usage shows without a board.
-if (IS_DESKTOP) {
-  readStoredTab();
-  if (state.activeTab === 'usage') applyActiveTab();
-}
 
 // The window bar: the desktop shell has no system title bar, so the header drags the window
 // and draws the controls the shell's kind names. The kind is a closed set the shell injects; the web
@@ -271,7 +264,6 @@ if (IS_DESKTOP && Object.hasOwn(WINDOW_BAR_KINDS, /** @type {string} */ (windowB
 // of a saved copy that loads fresh by itself.
 if (IS_DESKTOP) {
   mountBoardSwitcher();
-  refreshBoardCopies();
   mountBoardSync();
 }
 
@@ -282,22 +274,10 @@ initLiveBoardControl();
 // The GitHub chip beside it: Check sign-in and Disconnect while a dataset hides the card.
 initGithubChip();
 
-// Survive a webview reload: if the Rust session is still alive (reload didn't kill the process),
-// re-pull the last board WITHOUT re-entering the token, or, once Jira's restore has settled, read the
-// last GitHub Project again. Self-gates on IS_DESKTOP + a live session; a no-op on the web build.
-// A restart with no connection shows the newest saved copy and offers the other from the start screen.
-// Fire-and-forget (async network).
-/** @type {Promise<unknown>} */
-let jiraRehydrated = Promise.resolve();
-/** @type {Promise<LiveSavedPullMode>} */
-const jiraStart = new Promise(resolve => { jiraRehydrated = rehydrateLiveSession(resolve); });
-/** @type {Promise<LiveSavedPullMode>} */
-const githubStart = new Promise(resolve => { rehydrateGithubSession(jiraRehydrated, resolve); });
-liveShowSavedPullAtStart([
-  { source: JIRA_SOURCE, surface: LIVE_PROGRESS_TARGETS.connect, start: jiraStart },
-  { source: GITHUB_SOURCE, surface: GITHUB_SURFACE, start: githubStart },
-  { source: GITHUB_REPOSITORY_SOURCE, surface: GITHUB_REPOSITORY_SURFACE, start: githubStart },
-]);
+// The appended desktop timing probe waits on these startup promises.
+/* exported jiraRehydrated, githubStart */
+const { jiraRehydrated, githubStart } = IS_DESKTOP ? liveBoardStartup()
+  : { jiraRehydrated: Promise.resolve(), githubStart: Promise.resolve() };
 usageAutoRegenerate();
 
 // Buy Me a Coffee is a WEB-only tip jar. Apple's App Store rules (Guideline 3.1.1) forbid links
@@ -486,10 +466,18 @@ function runKpiTileAction(tileAction) {
   if (action === 'open-blocked-list') openBlockedItemsPanel();
   else if (action === 'open-bugs-list') openBugListPanel();
   else if (action === 'open-closed-bugs-list') openClosedBugListPanel();
+  else if (action === 'quality-flow') openBugFlowPanel();
+  else if (action === 'quality-coverage' || action === 'bug-rate' || action === 'returned') openQualityCoveragePanel(action);
 }
 document.addEventListener('click', e => {
   if (!(e.target instanceof Element)) return;   // non-Element targets have no .closest()
-  const tileAction = /** @type {HTMLButtonElement|null} */ (e.target.closest('button.kpi-tile-action[data-kpi-action]'));
+  const mode = e.target.closest('button[data-quality-mode]')?.getAttribute('data-quality-mode');
+  if (mode === 'weekly' || mode === 'backlog') {
+    state.qualityMode = mode;
+    renderBugChart();
+    return;
+  }
+  const tileAction = /** @type {HTMLButtonElement|null} */ (e.target.closest('button[data-kpi-action]'));
   if (!tileAction) return;
   // Safari leaves clicked buttons unfocused; capture the opener for return focus.
   tileAction.focus();

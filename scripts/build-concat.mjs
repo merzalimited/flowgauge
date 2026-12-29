@@ -81,7 +81,7 @@ export const PIECES = piecesIn(SRC);
 
 // Pure: read the pieces and return the assembled artifact as a Buffer (byte-exact,
 // no encoding round-trip, no separators). Exported so the drift-guard can compare it.
-// Any other src/ (the pre-commit hook's staged snapshot) derives its own list.
+// Any other src/ (a test's edited copy) derives its own list.
 /** @param {string} srcDir */
 const piecesFor = (srcDir) => (srcDir === SRC ? PIECES : piecesIn(srcDir));
 export function concatBytes(srcDir = SRC, pieces = piecesFor(srcDir)) {
@@ -91,14 +91,13 @@ export function concatBytes(srcDir = SRC, pieces = piecesFor(srcDir)) {
 // CLI: regenerate index.html (or $OUTFILE) from src/ (or $SRCDIR).
 // realpathSync on argv[1]: import.meta.url is always canonical, but an ABSOLUTE
 // argv[1] is not resolved through symlinks the same way — mktemp -d on macOS hands back
-// a /var/folders/... path that is itself a symlink to /private/var/folders/..., so the
-// pre-commit hook's staged-tree build (which runs this file from a mktemp dir) failed
-// this check silently and wrote nothing. realpathSync makes both sides canonical.
+// a /var/folders/... path that is itself a symlink to /private/var/folders/..., so a
+// run of this file from a mktemp dir would fail this check silently and write nothing.
+// realpathSync makes both sides canonical.
 if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
   // path.resolve (NOT path.join) so an absolute OUTFILE/SRCDIR is honored as-is rather
-  // than silently rebased under the repo root — the drift-guard + pre-commit hook pass
-  // absolute mkdtemp paths. $SRCDIR lets the hook build from a snapshot of the STAGED
-  // src/, so its check is index-vs-index rather than working-tree-vs-index.
+  // than silently rebased under the repo root — the drift-guard and its tests pass
+  // absolute mkdtemp paths. $SRCDIR builds from another copy of src/.
   const out = path.resolve(ROOT, process.env.OUTFILE ?? 'index.html');
   const srcDir = process.env.SRCDIR ? path.resolve(ROOT, process.env.SRCDIR) : SRC;
   const pieces = piecesFor(srcDir);

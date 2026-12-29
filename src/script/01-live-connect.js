@@ -214,6 +214,7 @@ const JIRA_OAUTH_FAILURES = {
     ['storage-unconfigured', LIVE_STORAGE_UNCONFIGURED_ERROR],
     ['port-in-use', 'Another Jira sign-in is already in progress (or port 8117 is busy). Close the other attempt and try again.'],
     ['browser-open-failed', 'Couldn’t open your browser to sign in. Open Jira in a browser yourself, or connect with email + API token instead.'],
+    ['oauth-not-configured', 'This copy of Flowgauge was built without Atlassian sign-in. Connect with email + API token instead.'],
     ['callback-timeout', 'Sign-in timed out before it finished in the browser. Start it again and complete the Jira sign-in promptly.'],
     ['consent-denied', 'Jira didn’t grant access (the sign-in was cancelled, or your Atlassian account has no Jira site it can grant). Start the sign-in again, or ask an admin for access.'],
     ['authorize-failed', 'Atlassian reported a problem with the sign-in request, so it couldn’t complete. Please try again, or connect with email + API token.'],
@@ -422,7 +423,7 @@ function liveCredentialNotice(status) {
     if (credential.issue === 'filesystem' && !status.connected) action = 'Retry clearing saved sign-in';
     else if (status.connected) action = 'Disconnect';
   } else if (!status.connected && status.confirmedDisconnect && !credential.remembered) {
-    message = 'Disconnected. No saved Jira sign-in remains on this machine.';
+    message = 'Disconnected. No saved Jira sign-in remains for this app on this machine.';
   }
   return { message, action };
 }
@@ -815,12 +816,7 @@ const JIRA_SOURCE = {
     return { project, boardId: board, boardShape: freshShape, boardLabel: typeof boardLabel === 'string' && boardLabel ? boardLabel : null };
   },
   backToChooser() {
-    // No board is showing on the picker, so drop the "restore THIS board on reload" state: clear
-    // liveActive (no chip render into the hidden dashboard on a stray refresh()) and the last-pull (the
-    // refresh target); liveEjectToChooser has already forgotten which source was loaded last — otherwise a reload
-    // or restart while parked on the chooser would silently re-pull the board the user was abandoning.
-    // liveConnect.site/liveConnect.boards stay (still connected, chooser-backed); a newly loaded board is
-    // remembered again via liveIngestAndRender.
+    // Clear the refresh target and keep the connection available for choosing another board.
     state.liveActive = false;
     liveConnect.lastPull = null;
     // Multiple projects → back to the project picker (project-first). A single-project Basic
@@ -1352,14 +1348,13 @@ async function liveLoadProjectFallback() {
 }
 
 // The storefront's one "Connect a source" card: a rail of source tabs beside a pane holding the
-// Jira, GitHub and Usage panels, only the picked one shown. Every panel is built once and stays in the
+// Jira and GitHub panels, only the picked one shown. Every panel is built once and stays in the
 // DOM, so a flow running in the unpicked one (a Jira OAuth wait, a GitHub device code) keeps
 // running. The pick is kept in sessionStorage, so it lasts the app session
 // including a webview reload; it holds only which source tab is picked, no token or account detail.
 const CONNECT_SOURCES = [
   { panelId: 'liveConnectPanel', tabId: 'connectSourceTabJira', name: 'Jira', mark: () => icon('jira-mark'), caption: 'Jira Cloud board, sign in or API token' },
   { panelId: 'githubConnectPanel', tabId: 'connectSourceTabGithub', name: 'GitHub', mark: () => icon('github-mark'), caption: 'GitHub Projects and repositories, sign in with a device code' },
-  { panelId: 'usageFilePanel', tabId: 'connectSourceTabUsage', name: 'Usage', mark: () => icon('bar-chart'), caption: 'Your Claude Code, Codex and Antigravity token usage, read from this machine' },
 ];
 const CONNECT_SOURCE_KEY = 'flowgauge.connectSource';
 try {
@@ -1628,15 +1623,16 @@ function liveReturnToEmpty() {
   liveForgetShownWarning();   // a warning still true shows again when the next board loads
   document.body.classList.remove('has-data');
   const dash = document.getElementById('dashboardContent');
-  const strip = document.getElementById('viewmodeStrip');
+  const strip = /** @type {HTMLElement} */ (document.getElementById('viewmodeStrip'));
   const empty = document.getElementById('emptyState');
   if (dash) dash.style.display = 'none';
-  // The desktop's strip stays: its Usage tab works with no board.
-  if (strip && !IS_DESKTOP) strip.style.display = 'none';
+  // Read before the strip hides: hiding it drops the focus it holds.
+  const stripFocused = strip.contains(document.activeElement);
+  strip.style.display = 'none';
   if (empty) empty.style.display = '';
   state.liveSavedPullShown = null;
-  if (state.boardSync?.startupProject) boardSyncClear();
-  else renderBoardSync();
+  state.boardShown = null;
+  boardSyncClear();
   setFileStatus('No file loaded');
   try {
     Object.values(state.chartRuntime || {}).forEach(rt => { if (rt && rt.observer) { try { rt.observer.disconnect(); } catch (e) {} } });
@@ -1644,7 +1640,9 @@ function liveReturnToEmpty() {
   state.chartRuntime = {};
   // Shared chart teardown (17b-chart-mount.js), also called by the CSV/snapshot reset.
   destroyAllCharts();
-  if (state.activeTab === 'usage') applyActiveTab();
+  applyActiveTab();
+  // A caller that focuses its own chooser does so after this and wins.
+  if (stripFocused) /** @type {HTMLElement} */ (document.getElementById('brandHome')).focus();
 }
 
 // Anchor + reveal the refresh dock over the live board (mirrors JIRA_CHIP.anchor's
@@ -1839,24 +1837,20 @@ async function liveRefreshBoard() {
 }
 
 // ── SURVIVE A PAGE RELOAD ─────────────────────────────────────────────────────
-// A webview reload re-runs page JS but leaves the native session alive. Session storage keeps
-// the last board's non-secret re-pull parameters across that reload. A full app restart can
-// restore a saved connection, but loses the board record and returns to the project picker.
 // The identity a dataset's cause tags persist under: the site plus the board id, or
 // the project key for the project-scoped fallback, exactly what Refresh and reload replay.
 const liveDatasetKey = (/** @type {string} */ site, /** @type {string} */ project, /** @type {number|null|undefined} */ boardId) => `${site}|${boardId != null ? `board:${boardId}` : `project:${project}`}`;
 
-// The saved Jira copy's start mode (see liveShowSavedPullAtStart), from the first terminal status after a restart:
-// `show` when the saved sign-in could not be checked for want of a connection; none when connected, when Jira refused
-// the sign-in, or when a Disconnect or forget ran; `offer` for every other status, a start with no saved sign-in
-// included, since the app then made no request and has no evidence of being offline.
+// A storage or sign-in problem can leave a manual offer. Automatic recovery needs
+// a verified connection, confirmed absence of sign-in, or a network failure.
 /** @param {Partial<JiraSessionStatus>|null|undefined} status @returns {LiveSavedPullMode} */
 function liveSavedPullStart(status) {
   const credential = status?.credentials;
-  if (!credential || status.connected === true || credential.cleanupPending) return null;
+  if (status?.connected === true) return 'connected';
+  if (!credential || credential.cleanupPending) return null;
   if (credential.issue === 'network') return 'show';
   if (credential.issue === 'auth-failed' || credential.issue === 'forbidden') return null;
-  return 'offer';
+  return !credential.issue && !credential.remembered && !credential.savePending ? 'signed-out' : 'offer';
 }
 
 // `onStart` receives the saved Jira copy's start mode once, from the first terminal status, or null when there is
@@ -1881,13 +1875,17 @@ const JIRA_RESTORE_ERROR = 'Could not restore the Jira view. Reconnect to Jira.'
 // return the sign-in disposition now, or the reload result when a terminal status has already arrived.
 /**
  * @param {(mode: LiveSavedPullMode) => void} onStart @param {boolean} [retry] @param {() => boolean} [stillShown]
+ * @param {LiveBoardStartup} [startup]
  * @returns {Promise<JiraRestoreAttempt>}
  */
-async function rehydrateLiveSession(onStart, retry = false, stillShown = () => true) {
+async function rehydrateLiveSession(onStart, retry = false, stillShown = () => true, startup) {
   if (!IS_DESKTOP) { onStart(null); return 'unavailable'; }
   const invoke = tauriInvoke();
   if (!invoke) { onStart(null); return 'unavailable'; }
   const fenced = liveRestartFence(JIRA_SOURCE);
+  /** @type {() => void} */
+  let settleReplay;
+  const terminal = new Promise(resolve => { settleReplay = () => resolve(undefined); });
   const disposition = () => boardSyncSignIn('jira') === 'unverified' ? 'unverified' : 'unavailable';
   /** @param {Partial<JiraSessionStatus>|null|undefined} status @returns {Promise<JiraRestoreAttempt>} */
   const onAccepted = async status => {
@@ -1898,19 +1896,25 @@ async function rehydrateLiveSession(onStart, retry = false, stillShown = () => t
     }
     if (!status.site) return 'unavailable';
     if (!stillShown()) return { kind: 'superseded' };
-    return await fenced(isCurrent => rehydrateLiveSessionFromStatus(
-      /** @type {Partial<JiraSessionStatus> & {site: string}} */ (status), () => isCurrent() && stillShown()))
+    const connected = /** @type {Partial<JiraSessionStatus> & {site: string}} */ (status);
+    if (startup) {
+      const held = await withLiveLoadResult(() => rehydrateLiveSessionFromStatus(connected, startup.current, startup), startup);
+      return held?.value ?? { kind: 'superseded' };
+    }
+    return await fenced(isCurrent => rehydrateLiveSessionFromStatus(connected, () => isCurrent() && stillShown()))
       ?? { kind: 'superseded' };
   };
-  const credentialRequest = liveCredentialRequest(false, false, onAccepted);
+  const credentialRequest = liveCredentialRequest(false, false, status => onAccepted(status).finally(settleReplay));
   let status;
-  const args = { onStatus: credentialRequest.onStatus };
-  try { status = await (retry ? invoke('jira_session_retry', args) : invoke('jira_session_status', args)); }
+  try { status = await (retry ? invoke('jira_session_retry', { onStatus: credentialRequest.onStatus }) : invoke('jira_session_status', { onStatus: credentialRequest.onStatus })); }
   catch (e) { onStart(null); return disposition(); }
   if (!credentialRequest.current()) { onStart(null); return { kind: 'superseded' }; }
   if (status === null) { onStart(null); return null; }
-  try { return await credentialRequest.accept(status) ?? disposition(); }
-  catch (e) {
+  try {
+    const accepted = await credentialRequest.accept(status);
+    if (startup && status.credentials?.restorePending) await terminal;
+    return accepted ?? disposition();
+  } catch (e) {
     if (!credentialRequest.current()) return { kind: 'superseded' };
     liveConnectSetStatus(JIRA_RESTORE_ERROR, true);
     return { kind: 'refused', sentence: JIRA_RESTORE_ERROR };
@@ -1931,45 +1935,51 @@ async function liveTryAgainSavedSignIn() {
   }
 }
 
-/** @param {Partial<JiraSessionStatus> & {site: string}} status @param {() => boolean} isCurrent @returns {Promise<SavedBoardReloadOutcome>} */
-async function rehydrateLiveSessionFromStatus(status, isCurrent) {
+/** @param {Partial<JiraSessionStatus> & {site: string}} status @param {() => boolean} isCurrent
+ * @param {LiveBoardStartup} [startup] @returns {Promise<SavedBoardReloadOutcome>} */
+async function rehydrateLiveSessionFromStatus(status, isCurrent, startup) {
   const invoke = /** @type {TauriInvoke} */ (tauriInvoke());
   liveConnect.site = status.site;
   liveRenderPreloadConnection();
   liveConnect.method = status.method || 'basic';   // restore the OAuth-boards-off gate across a reload
   liveConnectSetStatus(`Reconnecting to ${liveConnect.site}…`);
   const surface = LIVE_PROGRESS_TARGETS.connect;
-  const refused = (/** @type {unknown} */ failure) => ({ kind: /** @type {const} */ ('refused'), sentence: liveShowJiraReadFailure(surface, failure) });
+  const refused = (/** @type {unknown} */ failure) => {
+    liveNoteStartupFailure(startup, 'jira', failure);
+    return { kind: /** @type {const} */ ('refused'), sentence: liveShowJiraReadFailure(surface, failure) };
+  };
   let restored;
   try {
-    restored = await liveRecoverBoard(JIRA_SOURCE, surface, isCurrent);
+    restored = await liveRecoverBoard(JIRA_SOURCE, surface, isCurrent, startup);
   } catch (e) {   // the shared allowance: the project picker's reads would meet it too
     return isCurrent() ? refused(e) : { kind: 'superseded' };
   }
   if (restored && liveLoadCommitted(restored)) return restored;
   if (!isCurrent()) return { kind: 'superseded' };
-  // No remembered board, or the re-pull failed → restore the PROJECT picker (still no token
-  // re-entry). List projects, not boards: over OAuth the agile board API is unusable,
-  // and project-first is the connect model.
-  try {
-    const fields = await invoke('jira_fields', { site: liveConnect.site });
-    if (!isCurrent()) return { kind: 'superseded' };
-    liveConnect.flagField = jiraResolveFlagFieldId(fields) || LIVE_FLAG_FIELD_DEFAULT;
-  } catch (e) {
-    if (!isCurrent()) return { kind: 'superseded' };
-    if (/** @type {LiveFailure|null|undefined} */ (e)?.kind === 'shared-pool-exhausted') return refused(e);
-  }
+  // An unreachable replay has already restored the project list needed by the picker.
   let throttled = null;   // an ordinary rate limit: the project-key fallback is its retry route
-  try {
-    const res = await invoke('jira_projects', { site: liveConnect.site }) || /** @type {Partial<JiraListing<JiraProject>>} */ ({});
-    if (!isCurrent()) return { kind: 'superseded' };
-    liveConnect.projects = Array.isArray(res.values) ? res.values : [];
-    liveConnect.projectsPartial = res.partial === true;
-  } catch (e) {
-    if (!isCurrent()) return { kind: 'superseded' };
-    if (liveRateLimitRefusal(e)) return refused(e);
-    liveConnect.projects = []; liveConnect.projectsPartial = false;
-    if (/** @type {LiveFailure|null|undefined} */ (e)?.kind === 'throttled') throttled = e;
+  if (!startup?.unreachable.has('jira')) {
+    try {
+      const fields = await invoke('jira_fields', { site: liveConnect.site });
+      if (!isCurrent()) return { kind: 'superseded' };
+      liveConnect.flagField = jiraResolveFlagFieldId(fields) || LIVE_FLAG_FIELD_DEFAULT;
+    } catch (e) {
+      if (!isCurrent()) return { kind: 'superseded' };
+      liveNoteStartupFailure(startup, 'jira', e);
+      if (/** @type {LiveFailure|null|undefined} */ (e)?.kind === 'shared-pool-exhausted') return refused(e);
+    }
+    try {
+      const res = await invoke('jira_projects', { site: liveConnect.site }) || /** @type {Partial<JiraListing<JiraProject>>} */ ({});
+      if (!isCurrent()) return { kind: 'superseded' };
+      liveConnect.projects = Array.isArray(res.values) ? res.values : [];
+      liveConnect.projectsPartial = res.partial === true;
+    } catch (e) {
+      if (!isCurrent()) return { kind: 'superseded' };
+      if (liveRateLimitRefusal(e)) return refused(e);
+      liveNoteStartupFailure(startup, 'jira', e);
+      liveConnect.projects = []; liveConnect.projectsPartial = false;
+      if (/** @type {LiveFailure|null|undefined} */ (e)?.kind === 'throttled') throttled = e;
+    }
   }
   if (!isCurrent()) return { kind: 'superseded' };
   if (liveConnect.projects.length) liveShowProjectChooser();
@@ -1984,8 +1994,9 @@ async function rehydrateLiveSessionFromStatus(status, isCurrent) {
 function liveDeleteSavedJiraPull() {
   state.liveOfflineCopies.jira = null;
   liveRenderSavedPullOffer('jira');
-  deleteBoardCopiesOf(['jira']).catch(e => liveSavedPullSetStatus('jira',
-    `Could not delete the board copy saved on this device (${savedPullErrorName(e)}). Connect again and press Disconnect to retry.`));
+  liveDeleteCopiesOnDisconnect(['jira']).then(errors => {
+    if (errors.length) liveSavedPullSetStatus('jira', [...errors, 'Connect again and press Disconnect to retry.'].join(' '));
+  });
 }
 
 async function liveDisconnectCredentialsOnly() {
@@ -2305,7 +2316,14 @@ const GITHUB_ERRORS = {
     ['personal-project', 'Flowgauge reads organisation Projects. Move this Project to an organisation, or open an organisation Project instead.'],
     ['project-unreadable', 'GitHub wouldn’t open that Project. Check the Flowgauge app is installed on the organisation and that you can open the board yourself.'],
     ['inconsistent-inventory', 'The Project changed while Flowgauge was reading it, so the read was incomplete. Load it again.'],
-    ...['bad-json', 'http-status', 'query-error', 'bad-page'].map(kind => [kind, 'GitHub answered in a way Flowgauge didn’t expect. Try again.']),
+    ['bad-json', 'GitHub’s answer wasn’t in a format Flowgauge can read. Something on your network, such as a proxy, may have changed it. Try again.'],
+    ['http-status', (/** @type {LiveFailure} */ failure) => {
+      const status = /** @type {number} */ (failure.status);
+      const code = Number.isInteger(status) && status >= 100 && status <= 599 ? ` (HTTP ${status})` : '';
+      return `GitHub answered with an error${code} instead of the data. Wait a few minutes and try again.`;
+    }],
+    ['query-error', 'GitHub reported an error while running the request. Try again in a few minutes.'],
+    ['bad-page', 'GitHub sent an incomplete answer: details Flowgauge needs were missing or inconsistent. Try again; if it keeps happening, check for a Flowgauge update.'],
   ])),
   floor: 'Couldn’t reach GitHub. Check your connection and try again.',
 };
@@ -2338,6 +2356,26 @@ function githubSetStatus(msg, isError) {
   liveSetStatus(GITHUB_SURFACE, msg, isError);
 }
 
+// Name the saved board whose Project address the field holds, among the copies this sign-in may see.
+function githubPaintProjectName() {
+  const line = document.getElementById('githubProjectName');
+  if (!line) return;
+  const address = /** @type {HTMLInputElement} */ (document.getElementById('githubProjectUrl')).value.trim();
+  const id = boardCopyId('github-project', address);
+  const listing = state.boardCopies;
+  const copy = listing && 'copies' in listing
+    ? listing.copies.find(c => c.id === id && liveSavedPullAccountFits(liveSavedPullSourceOf(c.source).source, c)) : undefined;
+  line.textContent = copy ? `Board: ${boardSwitcherName(copy)}` : '';
+  line.hidden = !copy;
+}
+
+// Every write of the Project address by the app, so the board name above the field follows it.
+/** @param {string} address */
+function githubSetProjectAddress(address) {
+  /** @type {HTMLInputElement} */ (document.getElementById('githubProjectUrl')).value = address;
+  githubPaintProjectName();
+}
+
 const GITHUB_LOAD_RUNNING = 'A load is already running. Wait for it to finish, or press Cancel to stop it.';
 
 // The three load buttons read busy while state.liveLoading holds, a projection of the guard and never a second flag.
@@ -2351,9 +2389,9 @@ function githubSyncLoadBusy() {
   if (!state.liveLoading && document.getElementById(GITHUB_SURFACE.status)?.textContent === GITHUB_LOAD_RUNNING) githubSetStatus('');
 }
 
-/** @template T @param {() => T} fn */
-async function githubWithLoadGuard(fn) {
-  const guarded = await withLiveLoadResult(fn);
+/** @template T @param {() => T} fn @param {LiveBoardStartup} [startup] */
+async function githubWithLoadGuard(fn, startup) {
+  const guarded = await withLiveLoadResult(fn, startup);
   if (guarded === null) githubSetStatus(GITHUB_LOAD_RUNNING);
   return guarded;
 }
@@ -2667,9 +2705,7 @@ async function githubDisconnect() {
   liveRenderSavedPullOffer('github-project');
   // One sign-in reads both, so Disconnect forgets the remembered Project and repositories together.
   liveForgetRestore(GITHUB_SOURCE.restoreKey, GITHUB_REPOSITORY_SOURCE.restoreKey);
-  /** @type {Promise<string[]>} */
-  const copyKept = deleteBoardCopiesOf(GITHUB_COPY_KEYS).then(() => [],
-    e => [`Could not delete the board copy saved on this device (${savedPullErrorName(e)}).`]);
+  const copyKept = liveDeleteCopiesOnDisconnect(GITHUB_COPY_KEYS);
   const invoke = tauriInvoke();
   if (!invoke) return;
   state.githubSignInGeneration++;
@@ -2969,8 +3005,8 @@ const GITHUB_REPOSITORY_SURFACE = {
   statusMirror: 'githubChipStatus', refocus: ['githubRepositorySelect', 'githubChooseRepository'], dock: false,
 };
 
-// The wording of a repository read's rejection, by its failure kind. The sign-in and rate-limit kinds
-// reuse GITHUB_ERRORS; kinds not listed get the floor.
+// The wording of a repository read's rejection, by its failure kind. The sign-in, rate-limit and GitHub
+// answer kinds reuse GITHUB_ERRORS; kinds not listed get the floor.
 const GITHUB_REPOSITORY_ERRORS = {
   kinds: new Map(/** @type {LiveWordingEntries} */ ([
     ['repository-inventory-incomplete', 'The repository inventory is incomplete.'],
@@ -2979,8 +3015,7 @@ const GITHUB_REPOSITORY_ERRORS = {
     ['inconsistent-inventory', 'The repository changed during the read. Load the repository again.'],
     ['repository-issues-disabled', 'Issues are disabled in this repository. Choose another repository.'],
     ...['repository-unreadable', 'project-unreadable', 'forbidden'].map(kind => [kind, 'GitHub refused access to the repository. Check the app’s installation and your access in GitHub.']),
-    ...['bad-json', 'bad-page', 'query-error'].map(kind => [kind, 'GitHub returned an incomplete or malformed repository read.']),
-    ...['auth-expired', 'auth-lapsed', 'auth-revoked', 'not-connected', 'rate-limited'].map(kind => [kind, (/** @type {LiveFailure} */ failure) => liveFailureText(GITHUB_ERRORS, failure)]),
+    ...['auth-expired', 'auth-lapsed', 'auth-revoked', 'not-connected', 'rate-limited', 'bad-json', 'http-status', 'query-error', 'bad-page'].map(kind => [kind, (/** @type {LiveFailure} */ failure) => liveFailureText(GITHUB_ERRORS, failure)]),
   ])),
   floor: 'Could not read the repository. Check your connection and access in GitHub.',
 };
@@ -3154,23 +3189,24 @@ async function githubLoadRepository() {
 // repositories loaded last, or from Boards. The repository names give a combined-read refusal its context.
 /**
  * @param {readonly Pick<UsageRepositoryChoice, 'nameWithOwner'>[]} repositories @param {GithubRepositoryRequest} request
- * @param {SavedBoardReloadMode|null} [mode] @returns {Promise<SavedBoardReloadOutcome>}
+ * @param {SavedBoardReloadMode|null} [mode] @param {LiveBoardStartup} [startup] @returns {Promise<SavedBoardReloadOutcome>}
  */
-async function githubStartRepositoryLoad(repositories, request, mode = null) {
+async function githubStartRepositoryLoad(repositories, request, mode = null, startup) {
   const generation = state.githubRepositoryPicker.generation;
   const currentLoad = liveCurrentLoad(GITHUB_REPOSITORY_SOURCE);
-  const isCurrent = () => currentLoad() && generation === state.githubRepositoryPicker.generation;
+  const isCurrent = () => currentLoad() && generation === state.githubRepositoryPicker.generation && (!startup || startup.current());
   state.githubLoad.busy = true;
   const started = performance.now();
   let committed = false;
   let settled = 'not-committed';
   try {
-    const result = await liveIngestOutcome(GITHUB_REPOSITORY_SOURCE, request, GITHUB_REPOSITORY_SURFACE, isCurrent, true, mode);
+    const result = await liveIngestOutcome(GITHUB_REPOSITORY_SOURCE, request, GITHUB_REPOSITORY_SURFACE, isCurrent, true, mode, true, startup);
     committed = liveLoadCommitted(result);
     return result;
   } catch (failure) {
     settled = 'failed';
     if (!isCurrent()) return { kind: 'superseded' };
+    liveNoteStartupFailure(startup, 'github-repository', failure);
     return { kind: 'refused', sentence: githubRepositoryShowError(failure, false, repositories) };
   } finally {
     state.githubLoad.busy = false;
@@ -3339,8 +3375,8 @@ function githubEstimateCancel() {
 // The guard owns re-entry and the busy look. The address prompt yields while a load runs,
 // so a press during a load gets the running message and Cancel stays available.
 /** @param {SavedBoardReloadMode|null} [mode] @param {GithubProjectStartup} [startup]
- * @returns {Promise<SavedBoardReloadOutcome>} */
-async function githubLoadProject(mode = null, startup) {
+ * @param {LiveBoardStartup} [restore] @returns {Promise<SavedBoardReloadOutcome>} */
+async function githubLoadProject(mode = null, startup, restore) {
   if (!tauriInvoke()) return { kind: 'superseded' };
   const input = /** @type {HTMLInputElement|null} */ (document.getElementById('githubProjectUrl'));
   const projectRef = (input?.value || '').trim();
@@ -3354,7 +3390,7 @@ async function githubLoadProject(mode = null, startup) {
     const startupSync = startup?.sync;
     const unreadableCopy = startup?.unreadableCopy ? LIVE_SAVED_PULL_UNREADABLE_AT_START['github-project'] : '';
     const loadCurrent = liveCurrentLoad(startup ? { signInGeneration: () => state.githubSignInGeneration } : {});
-    const isCurrent = () => loadCurrent() && (!startupSync || (boardSyncOwnsStartupProject(startupSync, true)
+    const isCurrent = () => loadCurrent() && (!restore || restore.current()) && (!startupSync || (boardSyncOwnsStartupProject(startupSync, true)
       && startupSync.startupProject?.record.identity === projectRef));
     state.githubLoad.generation++;
     state.githubLoad.busy = true;
@@ -3367,7 +3403,7 @@ async function githubLoadProject(mode = null, startup) {
       /** @type {GithubProjectRequest} */
       const request = { projectRef, startup, account: { flow: state.githubSignInGeneration, userId: state.githubUserId,
         accountKey: GITHUB_SOURCE.savedPull.currentAccountKey() } };
-      const read = liveIngestOutcome(GITHUB_SOURCE, request, GITHUB_SURFACE, isCurrent, true, mode, !startup || !!startupSync);
+      const read = liveIngestOutcome(GITHUB_SOURCE, request, GITHUB_SURFACE, isCurrent, true, mode, !startup || !!startupSync, restore);
       if (unreadableCopy && isCurrent()) githubSetStatus(unreadableCopy, true);
       const result = await read;
       committed = liveLoadCommitted(result);
@@ -3389,6 +3425,7 @@ async function githubLoadProject(mode = null, startup) {
         githubSetStatus('');
         return githubStartupProjectFailure(startupSync, GITHUB_ERRORS, failure);
       }
+      liveNoteStartupFailure(restore, 'github-project', failure);
       if (liveSignedOut(failure)) githubPaintIdle();
       const reason = liveFailureText(GITHUB_ERRORS, failure);
       const sentence = unreadableCopy ? `${unreadableCopy} ${reason}` : reason;
@@ -3400,7 +3437,7 @@ async function githubLoadProject(mode = null, startup) {
         outcome: committed ? 'committed' : githubLoadOutcome(isCurrent, settled),
         totalMs: Math.round(performance.now() - started) });
     }
-  });
+  }, restore);
   return guarded?.value ?? { kind: 'busy' };
 }
 
@@ -3487,7 +3524,7 @@ async function githubConfirmContinuation() {
     if (!await saveGithubContinuation(attachment)) return;
     if (generation !== state.githubLoad.continuationGeneration) return;
     githubCancelContinuation();
-    /** @type {HTMLInputElement} */ (document.getElementById('githubProjectUrl')).value = `https://github.com/orgs/${attachment.target.owner}/projects/${attachment.target.number}`;
+    githubSetProjectAddress(`https://github.com/orgs/${attachment.target.owner}/projects/${attachment.target.number}`);
     githubSetStatus('History saved for the next Project read. Load Project to check it against GitHub.');
     /** @type {HTMLButtonElement} */ (document.getElementById('githubProjectLoad')).focus();
   } finally {
@@ -3525,11 +3562,12 @@ function githubScheduleCiRetry() {
   state.githubLoad.ciRetry = { at, timer };
 }
 
-// The ids a retry may update: the merged pull requests whose records carry CI evidence.
+// A retry must preserve the original scan window even if GitHub's budget resets later.
 /** @param {readonly RawIssueRow[]} rawRows */
 function githubCiRetryIds(rawRows) {
   return new Set(rawRows.flatMap(row => /** @type {GithubQualityMetadata} */ (row.github).closingPrReviews || [])
-    .filter(record => record.mergedAt !== null && Object.hasOwn(record, 'ci')).map(record => record.id));
+    .filter(record => record.mergedAt !== null && Object.hasOwn(record, 'ci') && record.ci?.kind !== 'outsidewindow')
+    .map(record => record.id));
 }
 
 // Exactly {id, ci} per update, each id one the Project holds and named once, each verdict one the
@@ -4156,7 +4194,8 @@ function renderGithubConnectPanel() {
     <div id="githubProjectRow" class="live-project-chooser" hidden>
       <p class="live-connect-sub">Load an organisation Project board to read its issues with their stage history, or choose repositories to read their issues without stages.</p>
       <label for="githubProjectUrl" class="live-board-label">Paste a Project board address</label>
-      <input id="githubProjectUrl" type="text" inputmode="url" placeholder="https://github.com/orgs/your-org/projects/7" aria-label="GitHub Project board address" autocomplete="off">
+      <p id="githubProjectName" class="live-connect-sub" hidden></p>
+      <input id="githubProjectUrl" type="text" inputmode="url" placeholder="https://github.com/orgs/your-org/projects/7" aria-describedby="githubProjectName" autocomplete="off">
       <button type="button" id="githubProjectLoad" class="btn btn-primary">Load Project</button>
       <button type="button" id="github-continue-board" class="btn btn-ghost">Continue copied board</button>
       <input type="file" id="github-continuation-file" accept=".json,application/json" aria-label="Original Project history JSON file" hidden>
@@ -4220,6 +4259,7 @@ function renderGithubConnectPanel() {
     'githubConnectBtn', 'githubCancelBtn',
   ]);
   projectUrl.addEventListener('input', paintNextStep);
+  projectUrl.addEventListener('input', githubPaintProjectName);
   /** @type {HTMLButtonElement} */ (panel.querySelector('#githubConnectBtn')).addEventListener('click', () => githubConnect());
   /** @type {HTMLButtonElement} */ (panel.querySelector('#githubCopyCodeBtn')).addEventListener('click', () => githubCopyCode());
   /** @type {HTMLButtonElement} */ (panel.querySelector('#githubCancelBtn')).addEventListener('click', () => githubCancel());
@@ -4354,15 +4394,14 @@ function renderGithubChip() {
   for (const id of ['githubChipLine', 'githubChipCheckBtn', 'githubChipDisconnectBtn']) githubShow(id, !!state.githubLogin);
 }
 
-// The saved Project copy's start mode (see liveShowSavedPullAtStart), from the startup check's answer: `show` when
-// GitHub could not confirm the saved sign-in; none when connected, when GitHub ended the sign-in, when a Disconnect
-// or forget ran, or with no answer; `offer` for every other state, no saved sign-in included.
+// Treat a genuine signed-out answer differently from a secure-store failure.
 /** @param {GithubSessionStatus|null} status @returns {LiveSavedPullMode} */
 function githubSavedPullStart(status) {
-  if (!status || (status.connected && status.login)) return null;
+  if (!status) return null;
+  if (status.connected && status.login) return 'connected';
   if (status.saved === 'unchecked') return 'show';
   if (['ended', 'forgotten', 'forget-pending', 'forget-failed'].includes(status.saved)) return null;
-  return 'offer';
+  return status.saved === 'none' ? 'signed-out' : 'offer';
 }
 
 // No GitHub sign-in is connected and this session's startup check gave the saved copies a start mode, so data saved on
@@ -4390,7 +4429,7 @@ function githubNameRememberedChoices() {
   sentences.sort((a, b) => Number(liveRestoreIsLast(b.key)) - Number(liveRestoreIsLast(a.key)));
   githubSetStatus(sentences.map(sentence => sentence.text).join(' '));
   const input = /** @type {HTMLInputElement|null} */ (document.getElementById('githubProjectUrl'));
-  if (project && input) input.value = project.projectRef;
+  if (project && input) githubSetProjectAddress(project.projectRef);
   if (sentences.some(sentence => liveRestoreIsLast(sentence.key))) pickConnectSource('githubConnectPanel');
 }
 
@@ -4401,8 +4440,8 @@ function githubNameRememberedChoices() {
 // qualifies. The last repositories read again without the size check the person accepted. Either path yields to a
 // dataset or load already on the screen. `onStart` receives the offline start mode once, null when a Connect or
 // Disconnect overtook the check.
-/** @param {Promise<unknown>} afterJira @param {(mode: LiveSavedPullMode) => void} onStart */
-async function rehydrateGithubSession(afterJira, onStart) {
+/** @param {Promise<unknown>} afterJira @param {(mode: LiveSavedPullMode) => void} onStart @param {LiveBoardStartup} startup */
+async function rehydrateGithubSession(afterJira, onStart, startup) {
   if (!IS_DESKTOP) { onStart(null); return; }
   const invoke = tauriInvoke();
   if (!invoke) { onStart(null); return; }
@@ -4413,7 +4452,7 @@ async function rehydrateGithubSession(afterJira, onStart) {
   try { status = await invoke('github_session_status'); } catch (e) { status = null; }
   if (flow !== state.githubSignInGeneration) { onStart(null); return; }   // a Connect or Disconnect meanwhile speaks for the session now
   const start = githubSavedPullStart(status);
-  if (start) {
+  if (start && start !== 'connected') {
     state.githubOfflineFlow = flow;
     if (state.usage.open && document.getElementById('usagePrLoad')) usagePaintPrStatus();
   }
@@ -4425,52 +4464,53 @@ async function rehydrateGithubSession(afterJira, onStart) {
   const githubLoadGeneration = state.githubLoad.generation;
   const accountKey = githubAccount(status.login).accountKey;
   const userId = state.githubUserId;
-  const project = GITHUB_SOURCE.restoreRequest(liveReadRestore(GITHUB_SOURCE.restoreKey));
+  const projectRecord = liveReadRestore(GITHUB_SOURCE.restoreKey);
+  const project = GITHUB_SOURCE.restoreRequest(projectRecord);
   const input = /** @type {HTMLInputElement|null} */ (document.getElementById('githubProjectUrl'));
-  if (project && input) input.value = project.projectRef;
-  const stillAtStart = () => flow === state.githubSignInGeneration && state.loadGeneration === loadGeneration
+  if (project && input) githubSetProjectAddress(project.projectRef);
+  const stillAtStart = () => startup.current() && state.loadGeneration === loadGeneration
     && state.rows.length === 0 && !!state.githubLogin;
   await afterJira;
   if (!stillAtStart() || state.liveLoading) return;
-  if (liveRestoreIsLast(GITHUB_SOURCE.restoreKey)) {
-    if (!project || !input) return;
+  if (project && input && liveShouldReplay(GITHUB_SOURCE, projectRecord, startup)) {
     const { projectRef } = project;
     const eligible = () => stillAtStart() && state.githubUserId === userId
       && (userId !== null || GITHUB_SOURCE.savedPull.currentAccountKey() === accountKey)
-      && input.value === projectRef && liveRestoreIsLast(GITHUB_SOURCE.restoreKey)
-      && GITHUB_SOURCE.restoreRequest(liveReadRestore(GITHUB_SOURCE.restoreKey))?.projectRef === projectRef
+      && input.value === projectRef
+      && liveShouldReplay(GITHUB_SOURCE, liveReadRestore(GITHUB_SOURCE.restoreKey), startup)
       && githubLoadGeneration === state.githubLoad.generation;
-    if (!eligible()) return;
+    if (!eligible()) {
+      startup.excluded.add('github-project');
+      return;
+    }
     const id = boardCopyId('github-project', projectRef);
     /** @param {LiveSavedPullRecord} record */
     const fits = record => record.id === id && githubVerifiedProjectCopyMatches(record)
       && GITHUB_SOURCE.restoreRequest(record.restore)?.projectRef === projectRef && !state.boardCopiesWithdrawn.has(id);
-    let loadGuardToken = state.liveLoadGuardToken;
     let unreadable = false;
-    const fenced = liveRestartFence({ signInGeneration: () => state.githubSignInGeneration });
-    const sync = await fenced(async isCurrent => {
-      loadGuardToken = state.liveLoadGuardToken;
+    const held = await withLiveLoadResult(async () => {
       const saved = await loadBoardCopy(id, fits);
-      if (!isCurrent() || !eligible() || state.boardCopiesWithdrawn.has(id)) return null;
+      if (!eligible() || state.boardCopiesWithdrawn.has(id)) return null;
       unreadable = saved.kind === 'invalid';
       if (saved.kind !== 'valid' || !fits(saved.record)) return null;
       /** @type {BoardSync} */
       const startupSync = { id, step: 0, timer: null, running: false, ended: false, completion: null,
         startupProject: { record: saved.record, signIn: flow, rawRows: state.rawRows } };
       const shown = await liveShowSavedPull(GITHUB_SOURCE, saved, null, GITHUB_SURFACE,
-        () => isCurrent() && eligible() && fits(saved.record), true, false, { sync: startupSync, offline: false });
+        () => eligible() && fits(saved.record), true, false, { sync: startupSync, offline: false });
       return shown.kind === 'fresh' ? startupSync : null;
-    });
-    if (sync) boardSyncAttempt(sync);
-    else if (eligible() && loadGuardToken === state.liveLoadGuardToken && !state.liveLoading) {
-      githubLoadProject(null, { unreadableCopy: unreadable });
+    }, startup);
+    if (held?.value) boardSyncAttempt(held.value);
+    else {
+      // The direct refresh can replace an ineligible copy, but its failure cannot make it eligible.
+      startup.excluded.add('github-project');
+      if (eligible() && !state.liveLoading) await githubLoadProject(null, { unreadableCopy: unreadable }, startup);
     }
     return;
   }
-  if (!liveRestoreIsLast(GITHUB_REPOSITORY_SOURCE.restoreKey)
-    || GITHUB_SOURCE.savedPull.currentAccountKey() !== accountKey) return;
   const record = liveReadRestore(GITHUB_REPOSITORY_SOURCE.restoreKey);
+  if (GITHUB_SOURCE.savedPull.currentAccountKey() !== accountKey || !liveShouldReplay(GITHUB_REPOSITORY_SOURCE, record, startup)) return;
   const request = GITHUB_REPOSITORY_SOURCE.restoreRequest(record);
-  // restoreRequest accepted the record, so each entry carries its name.
-  if (request) githubWithLoadGuard(() => githubStartRepositoryLoad(/** @type {GithubRepositoryRestoreRecord} */ (record).repositories, request));
+  if (request) await githubWithLoadGuard(() =>
+    githubStartRepositoryLoad(/** @type {GithubRepositoryRestoreRecord} */ (record).repositories, request, null, startup), startup);
 }

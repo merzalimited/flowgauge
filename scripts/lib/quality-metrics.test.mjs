@@ -1,11 +1,15 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
-import vm from 'node:vm';
+import { loadPage, pageSource } from './page-source.mjs';
 
-const source = readFileSync(resolve('src/script/06-metrics.js'), 'utf8');
-const { qualityDeliveryContext, computeReturnedRate, computeBugRate, qualityReviewRows, qualityRevertRows, qualityCiRows, qualityReviewRounds } = vm.runInNewContext(`${source}\n;({ qualityDeliveryContext, computeReturnedRate, computeBugRate, qualityReviewRows, qualityRevertRows, qualityCiRows, qualityReviewRounds })`);
+process.env.TZ = 'Europe/London';
+const source = pageSource(['02c-transition-flow', '02d-percentiles', '05b-throughput-pool', '06-metrics']);
+const {
+  computeQualityFigures, qualityDeliveryContext, computeReturnedRate, computeBugRate, qualityReviewRows, qualityRevertRows, qualityCiRows, qualityReviewRounds,
+} = loadPage(source, [
+  'computeQualityFigures', 'qualityDeliveryContext', 'computeReturnedRate', 'computeBugRate', 'qualityReviewRows', 'qualityRevertRows', 'qualityCiRows',
+  'qualityReviewRounds',
+]).page;
 const date = day => new Date(`2026-09-${String(day).padStart(2, '0')}T12:00:00Z`);
 const window = { from: new Date('2026-09-01T00:00:00Z'), to: new Date('2026-09-30T23:59:59.999Z') };
 const row = (key, delivered = date(20), transitions = []) => ({ key, created: date(1), delivered, transitions });
@@ -52,6 +56,20 @@ test('GitHub Returned accepts opening Project placement but rejects later gaps',
   assert.equal(computeReturnedRate([unrecorded], returnedOptions).reason, 'partial-history');
   const jira = { ...base(7), github: undefined };
   assert.equal(computeReturnedRate([jira], returnedOptions).reason, 'partial-history');
+});
+
+test('Returned bounds incomplete histories without certifying missing evidence', () => {
+  const confirmed = row('RETURN', date(20), [move('Review', 'Build', 3), move('Build', 'Done', 20)]);
+  const clean = { ...row('CLEAN', date(20), [move('', 'Build', 2), move('Build', 'Done', 20)]),
+    github: { unrecordedStatus: false }, status: 'Done' };
+  const gap = row('GAP', date(20), [move('Review', 'Build', 3), move('', 'Review', 4), move('Review', 'Done', 20)]);
+  assert.partialDeepStrictEqual({ ...computeReturnedRate([confirmed, clean, gap], returnedOptions) }, {
+    partial: true, numerator: 1, denominator: 3, percent: null, unavailableCount: 1, lowerPercent: 33.3, upperPercent: 66.7,
+  });
+  assert.deepEqual({ ...computeReturnedRate([gap, { ...clean, github: undefined }], returnedOptions) },
+    { numerator: null, denominator: 2, percent: null, unavailableCount: 2, reason: 'partial-history' });
+  assert.deepEqual({ ...computeReturnedRate([clean], returnedOptions) },
+    { numerator: 0, denominator: 1, percent: 0, unavailableCount: 0, reason: null });
 });
 
 test('A malformed non-first transition makes Returned unavailable', () => {
@@ -155,6 +173,178 @@ test('Bug rate makes unknown type or bug intake date unavailable rather than zer
   assert.equal(computeBugRate([{ type: 'Bug', created: null }], 4, window, bugOf).reason, 'missing-bug-created');
   assert.deepEqual({ ...computeBugRate([{ type: 'Feature', created: date(5) }], 4, window, bugOf) }, { numerator: 0, denominator: 4, percent: 0, reason: null });
   assert.equal(computeBugRate([], 0, window, bugOf).reason, 'no-deliveries');
+});
+
+test('Bug rate bounds missing intake against every delivery', () => {
+  const bugs = Array.from({ length: 6 }, (_, i) => ({ type: 'Bug', created: date(i + 2) }));
+  const missing = { type: '', created: date(9) };
+  const outside = { type: '', created: new Date('2026-08-20T09:00:00Z') };
+  assert.partialDeepStrictEqual({ ...computeBugRate([...bugs, missing, outside], 4, window, bugOf) }, {
+    partial: true, numerator: 6, denominator: 4, percent: null, unavailableCount: 1, lowerPercent: 150, upperPercent: 175,
+  });
+  assert.partialDeepStrictEqual({ ...computeBugRate([bugs[0], missing], 3, window, bugOf) }, {
+    partial: true, numerator: 1, denominator: 3, percent: null, unavailableCount: 1, lowerPercent: 33.3, upperPercent: 66.7,
+  });
+  assert.deepEqual({ ...computeBugRate([...bugs, outside], 4, window, bugOf) },
+    { numerator: 6, denominator: 4, percent: 150, reason: null });
+  for (const type of ['Bug', '']) {
+    const undated = computeBugRate([...bugs, missing, { type, created: null }], 4, window, bugOf);
+    assert.equal(undated.numerator, null);
+    assert.equal(undated.percent, null);
+    assert.ok(undated.reason);
+  }
+});
+
+test('Quality flow distinguishes carried stock and dated exits', () => {
+  const week = { from: new Date(2026, 8, 7), to: new Date(2026, 8, 13, 23, 59, 59, 999) };
+  const delivered = { ...row('FIXED', date(9), [move('Build', 'Done', 9)]), type: 'Bug', status: 'Done', done: true };
+  const intake = { ...row('NEW', null), type: 'Bug', status: 'Build', created: date(8) };
+  const cancelled = { ...row('CANCELLED', null), type: 'Bug', status: 'Cancelled', cancelled: true, updated: date(12) };
+  const read = transitions => computeQualityFigures([delivered, intake, { ...cancelled, transitions }], week, {
+    ...resolvers, ...returnedOptions, bugPredicate: bugOf, coverage: { firstMs: +week.from, cutoffMs: +week.to + 1 },
+  }).flow;
+  const flow = read([move('Build', 'Cancelled', 10)]);
+  assert.ok(flow, 'Quality figures must expose the bug flow for the selected window');
+  assert.equal(flow.weeks.length, 1);
+  for (const period of [flow, flow.weeks[0]]) {
+    assert.equal(period.openingStock, 2);
+    assert.deepEqual(Array.from(period.opened, r => r.key), ['NEW']);
+    assert.deepEqual(Array.from(period.closed, r => r.key), ['FIXED']);
+    assert.deepEqual(Array.from(period.otherExits, r => r.key), ['CANCELLED']);
+    assert.equal(period.closingStock, 1);
+  }
+  const undated = read([]);
+  for (const period of [undated, undated.weeks[0]]) {
+    assert.equal(period.openingStock, null);
+    assert.equal(period.closingStock, null);
+    assert.deepEqual(Array.from(period.opened, r => r.key), ['NEW']);
+    assert.deepEqual(Array.from(period.closed, r => r.key), ['FIXED']);
+    assert.equal(period.otherExits.length, 0);
+  }
+});
+
+function weeklyBugFlow(bug) {
+  const week = { from: new Date(2026, 8, 7), to: new Date(2026, 8, 13, 23, 59, 59, 999) };
+  return computeQualityFigures([bug], week, {
+    ...resolvers, ...returnedOptions, bugPredicate: bugOf, coverage: { firstMs: +week.from, cutoffMs: +week.to + 1 },
+  }).flow;
+}
+
+test('Revived cancellations make Quality stock ambiguous', () => {
+  const moves = [move('Build', 'Cancelled', 8), move('Cancelled', 'Build', 9)];
+  const active = { ...row('REVIVED', null, moves), type: 'Bug', status: 'Build' };
+  const cancelledAgain = { ...active, status: 'Cancelled', cancelled: true, transitions: [...moves, move('Build', 'Cancelled', 11)] };
+  const flows = [weeklyBugFlow(active), weeklyBugFlow(cancelledAgain)];
+  assert.deepEqual(flows.map(flow => flow.ambiguous), [1, 1], 'Leaving Cancelled makes both lifetimes ambiguous');
+  for (const flow of flows) {
+    for (const period of [flow, flow.weeks[0]]) {
+      assert.equal(period.openingStock, null);
+      assert.equal(period.closingStock, null);
+    }
+  }
+});
+
+test('Quality uses recorded resolution for a cancellation without stage history', () => {
+  const cancelled = { ...row('NOT-PLANNED', null), type: 'Bug', cancelled: true, resolved: date(10), updated: date(20),
+    github: { state: 'CLOSED', stateReason: 'NOT_PLANNED' } };
+  const earlierExit = weeklyBugFlow({ ...cancelled, transitions: [move('Build', 'Cancelled', 5)] });
+  for (const period of [earlierExit, earlierExit.weeks[0]]) {
+    assert.equal(period.openingStock, 0);
+    assert.equal(period.closingStock, 0);
+    assert.equal(period.otherExits.length, 0);
+    assert.equal(period.closed.length, 0);
+  }
+  const flow = weeklyBugFlow(cancelled);
+  for (const period of [flow, flow.weeks[0]]) {
+    assert.deepEqual(Array.from(period.otherExits, r => r.key), ['NOT-PLANNED'], 'The recorded resolution dates the non-delivery exit');
+    assert.equal(period.closed.length, 0);
+    assert.equal(period.openingStock, 1);
+    assert.equal(period.closingStock, 0);
+  }
+});
+
+test('Reversed dates across the cutoff make Quality stock ambiguous', () => {
+  const flow = weeklyBugFlow({ ...row('REVERSED', date(10)), type: 'Bug', created: date(20), status: 'Done', done: true });
+  for (const period of [flow, flow.weeks[0]]) {
+    assert.deepEqual(Array.from(period.closed, r => r.key), ['REVERSED']);
+    assert.equal(period.opened.length, 0);
+  }
+  assert.equal(flow.ambiguous, 1, 'Delivery before creation makes stock ambiguous even when creation follows the cutoff');
+  for (const period of [flow, flow.weeks[0]]) {
+    assert.equal(period.openingStock, null);
+    assert.equal(period.closingStock, null);
+  }
+});
+
+// new behaviour
+test('Unsafe bugs count once, and only when they may have been open when the window began', () => {
+  const bug = fields => ({ ...row('UNSAFE', null), type: 'Bug', status: 'Build', ...fields });
+  const done = (day, fields) => bug({ status: 'Done', done: true, delivered: date(day), ...fields });
+  // An import keeps a reopened bug's first Done date as its delivery date.
+  const reopened = { flow: { reopened: true }, delivered: date(3), transitions: [move('Build', 'Done', 3), move('Done', 'Build', 4)] };
+  const doneAgain = day => bug({ ...reopened, status: 'Done', done: true, transitions: [...reopened.transitions, move('Build', 'Done', day)] });
+  const cases = {
+    noCreated: bug({ created: null }),
+    reopenedStillOpen: bug(reopened),
+    reopenedDoneInWindow: doneAgain(10),
+    reopenedDoneAfterWindow: doneAgain(20),
+    revivedCancelledAgain: bug({ status: 'Cancelled', cancelled: true,
+      transitions: [move('Build', 'Cancelled', 3), move('Cancelled', 'Build', 4), move('Build', 'Cancelled', 10)] }),
+    reopenedDoneForGood: doneAgain(5),
+    reopenedFiledInWindow: bug({ created: new Date(2026, 8, 7), flow: { reopened: true }, delivered: date(8),
+      transitions: [move('Build', 'Done', 8), move('Done', 'Build', 9)] }),
+    reversedBefore: done(2, { created: date(4) }),
+    reversedFiledInWindow: done(5, { created: date(8) }),
+    safeCarried: bug({}),
+  };
+  const counts = Object.fromEntries(Object.entries(cases).map(([name, row]) => {
+    const flow = weeklyBugFlow(row);
+    return [name, [flow.openingRows, flow.unsafeOpeningRows, flow.opened.length]];
+  }));
+  assert.deepEqual(counts, {
+    noCreated: [0, 1, 0],
+    reopenedStillOpen: [0, 1, 0],
+    reopenedDoneInWindow: [0, 1, 0],
+    reopenedDoneAfterWindow: [0, 1, 0],
+    revivedCancelledAgain: [0, 1, 0],
+    reopenedDoneForGood: [0, 0, 0],
+    reopenedFiledInWindow: [0, 0, 1],
+    reversedBefore: [0, 1, 0],
+    reversedFiledInWindow: [0, 0, 1],
+    safeCarried: [1, 0, 0],
+  });
+});
+
+function assertExactWeekCap(from, cases) {
+  const bug = { ...row('LONG-OPEN', null), type: 'Bug', status: 'Build', created: from };
+  for (const { lastMonday, firstShown, dropped } of cases) {
+    const cutoff = new Date(lastMonday);
+    cutoff.setDate(cutoff.getDate() + 1);
+    const { flow } = computeQualityFigures([bug], { from, to: new Date(+cutoff - 1) }, {
+      ...resolvers, ...returnedOptions, bugPredicate: bugOf, coverage: { firstMs: +from, cutoffMs: +cutoff },
+    });
+    assert.equal(flow.weeks.length, 1000);
+    assert.equal(flow.dropped, dropped);
+    assert.equal(+flow.weeks[0].date, +firstShown);
+    assert.equal(+flow.weeks.at(-1).date, +lastMonday);
+    assert.equal(flow.weeks[0].openingStock, 1);
+  }
+}
+
+test('bug flow week cap is exact from a winter start to a summer end', () => {
+  // 1,001 and 1,002 Mondays from a GMT week to a BST week.
+  assertExactWeekCap(new Date(2007, 1, 12), [
+    { lastMonday: new Date(2026, 3, 13), firstShown: new Date(2007, 1, 19), dropped: 1 },
+    { lastMonday: new Date(2026, 3, 20), firstShown: new Date(2007, 1, 26), dropped: 2 },
+  ]);
+});
+
+test('bug flow week cap is exact from a summer start to a winter end', () => {
+  // 1,001 and 1,002 Mondays from a BST week to a GMT week.
+  assertExactWeekCap(new Date(2007, 8, 3), [
+    { lastMonday: new Date(2026, 10, 2), firstShown: new Date(2007, 8, 10), dropped: 1 },
+    { lastMonday: new Date(2026, 10, 9), firstShown: new Date(2007, 8, 17), dropped: 2 },
+  ]);
 });
 
 const reviewPr = (id, number, mergedAt, review) => ({ id, number, repository: 'team/repo', mergedAt, review });
@@ -319,6 +509,69 @@ test('Reverts block only on a capped reference list among the selected rows', ()
 
 const ciFigures = result => [result.reason, result.numerator, result.denominator, result.percent, result.noChecks, result.incomplete, result.unread];
 
+test('engineering summaries separate review rounds and clean CI verdicts', () => {
+  const line = (number, rounds) => reviewPr(`PR_${number}`, number, septemberMerge, { kind: 'line', rounds });
+  const members = [roundsMember('team/repo', roundsRead([roundsPull('PR_owner', ownerExample)]))];
+  const unknown = reviewPr('PR_unknown', 8, septemberMerge, missingLine);
+  const passes = reviewPr('PR_passes', 9, septemberMerge, { kind: 'recorded', rounds: 7 });
+  const zero = line(1, 0);
+  const measurements = [line(2, 4), zero, roundsRecord(missingLine), line(3, 1), line(4, 2)];
+  const review = qualityReviewRows([reviewRow([...measurements, passes, unknown]), reviewRow([zero])], window, members);
+  assert.equal(review.entries.length, 7);
+  assert.equal(review.median, 2);
+  assert.equal(review.p85, 3.4);
+  assert.deepEqual(Array.from(review.rounds).sort((a, b) => a - b), [0, 1, 2, 3, 4]);
+
+  const summary = records => {
+    const { rounds, median, p85 } = qualityReviewRows([reviewRow(records)], window, members);
+    return [rounds.length, median, p85];
+  };
+  assert.deepEqual(summary([zero]), [1, 0, 0]);
+  assert.deepEqual(summary([passes, unknown]), [0, null, null]);
+  assert.deepEqual(summary([]), [0, null, null]);
+  assert.deepEqual(summary([line(1, 1), line(2, 1), line(3, 4), line(4, 4)]), [4, 2.5, 4]);
+
+  const failed = evidencePr('PR_failed', 1, septemberMerge, { ci: counted(1, true) });
+  const never = evidencePr('PR_never', 2, septemberMerge, { ci: counted(1, false) });
+  const clean = evidencePr('PR_clean', 3, septemberMerge);
+  const excluded = evidencePr('PR_excluded', 4, septemberMerge, { ci: { kind: 'nochecks' } });
+  const ci = qualityCiRows([reviewRow([clean, failed, never, excluded]), reviewRow([failed])], window, allGranted, null);
+  assert.deepEqual([ci.reason, ci.numerator, ci.denominator, ci.noChecks, ci.failedHeads], [null, 2, 3, 1, 2]);
+  assert.ok(Math.abs(ci.cleanPercent - 33.33333333333333) < 1e-10);
+  const unread = evidencePr('PR_unread', 5, septemberMerge, { ci: { kind: 'notread' } });
+  for (const records of [[excluded], [failed, unread]]) {
+    const blocked = qualityCiRows([reviewRow(records)], window, allGranted, null);
+    assert.deepEqual([blocked.cleanPercent, blocked.failedHeads], [null, null]);
+  }
+});
+
+test('CI excludes outside-window merges before assessing permissions', () => {
+  const readAt = '2026-09-01T00:00:00Z';
+  const outside = { kind: 'outsidewindow', readAt };
+  const old = evidencePr('PR_old', 1, '2026-08-01T23:59:59Z', {
+    repository: 'past/repo', ci: outside, reverts: [revertPr('PR_revert', 5, '2026-08-24T10:00:00Z')],
+  });
+  const future = evidencePr('PR_future', 2, '2026-09-01T00:00:01Z', { repository: 'future/repo', ci: outside });
+  const edge = evidencePr('PR_edge', 3, '2026-08-02T00:00:00Z', { ci: counted(1, true) });
+  const recent = evidencePr('PR_recent', 4, readAt);
+  const rows = [reviewRow([old, edge, recent, future, unmergedPr]), reviewRow([edge])];
+  const permissions = { checksMissing: ['past'], actionsMissing: [], statusesMissing: ['future'] };
+  const full = { from: null, to: null };
+  const selected = qualityCiRows(rows, full, permissions, null);
+  assert.deepEqual(ciFigures(selected), [null, 1, 2, 50, 0, 0, 0]);
+  assert.deepEqual(Array.from(selected.entries, entry => entry.record.id), ['PR_edge', 'PR_recent']);
+  assert.deepEqual(ciFigures(qualityCiRows(rows, window, permissions, null)), [null, 0, 1, 0, 0, 0, 0]);
+  for (const excluded of [[old], [future], [old, future]]) {
+    const result = qualityCiRows([reviewRow(excluded)], full, { unreadable: 'forbidden' }, null);
+    assert.equal(result.reason, 'outside-window');
+    assert.equal(result.entries.length, 0);
+  }
+  assert.equal(qualityCiRows([reviewRow([old])], window, permissions, null).reason, 'no-merged-pull-requests');
+  assert.equal(qualityCiRows([reviewRow([old, { ...recent, ci: null }])], full, allGranted, null).reason, 'unreadable-heads');
+  const reverts = qualityRevertRows(rows, { from: new Date('2026-08-20T00:00:00Z'), to: new Date(readAt) });
+  assert.deepEqual(Array.from(reverts.targets, target => [target.record.id, ids(target.reverts)]), [['PR_old', ['PR_revert']]]);
+});
+
 test('CI failures count failed and never-passed pull requests merged in the window and disclose exclusions', () => {
   const edgeFailed = evidencePr('PR_edge', 1, '2026-09-01T00:00:00.000Z', { ci: counted(1, true) });
   const firstTime = evidencePr('PR_first', 2, septemberMerge, { ci: counted(0, true) });
@@ -400,4 +653,108 @@ test('CI failures keep the inventory gates and refuse records read before CI evi
   assert.equal(qualityCiRows([reviewRow([merged]), reviewRow(null, { closingPrsUnreadable: true })], window, allGranted, null).reason, 'unreadable-inventory');
   assert.equal(qualityCiRows([reviewRow([merged]), {}], window, undefined, null).reason, 'no-github-source');
   assert.equal(qualityCiRows([reviewRow([reviewPr('PR_legacy', 2, septemberMerge, { kind: 'missing' })])], window, undefined, null).reason, 'legacy-ci');
+});
+
+// new behaviour
+test('Repeated or missing bug keys withhold the balance and keep the weekly events', () => {
+  const bug = (key, day) => ({ ...row(key, null), type: 'Bug', status: 'Build', created: date(day) });
+  const carried = key => ({ ...bug(key, 1), created: new Date('2026-08-10T12:00:00Z') });
+  const read = bugs => {
+    const { flow } = computeQualityFigures(bugs, window, {
+      ...resolvers, ...returnedOptions, bugPredicate: bugOf, coverage: { firstMs: +window.from, cutoffMs: +window.to + 1 },
+    });
+    return {
+      totals: [flow.openingStock, flow.closingStock, flow.peak],
+      weeks: Array.from(flow.weeks, week => [week.openingStock, week.closingStock, week.opened.length]),
+      opened: flow.opened.length,
+      affected: flow.unidentified?.size,
+    };
+  };
+  // September's five Monday weeks; every bug created in the window falls in the first.
+  const unavailable = (opened, affected) => ({
+    totals: [null, null, null], weeks: [[null, null, opened], [null, null, 0], [null, null, 0], [null, null, 0], [null, null, 0]], opened, affected,
+  });
+  const inWindow = keys => keys.map((key, i) => bug(key, i + 2));
+  assert.deepEqual({
+    repeated: read(inWindow(['B-1', 'B-1', 'B-2', 'B-3', 'B-4'])),
+    blank: read(inWindow(['B-1', 'B-2', 'B-3', ''])),
+    spaces: read(inWindow(['B-1', 'B-2', 'B-3', '   '])),
+    padded: read(inWindow(['B-1', ' B-1 ', 'B-2', 'B-3'])),
+    carriedIn: read([carried('B-1'), carried('B-1'), ...inWindow(['B-2', 'B-3', 'B-4'])]),
+    control: read(inWindow(['B-1', 'B-2', 'B-3', 'B-4'])),
+  }, {
+    repeated: unavailable(5, 2),
+    blank: unavailable(4, 1),
+    spaces: unavailable(4, 1),
+    padded: unavailable(4, 2),
+    carriedIn: unavailable(3, 2),
+    control: { totals: [0, 4, 4], weeks: [[0, 4, 4], [4, 4, 0], [4, 4, 0], [4, 4, 0], [4, 4, 0]], opened: 4, affected: 0 },
+  });
+});
+
+// new behaviour
+test('Cancelled bugs extend the bug flow reach to their Resolved date, bounded by the selected end and now', () => {
+  const state = {
+    rows: [], keylessRows: [], filters: {}, filterableCols: [{ key: 'project', multi: false }], dateRange: { from: null, to: null }, chartDateRanges: {},
+    childSplitExclusion: 'none', excludeContainers: false, completionRule: 'statusCategory', abandonedRule: 'name', inputFormat: 'snapshot',
+    statusCategoriesById: {}, statusCategoriesKeyedByName: false, inferredCategoryBaseline: {}, stageIndexOf: null, cohortMemo: null,
+    githubRepository: null, githubProject: null,
+  };
+  const { page } = loadPage(pageSource([
+    '02c-transition-flow', '02d-percentiles', '02e-completion-reopen', '02g-workflow-classification', '02h-normalized-issues', '04-csv-parsing',
+    '04b-work-item-types', '05-filtering', '05b-throughput-pool', '06-metrics', '06a-metric-results', '13e-quality-cluster', '00-saved-github',
+  ]), ['selectedBugFlow', 'Date'], { state });
+  const now = Date.parse('2026-10-01T12:00:00Z');
+  page.Date.now = () => now;
+  const bug = (key, created, status, statusCategory, resolved = null, extra = {}) => ({
+    key, type: 'Bug', project: 'A', created: date(created), status, statusCategory, resolved, labels: [], ...extra,
+  });
+  const open = (key, created) => bug(key, created, 'To Do', 'To Do');
+  const cancelled = (key, created, resolved = date(9), extra = {}) => bug(key, created, 'Cancelled', 'Done', resolved, extra);
+  const four = (resolved, extra) => [1, 2, 3, 4].map(n => cancelled(`C-${n}`, n, resolved, extra));
+  const projectA = (extra = {}) => [
+    bug('A-1', 1, 'Done', 'Done', date(3)), open('A-2', 2), open('A-3', 3), open('A-4', 4),
+    cancelled('Z-1', 2, date(9), { project: 'Z', ...extra }),
+  ];
+  const throughSeptember = day => ({ from: new Date(2026, 8, 1), to: new Date(2026, 8, day, 23, 59, 59, 999) });
+  const read = (rows, dateRange = { from: null, to: null }, filters = {}) => {
+    Object.assign(state, { rows, dateRange, filters, cohortMemo: null });
+    const flow = page.selectedBugFlow();
+    return {
+      balance: [flow.openingStock, flow.peak, flow.closingStock], otherExits: flow.otherExits.length, days: flow.days, pace: flow.pace,
+    };
+  };
+  const figures = (balance, otherExits, days, pace) => ({ balance, otherExits, days, pace });
+  // A clock that moves between readings, as a real one does. It stays in place, so only the last case may use it.
+  const readAsClockTicks = rows => {
+    let ms = now;
+    page.Date.now = () => ms++;
+    return read(rows);
+  };
+  const onlyA = { project: new Set(['A']) };
+  assert.deepEqual({
+    fourNoWindow: read(four()),
+    fourToSixth: read(four(), throughSeptember(6)),
+    fourToThirtieth: read(four(), throughSeptember(30)),
+    fourResolvedInDecember: read(four(new Date('2026-12-01T12:00:00Z'))),
+    fourWithUpdated: read(four(date(9), { updated: date(9) })),
+    projectA: read(projectA(), undefined, onlyA),
+    projectAWithUpdated: read(projectA({ updated: date(9) }), undefined, onlyA),
+    projectAWithCancelledStory: read(projectA({ type: 'Story' }), undefined, onlyA),
+    resolvedOnly: read(four(date(3), { created: null }), throughSeptember(30)),
+    resolvedOnlyWithUpdated: read(four(date(3), { created: null, updated: date(3) }), throughSeptember(30)),
+    fourResolvedAsClockTicks: readAsClockTicks(four(new Date(now), { updated: new Date('2026-12-01T12:00:00Z') })),
+  }, {
+    fourNoWindow: figures([0, 4, 0], 4, 8, 0),
+    fourToSixth: figures([0, 4, 4], 0, 6, null),
+    fourToThirtieth: figures([0, 4, 0], 4, 8, 0),
+    fourResolvedInDecember: figures([0, 4, 4], 0, 30, 0),
+    fourWithUpdated: figures([0, 4, 0], 4, 8, 0),
+    projectA: figures([0, 3, 3], 0, 8, 0.875),
+    projectAWithUpdated: figures([0, 3, 3], 0, 8, 0.875),
+    projectAWithCancelledStory: figures([0, 3, 3], 0, 3, null),
+    resolvedOnly: figures([null, null, null], 4, 2, null),
+    resolvedOnlyWithUpdated: figures([null, null, null], 4, 2, null),
+    fourResolvedAsClockTicks: figures([0, 4, 0], 4, 30, 0),
+  });
 });

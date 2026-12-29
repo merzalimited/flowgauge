@@ -613,24 +613,6 @@ function renderMCCalendar(when) {
   if (!when) { el.innerHTML = ''; return; }
 
   const todayStart = startOfDay(new Date());
-  // Recover the original simulation count (survivors + right-censored runaways).
-  // Matches the denominator used by the target-date probability row above, so
-  // the calendar probabilities are byte-identical when you hover a percentile date.
-  const totalSims = when.samples.length / (1 - when.runawayFraction);
-
-  // Upper-bound binary search: count of sorted samples with value ≤ pVal.
-  // when.samples is already sorted ascending (monteCarloWhen sorts before returning).
-  /** @param {number} pVal */
-  const countLE = (pVal) => {
-    let lo = 0, hi = when.samples.length;
-    while (lo < hi) {
-      const mid = (lo + hi) >>> 1;
-      if (when.samples[mid] <= pVal) lo = mid + 1;
-      else hi = mid;
-    }
-    return lo;
-  };
-
   // Date window: from the current month through the month that holds the FARTHEST
   // finite percentile's committable date, capped at MAX_MONTHS so a very slow
   // forecast can't render an unbounded grid. The committable date for "within N
@@ -687,12 +669,8 @@ function renderMCCalendar(when) {
       let tip = date.toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' });
       if (isToday) tip += ', today';
       if (!isPast) {
-        // P(done by this date) = fraction of ALL sims (runaways in the denominator)
-        // finishing within k+1 days — the inclusive-end-of-day convention shared
-        // with inclusiveDaysUntil and the target-date row's `d <= targetDays`.
-        const finishedBy = countLE(k + 1);
-        const prob = finishedBy / totalSims;
-        const probabilityText = formatMCCompletionProbability(prob, finishedBy < totalSims);
+        // k+1 days: the inclusive end-of-day convention shared with inclusiveDaysUntil.
+        const { probability: prob, text: probabilityText } = mcChanceFinishedBy(when, k + 1);
         if      (prob >= 0.95) bandClass = 'mc-cal-p95';
         else if (prob >= 0.85) bandClass = 'mc-cal-p85';
         else if (prob >= 0.70) bandClass = 'mc-cal-p70';

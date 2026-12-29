@@ -1,10 +1,8 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
-// The design-token sheet parser shared by scripts/lib/design-tokens.test.mjs and tests/design-tokens.spec.ts,
-// so it exists once. Paths resolve from the working directory, the repository root for both suites. It lists the
-// style files itself, not through scripts/build-concat.mjs, which Playwright's CommonJS loader cannot import;
-// scripts/lib/design-tokens.test.mjs pins this list to the build's.
+// Playwright's CommonJS loader cannot import scripts/build-concat.mjs. The design token tests
+// pin this file list to the build's order.
 
 export const TOKEN_SELECTORS = [':root', '[data-theme="light"]', '[data-cvd="on"]', '[data-theme="light"][data-cvd="on"]'];
 

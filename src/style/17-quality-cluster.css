@@ -1,23 +1,51 @@
-  /* Quality cluster — stats stacked on the LEFT in a narrow
-     column, bug chart on the RIGHT. Stats column is capped at minmax(140px,
-     0.5fr) so the OPEN/CLOSED tiles stay small; chart gets the rest of the
-     cluster width. Cluster height anchored to the chart's min-height so the
-     stat tiles size to ≈half that (each ~110px), no over-stretching. */
+  .quality-heading, .quality-signal-label {
+    display: flex;
+    gap: var(--space-2);
+    align-items: center;
+    flex-wrap: wrap;
+  }
+  .quality-heading { margin-bottom: var(--space-3); }
+  .quality-heading .kpi-group-label { margin: 0; }
+  .quality-heading .btn, .quality-chart-title .period-toggle, .quality-partial { margin-left: auto; }
+  .quality-heading .btn, .quality-chart-title .period-toggle button, .quality-partial {
+    min-block-size: var(--space-5);
+  }
+  .quality-partial {
+    position: relative;
+    z-index: var(--z-local);
+    flex: 0 0 auto;
+    justify-content: center;
+    white-space: nowrap;
+    font-family: var(--font-ui);
+    font-size: var(--fs-sm);
+    font-weight: var(--fw-semibold);
+    line-height: var(--lh-tight);
+  }
+  .quality-stat-tile { isolation: isolate; min-width: 0; overflow-wrap: anywhere; justify-content: center; }
+  .quality-stat-tile .engineering-reading { flex-wrap: wrap; }
+  .quality-stat-tile .engineering-bars, .quality-stat-tile .engineering-ring { height: var(--fs-3xl); }
+  .quality-stat-tile .engineering-ring { flex-basis: var(--fs-3xl); }
+  .quality-backlog-track {
+    display: flex;
+    flex: 0 1 88px;
+    height: var(--space-2);
+    gap: var(--space-0-5);
+    border-radius: var(--r-xs);
+    overflow: hidden;
+  }
+  .quality-backlog-track span { background: rgb(var(--chart-neutral-exception-rgb)); }
+  .quality-backlog-track [data-cat="todo"] { background: rgb(var(--cat-todo-rgb)); }
+  .quality-backlog-track [data-cat="active"] { background: rgb(var(--cat-active-rgb)); }
+  .quality-backlog-track [data-cat="wait"] { background: rgb(var(--cat-wait-rgb)); }
+  .quality-coverage .quality-signal { margin-top: var(--space-3); }
   .kpi-cluster[data-group="quality"] .kpi-group {
     display: grid;
-    /* stats | open-backlog snapshot | opened-vs-closed flow chart */
-    grid-template-columns: minmax(140px, 0.5fr) minmax(0, 1.5fr) minmax(0, 2.4fr);
-    grid-template-rows: 1fr;
+    grid-auto-flow: row;
+    grid-template-columns: minmax(0, 1.14fr) minmax(0, 1fr);
     gap: var(--space-3);
-    align-items: stretch;
   }
-  .quality-signals {
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: var(--space-3);
-    margin-bottom: var(--space-3);
-  }
-  .quality-signal {
+  #qualitySignals { display: grid; min-width: 0; }
+  .quality-signal, .quality-stat-tile {
     background: var(--surface);
     border: 1px solid var(--border);
     border-radius: var(--r-sm);
@@ -42,21 +70,14 @@
     border-top: 1px solid var(--border);
     font-size: var(--fs-sm);
   }
-  @media (max-width: 1100px) {
-    .quality-signals { grid-template-columns: 1fr; }
-  }
   .quality-stats {
     display: grid;
-    grid-template-rows: 1fr 1fr;
-    gap: var(--space-2);
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-3);
     min-width: 0;
   }
   .quality-stat-tile {
     position: relative;
-    background: var(--surface);
-    border: 1px solid var(--border);
-    border-radius: var(--r-sm);
-    padding: var(--space-4);
     overflow: hidden;
     display: flex;
     flex-direction: column;
@@ -69,8 +90,6 @@
     background: var(--text-faint);
   }
   .quality-stat-label { display: flex; align-items: center; gap: var(--space-1-5); }
-  /* The "Open bugs now" tile is clickable (drills into the open-bug list) when there
-     ARE open bugs — same affordance as .kpi.clickable (lead scatter / aging dots). */
   .quality-stat-tile.clickable {
     cursor: pointer;
     transition: border-color var(--dur-fast) var(--ease), background-color var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease);
@@ -100,10 +119,8 @@
     min-height: 180px;
   }
   .quality-chart-wrap .flow-bar-frame { flex: none; min-height: 0; }
-  /* Two-chart Quality layout: a small title bar above each chart cell so the
-     present-moment backlog snapshot and the historical flow chart are clearly
-     distinct (one cluster, two questions). */
   .quality-chart-title {
+    flex-wrap: wrap;
     display: flex;
     align-items: center;
     gap: var(--space-1-5);
@@ -124,24 +141,90 @@
   /* display:inline-flex above would otherwise override the UA [hidden] rule → keep the toggled Waiting entry hidden. */
   .quality-legend-item[hidden] { display: none; }
   .quality-legend-swatch { width: 9px; height: 9px; border-radius: var(--r-xs); display: inline-block; }
-  /* Tracking-gap collapse: when the whole dataset has too few bugs to evaluate,
-     renderQualityKPIs adds .is-gap so the cluster shows one full-width coaching
-     note instead of the stat tiles + two charts. */
-  .kpi-cluster[data-group="quality"] .kpi-group.is-gap { grid-template-columns: 1fr; }
-  .kpi-cluster[data-group="quality"] .kpi-group.is-gap .quality-stats,
-  .kpi-cluster[data-group="quality"] .kpi-group.is-gap #bugCardSnapshot { display: none; }
   .quality-chart-wrap:has(> .card-empty) { min-height: 0; align-self: start; }
-  /* Narrow viewport: stats stack horizontally above the chart so the chart
-     stays readable. Tracks the kpi-section collapse breakpoint (1100px) even
-     though this cluster now lives in the Now pane — siblings should restack
-     together. */
+  .quality-chart-wrap .flow-bar-legend[hidden] { display: none; }
+  #bugCardSnapshot { margin-block: var(--space-3); }
+  #bugCardSnapshot .chart-wrap { flex: none; }
   @media (max-width: 1100px) {
-    .kpi-cluster[data-group="quality"] .kpi-group {
-      grid-template-columns: 1fr;
-      grid-template-rows: auto auto auto;
+    .kpi-cluster[data-group="quality"] .kpi-group { grid-template-columns: minmax(0, 1fr); }
+  }
+  @media (max-width: 560px) {
+    .quality-stats { grid-template-columns: minmax(0, 1fr); }
+  }
+
+  .engineering-strip, .engineering-production:not([hidden]) {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  .engineering-strip {
+    background: var(--border);
+    gap: 1px;
+    border: 1px solid var(--border);
+    border-radius: var(--r-lg);
+    overflow: hidden;
+  }
+  .engineering-strip:has(> [hidden]) { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .engineering-production { gap: var(--space-3); }
+  .engineering-action {
+    position: relative;
+    z-index: auto;
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    padding: var(--space-3) var(--space-4);
+    text-align: left;
+    min-width: 0;
+    background: var(--surface);
+  }
+  .engineering-action[hidden] { display: none; }
+  .engineering-production .engineering-action {
+    border: 1px solid var(--border);
+    border-radius: var(--r-lg);
+  }
+  .engineering-action:hover { background: var(--surface-2); }
+  .engineering-action:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+  .engineering-action .engineering-label {
+    display: flex;
+    justify-content: space-between;
+    width: 100%;
+    color: var(--text);
+  }
+  .engineering-action .engineering-label::after { content: '↗'; color: var(--text-dim); }
+  .engineering-summary { display: grid; gap: var(--space-2); width: 100%; }
+  .engineering-reading { display: flex; gap: var(--space-2); align-items: center; justify-content: space-between; }
+  .engineering-bars {
+    flex: 0 1 88px;
+    min-width: 42px;
+    height: 30px;
+    display: flex;
+    align-items: end;
+    justify-content: end;
+    gap: var(--space-0-5);
+  }
+  .engineering-bars > span {
+    flex: 1;
+    max-width: 16px;
+    background: var(--accent-4);
+    border-radius: var(--r-xs) var(--r-xs) 0 0;
+  }
+  .engineering-bars > .partial {
+    background: repeating-linear-gradient(135deg, var(--accent-4) 0 1px, transparent 1px var(--space-1))
+      rgb(var(--accent-4-rgb) / 0.3);
+  }
+  .engineering-ring {
+    flex: 0 0 32px;
+    height: 32px;
+    border-radius: 50%;
+    mask-image: radial-gradient(circle, transparent 48%, black 50%);
+  }
+  @media (max-width: 1100px) {
+    .engineering-strip, .engineering-strip:has(> [hidden]), .engineering-production:not([hidden]) {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
     }
-    .quality-stats {
-      grid-template-rows: auto;
-      grid-template-columns: 1fr 1fr;
+    .engineering-strip:has(> [hidden]) > :last-child { grid-column: 1 / -1; }
+  }
+  @media (max-width: 560px) {
+    .engineering-strip, .engineering-strip:has(> [hidden]), .engineering-production:not([hidden]) {
+      grid-template-columns: minmax(0, 1fr);
     }
   }

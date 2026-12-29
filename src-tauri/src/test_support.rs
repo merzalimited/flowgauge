@@ -344,11 +344,7 @@ pub(crate) fn expected_jira_build() -> crate::jira_build_config::JiraBuildConfig
     let client_id = std::env::var_os(CLIENT_ID_SETTING);
     let (expected_relay_url, expected_client_id, expected_scope) =
         match (relay_url.as_deref(), client_id.as_deref()) {
-            (None, None) => (
-                "https://flowgauge-oauth.zain-gulel.workers.dev",
-                "XTuEr2AywnFYoJj2ixf8syDqPPty1Rny",
-                "",
-            ),
+            (None, None) => ("", "", "unconfigured"),
             (Some(relay), Some(id))
                 if relay == "https://relay.example.invalid/jira" && id == "fork-test-id" =>
             {

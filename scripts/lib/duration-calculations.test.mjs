@@ -1,21 +1,18 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
-import vm from 'node:vm';
-import { PIECES } from '../build-concat.mjs';
+import { loadPage, pageSource } from './page-source.mjs';
+import { closeTo, seededRandom } from './test-numbers.mjs';
 
-const sources = PIECES.filter(name => [
-  'script/02c-transition-flow.js', 'script/02f-date-calculations.js',
-  'script/02g-workflow-classification.js', 'script/02h-normalized-issues.js',
-  'script/02i-duration-calculations.js',
-].includes(name)).map(name => readFileSync(resolve('src', name), 'utf8')).join('\n');
-const duration = vm.runInNewContext(`${sources}\n;({
-  mapImportedIssueRows, githubIssueLabelConfig, deriveStatusCategoriesFromStages,
-  computeFlowFromTransitions, getCycleTimeWithConfig, getActiveTimeWithConfig,
-  getCommitmentAgeWithConfig, workItemAgeDaysWithResolver, timeInStatusDefectWithConfig,
-  cycleTimeItems, activeTimeByRow, agingWipItemsWithResolver, fromFlowElseTis, sumTimeInStatusByCategoryWithConfig,
-})`);
+const sources = pageSource([
+  '02c-transition-flow', '02f-date-calculations', '02g-workflow-classification', '02h-normalized-issues',
+  '02i-duration-calculations',
+]);
+const duration = loadPage(sources, [
+  'mapImportedIssueRows', 'githubIssueLabelConfig', 'deriveStatusCategoriesFromStages',
+  'computeFlowFromTransitions', 'getCycleTimeWithConfig', 'getActiveTimeWithConfig',
+  'getCommitmentAgeWithConfig', 'workItemAgeDaysWithResolver', 'timeInStatusDefectWithConfig',
+  'cycleTimeItems', 'activeTimeByRow', 'agingWipItemsWithResolver', 'fromFlowElseTis', 'sumTimeInStatusByCategoryWithConfig',
+]).page;
 const context = {
   inputFormat: 'snapshot', slashDateOrder: 'mdy',
   github: duration.githubIssueLabelConfig(null, null, new Map(), new Map()),
@@ -28,11 +25,6 @@ const config = { statusCategoriesById: duration.deriveStatusCategoriesFromStages
 
 const resolveCycle = (row, { workflowConfig = config } = {}) => duration.getCycleTimeWithConfig(row, workflowConfig);
 const resolveActive = (row, { workflowConfig = config } = {}) => duration.getActiveTimeWithConfig(row, workflowConfig);
-
-function closeTo(actual, expected, digits) {
-  assert.equal(typeof actual, 'number');
-  assert.ok(Math.abs(actual - expected) < 0.5 * 10 ** -digits, `${actual} should be close to ${expected}`);
-}
 
 test('duration consumers preserve snapshot values and unavailable records', () => {
   const rows = duration.mapImportedIssueRows([{
@@ -307,7 +299,7 @@ test('a committed WIP item advances with now regardless of current status; never
   assert.equal(r.resolvedAge, null);
 });
 
-// Browser case kept as the one test per function: tests/flow-metric-helpers.spec.ts.
+// The one place the row.flow > [CHART] precedence lives, so the three getters cannot drift on ordering.
 test('fromFlowElseTis prefers the flow value (even when null) and only falls back when row.flow is absent', () => {
   const r = {
     flowWins: duration.fromFlowElseTis({ flow: { cycleDays: 7 } }, f => f.cycleDays, () => 'TIS'),
@@ -355,8 +347,7 @@ test('generated snapshot rows never give a Cycle Time that is negative, not a nu
   let nulls = 0;
   for (let caseIndex = 0; caseIndex < CASES; caseIndex++) {
     const seed = BASE_SEED + caseIndex;
-    let s = seed;
-    const next = () => { s = (s * 48271) % 2147483647; return (s - 1) / 2147483646; };
+    const next = seededRandom(seed);
     for (let warm = 0; warm < 8; warm++) next(); // small seeds start in a narrow band
     const int = (lo, hi) => lo + Math.floor(next() * (hi - lo + 1));
     const pick = list => list[int(0, list.length - 1)];

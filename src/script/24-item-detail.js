@@ -15,6 +15,8 @@ function beginDetailPanel() {
   const panel = document.getElementById('detailPanel');
   const backdrop = document.getElementById('detailBackdrop');
   if (!panel || !backdrop) return null;
+  restoreInspectorEvidence(panel);
+  state.epicInspector = null;
   if (!panel.classList.contains('open')) state._panelReturnFocus = document.activeElement;
   return { panel, backdrop };
 }
@@ -32,6 +34,239 @@ function finishDetailPanel(panel, backdrop, label) {
   activatePanelA11y(panel, label);
   /** @type {HTMLElement} */ (document.getElementById('detailClose')).addEventListener('click', closeItemDetail);
 }
+// Keep the chart canvases, pinned controls and staged evidence in a single location at a time.
+/** @param {HTMLElement} panel */
+function restoreInspectorEvidence(panel) {
+  const snapshot = panel.querySelector('#bugCardSnapshot');
+  if (snapshot) {
+    if (snapshot.contains(tooltipSystem.currentTrigger)) tooltipSystem.unpin();
+    document.getElementById('qualitySnapshotStore')?.append(snapshot);
+  }
+  panel.querySelector('.quality-coverage')?.remove();
+  const body = panel.querySelector('.engineering-inspector');
+  if (!body) return;
+  if (body.contains(tooltipSystem.currentTrigger)) tooltipSystem.unpin();
+  document.getElementById('engineeringEvidence')?.append(...body.children);
+  body.remove();
+}
+
+/**
+ * @typedef {{key: string, filter: EpicFilter, delta: number,
+ *   scenario: {memo: EpicForecastMemo|undefined, scope: number, result: EpicSimulation|null}|null}} EpicInspectorState
+ */
+
+/** @param {ParentItemRecord} epic @param {number} nowMs */
+function openEpicInspector(epic, nowMs) {
+  const chrome = beginDetailPanel();
+  if (!chrome) return;
+  const { panel, backdrop } = chrome;
+  state.epicInspector = { key: epic.key, filter: 'all', delta: 0, scenario: null };
+  setHtml(panel, html`${detailPanelHeader({ eyebrow: 'Epic Inspector', key: epic.key, summary: epic.summary })}
+    <div class="detail-panel-body epic-inspector"></div>`);
+  renderEpicInspector(epic, nowMs);
+  finishDetailPanel(panel, backdrop, `Epic Inspector, ${epic.key}`);
+}
+
+/** @param {ParentItemRecord[]} epics @param {number} nowMs @param {NodeListOf<HTMLButtonElement>} [openers] */
+function syncEpicInspector(epics, nowMs, openers) {
+  const inspector = state.epicInspector;
+  if (!inspector) return;
+  const index = epics.findIndex(epic => epic.key === inspector.key);
+  if (index < 0) {
+    closeItemDetail();
+    return;
+  }
+  state._panelReturnFocus = openers?.[index] ?? null;
+  renderEpicInspector(epics[index], nowMs);
+}
+
+/** @param {ParentItemRecord} epic @param {EpicInspectorState} inspector */
+function epicInspectorSimulation(epic, inspector) {
+  const { pool, result } = epic.forecast;
+  if (!pool || inspector.delta === 0) {
+    inspector.scenario = null;
+    return result;
+  }
+  const scope = epic.remaining + inspector.delta;
+  const memo = state.parentForecastMemo.get(epic.key);
+  if (inspector.scenario?.memo !== memo || inspector.scenario?.scope !== scope) {
+    inspector.scenario = { memo, scope, result: simulateEpicFinish(scope, pool) };
+  }
+  return inspector.scenario.result;
+}
+
+/** @param {EpicSimulation} result @param {number} nowMs */
+function epicFinishHistogram(result, nowMs) {
+  const max = Math.max(1, ...result.bins.map(bin => bin.count));
+  const bars = result.bins.map(({ day, last, count }) => {
+    const from = fmtFullDate(epicFinishDate(nowMs, day));
+    const until = last > day ? fmtFullDate(epicFinishDate(nowMs, last)) : null;
+    const label = until ? `${from} to ${until}` : from;
+    return { from, until, count, label };
+  });
+  const last = bars[bars.length - 1];
+  const censored = result.runawayFraction > 0
+    ? `${(result.runawayFraction * 100).toLocaleString(undefined, { maximumFractionDigits: 2 })}% of trials did not finish within ${MC_HORIZON_DAYS} days.`
+    : '';
+  return html`<div class="epic-histogram" role="img" aria-label="Finish date histogram. ${bars.filter(({ count }) => count > 0).map(({ label, count }) => `${label}, ${count} finishes`).join('; ')}. ${censored}">
+    <div class="epic-histogram-bars" aria-hidden="true">
+      ${bars.map(({ label, count }) => html`<span title="${label} · ${count} trial finishes" style="height:${100 * count / max}%"></span>`)}
+    </div>
+    <div class="epic-histogram-labels" aria-hidden="true"><span>${bars[0].from}</span>${bars.length > 1 || last.until ? html`<span>${last.until || last.from}</span>` : ''}</div>
+  </div>${censored ? html`<p>${censored}</p>` : ''}`;
+}
+
+/** @param {ParentItemRecord} epic @param {EpicInspectorState} inspector @param {number} nowMs */
+function epicInspectorForecast(epic, inspector, nowMs) {
+  const { forecast, remaining } = epic;
+  const confidence = state.epicConfidence;
+  if (!forecast.pool) return html`<p>${forecast.reason}</p>${forecast.facts.map(fact => html`<p>${fact}</p>`)}`;
+  const result = epicInspectorSimulation(epic, inspector);
+  const days = epicFinishDays(result, confidence);
+  const scope = remaining + inspector.delta;
+  const baseline = epicFinishDays(forecast.result, confidence);
+  const shift = days !== null && baseline !== null ? days - baseline : null;
+  const impact = inspector.delta === 0 ? 'Try adding or removing remaining work.'
+    : shift === null ? 'A date comparison is unavailable at this confidence.'
+      : shift === 0 ? `The ${confidence}% finish date stays the same.`
+        : Math.sign(shift) !== Math.sign(inspector.delta)
+          ? 'Simulation variation can produce different finish dates across runs.'
+          : `The ${confidence}% finish date moves ${Math.abs(shift)} ${Math.abs(shift) === 1 ? 'day' : 'days'} ${shift > 0 ? 'later' : 'earlier'}.`;
+  return html`
+    <p class="epic-forecast-headline">
+      <strong>${days === null ? 'Finish date unavailable' : fmtFullDate(epicFinishDate(nowMs, days))}</strong>
+      ${confidence}% confidence · ${scope} ${inspector.delta === 0 ? 'loaded' : 'simulated'} children remaining
+    </p>
+    ${result ? html`<div class="period-toggle epic-percentiles" role="group" aria-label="Select confidence percentile">
+      ${EPIC_CONFIDENCES.map(level => {
+        const rank = epicFinishDays(result, level);
+        return html`<button type="button" class="${level === confidence ? 'active' : ''}" data-epic-action="confidence-${level}" data-epic-confidence="${level}"
+          aria-pressed="${level === confidence}"><span>${level}% chance</span>
+          ${rank === null ? html`<strong>Beyond horizon</strong><span>${MC_HORIZON_DAYS}-day limit</span>`
+            : html`<strong>${fmtFullDate(epicFinishDate(nowMs, rank))}</strong><span>On or before</span>`}
+        </button>`;
+      })}
+    </div>
+    ${days === null ? html`<p>Review the remaining scope and child delivery history.</p>` : ''}
+    ${epicFinishHistogram(result, nowMs)}` : html`<p class="epic-forecast-error">${inspector.delta === 0 ? forecast.reason
+      : `Scenario forecast unavailable within the ${MC_HORIZON_DAYS}-day horizon. Adjust the change in scope or review the child delivery history.`}</p>`}
+    <div class="epic-scope">
+      <span>If scope changes</span>
+      <button type="button" class="btn btn-ghost" data-epic-action="remove" aria-label="Remove one child from scope" ${scope <= EPIC_MIN_SCOPE ? html`disabled` : ''}>−</button>
+      <span class="epic-scope-value">${inspector.delta > 0 ? '+' : ''}${inspector.delta}</span>
+      <button type="button" class="btn btn-ghost" data-epic-action="add" aria-label="Add one child to scope" ${inspector.delta >= EPIC_SCOPE_MAX_INCREASE ? html`disabled` : ''}>+</button>
+    </div>
+    <p>${impact}</p>
+    ${forecast.facts.map(fact => html`<p>${fact}</p>`)}
+    <p>Forecasts use ${MC_SIM_COUNT.toLocaleString()} trials from this epic’s own child delivery history. Scope changes here only affect this simulation.</p>`;
+}
+
+/** @param {ParentItemRecord} epic @param {EpicFilter} filter */
+function epicInspectorChildren(epic, filter) {
+  const counts = epic.counts;
+  if (!counts) return html`<p>Child identities are ambiguous. Load unique item identities and reload.</p>`;
+  const options = /** @type {const} */ ([
+    ['all', 'All', epic.children.length], ['open', counts.unknown ? 'Known open' : 'Open', epic.remaining],
+    ['active', 'Active', counts.inProgress], ['done', 'Done', counts.done],
+  ]);
+  const visible = epic.children.filter(child => filter === 'all'
+    || (filter === 'open' && (child.state === 'inProgress' || child.state === 'notStarted'))
+    || (filter === 'active' && child.state === 'inProgress') || (filter === 'done' && child.state === 'done'));
+  return html`
+    <div class="epic-filters" role="group" aria-label="Filter epic children">
+      ${epicFilterButtons(options, filter)}
+    </div>
+    ${counts.unknown ? html`<p>Known open leaves out ${epicUnknownText(counts)}. Check status history and completion settings.</p>` : ''}
+    ${visible.length ? html`<ul class="epic-children" role="list">
+      ${visible.map(child => html`<li>
+        <span class="epic-child-icon epic-work-tone" data-child-state="${child.state}" aria-hidden="true">${child.state === 'done' ? icon('check') : ''}</span>
+        <div class="epic-child-name"><strong>${child.summary || child.key}</strong>${child.summary !== child.key && child.summary ? html`<span>${child.key}</span>` : ''}</div>
+        <div class="epic-child-status"><span>${EPIC_CHILD_LABELS[child.state]}</span>
+          ${child.age !== null ? html`<span>${parentDaysText(child.age)}</span>` : child.state === 'inProgress' ? html`<span>Age unavailable</span>` : ''}
+        </div>
+      </li>`)}
+    </ul>` : html`<p>No loaded children match this filter.</p>`}`;
+}
+
+/** @param {ParentItemRecord} epic @param {number} nowMs */
+function renderEpicInspector(epic, nowMs) {
+  const body = document.querySelector('#detailPanel .epic-inspector');
+  const inspector = state.epicInspector;
+  if (!body || !inspector) return;
+  const scroll = body.scrollTop;
+  const focused = document.activeElement;
+  const action = focused?.getAttribute('data-epic-action');
+  const filter = focused?.getAttribute('data-epic-filter');
+  inspector.delta = epic.forecast.pool ? Math.max(EPIC_MIN_SCOPE - epic.remaining, inspector.delta) : 0;
+  const readout = body.querySelector('[role="status"]');
+  setHtml(body, html`
+    <section class="epic-inspector-card" aria-labelledby="epicProgressHeading">
+      <h3 id="epicProgressHeading">Progress</h3>
+      ${epicProgress(epic, true)}
+      ${[epic.parentState, epic.time, epic.comparison, epic.changes].filter(Boolean).map(fact => html`<p>${fact}</p>`)}
+      <p>Counts direct linked children in the full loaded dataset. The source may contain more children.</p>
+    </section>
+    <section class="epic-inspector-card" aria-labelledby="epicForecastHeading">
+      <h3 id="epicForecastHeading">Finish forecast</h3>
+      ${epicInspectorForecast(epic, inspector, nowMs)}
+    </section>
+    <section class="epic-inspector-card" aria-labelledby="epicChildrenHeading">
+      <h3 id="epicChildrenHeading">Children</h3>
+      ${epicInspectorChildren(epic, inspector.filter)}
+    </section>
+    <div class="visually-hidden" role="status"></div>`);
+  if (readout) {
+    body.querySelector('[role="status"]')?.replaceWith(readout);
+    const forecastReadout = body.querySelector('.epic-forecast-error') ?? body.querySelector('.epic-forecast-headline');
+    readout.textContent = forecastReadout?.textContent?.trim() ?? '';
+  }
+  if (focused && (action || filter) && !document.contains(focused)) {
+    const id = action || filter || '';
+    const selector = action ? 'data-epic-action' : 'data-epic-filter';
+    const replacement = /** @type {HTMLButtonElement|null} */ (body.querySelector(`[${selector}="${CSS.escape(id)}"]`));
+    const alternate = action === 'add' ? 'remove' : 'add';
+    const promote = /** @type {HTMLButtonElement|null} */ (body.querySelector(`[data-epic-action="${alternate}"]`));
+    (replacement && !replacement.disabled ? replacement : promote || document.getElementById('detailClose'))?.focus({ preventScroll: true });
+  }
+  body.scrollTop = scroll;
+  body.querySelectorAll('button').forEach(node => {
+    const button = /** @type {HTMLButtonElement} */ (node);
+    button.addEventListener('click', () => {
+      const action = button.dataset.epicAction;
+      if (button.dataset.epicFilter) {
+        inspector.filter = /** @type {EpicFilter} */ (button.dataset.epicFilter);
+      } else if (action === 'add' || action === 'remove') {
+        inspector.delta += action === 'add' ? 1 : -1;
+      } else if (action?.startsWith('confidence-')) {
+        state.epicConfidence = /** @type {EpicConfidence} */ (Number(action.slice('confidence-'.length)));
+        renderParentItems();
+        return;
+      }
+      renderEpicInspector(epic, nowMs);
+    });
+  });
+}
+
+/** @param {HTMLButtonElement} button */
+function openEngineeringInspector(button) {
+  const chrome = beginDetailPanel();
+  if (!chrome) return;
+  const { panel, backdrop } = chrome;
+  const id = /** @type {string} */ (button.dataset.inspect);
+  const key = (button.querySelector('.engineering-label') || button).textContent || '';
+  const eyebrow = button.closest('.engineering-production, .engineering-rest') ? 'Production delivery (DORA)' : 'Engineering flow';
+  const summary = id === 'productionInfo' ? 'GitHub production deployments'
+    : id === 'deploymentFrequencyCard' ? engineeringShownMember().nameWithOwner
+      : id === 'reviewResponseCard' || id === 'changeLeadCard' ? engineeringPooledMembers().map(member => member.nameWithOwner).join(', ')
+        : '';
+  setHtml(panel, html`${detailPanelHeader({ eyebrow, key, summary })}<div class="detail-panel-body engineering-inspector"></div>`);
+  const body = /** @type {HTMLElement} */ (panel.querySelector('.engineering-inspector'));
+  const ids = id === 'productionInfo' ? [id, 'deploymentFrequencyCard', 'changeLeadCard'] : [id];
+  for (const card of ids) body.append(/** @type {HTMLElement} */ (document.getElementById(card)));
+  finishDetailPanel(panel, backdrop, key);
+  resizeEngineeringCharts(body);
+}
+
 // wireBlockedItemClicks binds each rendered .blocked-item row (in items order) to onPick.
 // (The app wiring is index-based; the per-row data-key="<issue key>" attribute is NOT read
 // here but IS a stable test affordance — the drill-in specs read it to assert WHICH item a
@@ -85,6 +320,18 @@ function detailPanelHeader({ eyebrow, key, summary }) {
  *   noDataKeyAttr?: boolean, vocabulary?: string[]|null, note?: string}} spec
  */
 function renderListPanel({ eyebrow, key, summary, emptyMessage, items, rowSpec, noDataKeyAttr = false, vocabulary = null, note = '' }) {
+  return html`
+    ${detailPanelHeader({ eyebrow, key, summary })}
+    <div class="detail-panel-body">
+      ${items.length ? listPanelItems(items, rowSpec, noDataKeyAttr) : html`<div class="detail-empty">${emptyMessage}</div>`}
+      ${note ? html`<div class="cause-tag-panel-note">${note}</div>` : ''}
+      ${Array.isArray(vocabulary) ? html`<datalist id="causeTagVocab">${vocabulary.map(v => html`<option value="${v}"></option>`)}</datalist>` : ''}
+    </div>
+  `;
+}
+
+/** @template T @param {readonly T[]} items @param {(item: T) => ListRowSpec} rowSpec @param {boolean} [noDataKeyAttr] */
+function listPanelItems(items, rowSpec, noDataKeyAttr = false) {
   const rows = items.map(it => {
     const { dataKey, badge, summary: rowSummary, meta, tools } = rowSpec(it);
     const metaHtml = (meta || []).map((seg, i) => html`${i ? html`<span>·</span>` : ''}<span>${seg}</span>`);
@@ -101,20 +348,7 @@ function renderListPanel({ eyebrow, key, summary, emptyMessage, items, rowSpec, 
     `;
   });
 
-  return html`
-    ${detailPanelHeader({ eyebrow, key, summary })}
-    <div class="detail-panel-body">
-      ${items.length === 0 ? html`
-        <div class="detail-empty">${emptyMessage}</div>
-      ` : html`
-        <div class="blocked-list">
-          ${rows}
-        </div>
-      `}
-      ${note ? html`<div class="cause-tag-panel-note">${note}</div>` : ''}
-      ${Array.isArray(vocabulary) ? html`<datalist id="causeTagVocab">${vocabulary.map(v => html`<option value="${v}"></option>`)}</datalist>` : ''}
-    </div>
-  `;
+  return html`<div class="blocked-list">${rows}</div>`;
 }
 // The tools strip under one list row (see renderListPanel). Every string is escaped here, by the html template.
 /** @param {ListRowTools} tools */
@@ -486,21 +720,133 @@ function openItemDetail(row, agePercentiles, opts = {}) {
 function getOpenBugs() {
   return getFilteredRowsIgnoringDate('type')
     .filter(isBug)
-    .filter(b => !(isGithubRow(b) && b.github.state !== 'OPEN'))
-    .filter(b => !isCompleted(b) && !isCancelled(b));
+    .filter(isOpenBug);
+}
+
+/** @param {NormalizedIssue} row @returns {boolean} */
+function isOpenBug(row) {
+  return !(isGithubRow(row) && row.github.state !== 'OPEN') && !isCompleted(row) && !isCancelled(row);
 }
 /** @param {NormalizedIssue} b */
 function openBugStatusName(b) { return (b.status || '').trim() || '(no status)'; }
 
-// The CLOSED-bug set powering the "Bugs closed" tile + its drill-in. WINDOWED (the date
-// filter applies, unlike getOpenBugs which is date-independent) and Issue-Type-carved-out,
-// with the same `isCompleted && getCompletionDate` rule the tile counts on — so the list
-// matches the tile.
-/** @returns {NormalizedIssue[]} */
-function getClosedBugs() {
-  return getFilteredRowsExcept('type')
-    .filter(isBug)
-    .filter(b => isCompleted(b) && getCompletionDate(b));
+function getClosedBugs(flow = selectedBugFlow()) {
+  return flow.closed;
+}
+
+/** @param {NormalizedIssue} row */
+function openQualityItem(row) {
+  if (isCompleted(row)) openItemDetail(row, null, { context: 'leadtime', leadTimeDays: row.leadTime });
+  else openItemDetail(row, null, { context: isCancelled(row) ? 'abandoned' : 'aging' });
+}
+
+/** @param {string} title @param {readonly NormalizedIssue[]} rows */
+function qualityItemGroup(title, rows) {
+  return html`<div class="detail-section"><h4>${title} · ${rows.length}</h4>
+    ${rows.length ? listPanelItems(rows, row => ({
+      dataKey: row.key, summary: row.summary, badge: row.type || 'Type missing',
+      meta: [row.status || 'Status unavailable', row.created ? `Created ${formatScopeDate(row.created)}` : 'Created date missing'],
+    })) : html`<div class="detail-empty">No items in this group.</div>`}
+  </div>`;
+}
+
+/** @param {QualityRateCard} card */
+function qualityRateExplanation(card) {
+  const { rate } = card;
+  const sensitivity = rate && 'partial' in rate
+    ? `The lower bound counts ${rate.numerator} confirmed. If all ${rate.unavailableCount} missing items qualify, the upper bound is ${rate.upperPercent.toFixed(1)}%.`
+    : '';
+  return html`<div class="detail-section">
+    <h4>${card.label} · ${qualityRateValue(card)}</h4>
+    <p>${card.coverage}.</p>
+    ${sensitivity ? html`<p>${sensitivity}</p>` : ''}
+    <p>${card.note}</p>
+  </div>`;
+}
+
+/** @param {string} action */
+function openQualityCoveragePanel(action) {
+  const chrome = beginDetailPanel();
+  if (!chrome) return;
+  const { panel, backdrop } = chrome;
+  const { rates, context, scope, evidence, intake, flow } = qualitySignalsHtml();
+  const card = rates.find(entry => entry.id === action);
+  const key = card?.label || 'Data coverage';
+  const selected = card ? [card] : rates;
+  const groups = selected.flatMap(entry => [
+    { title: entry.id === 'bug-rate' ? 'Known bugs created' : 'Confirmed returns', rows: entry.known },
+    { title: entry.id === 'bug-rate' ? 'Missing issue type' : 'Incomplete history', rows: entry.missing },
+  ]);
+  if (card?.id !== 'returned') groups.push({ title: 'Undated possible bugs', rows: intake.undated });
+  groups.push({ title: 'Delivery candidates with missing dates', rows: context.undatedDeliveries },
+    { title: 'Delivered items', rows: context.completed });
+  const summary = `${scope} · ${context.completed.length} delivered${context.reason ? ' with usable dates' : ''}`;
+  setHtml(panel, html`${detailPanelHeader({ eyebrow: 'Quality', key, summary })}
+    <div class="detail-panel-body quality-coverage">
+      ${selected.map(qualityRateExplanation)}
+      ${!card ? html`<p>${qualityFlowScope(flow)}</p>` : ''}
+      ${!card && !document.getElementById('engineeringEvidence') ? evidence : ''}
+      ${groups.filter(group => group.rows.length).map(group => qualityItemGroup(group.title, group.rows))}
+    </div>`);
+  finishDetailPanel(panel, backdrop, key);
+  wireBlockedItemClicks(panel, groups.flatMap(group => group.rows), openQualityItem);
+}
+
+/** @param {QualityWeek} week @param {QualityFigures['flow']} flow */
+function openBugWeekPanel(week, flow) {
+  const chrome = beginDetailPanel();
+  if (!chrome) return;
+  const { panel, backdrop } = chrome;
+  const key = qualityWeekDates(week);
+  const summary = week.openingStock == null ? bugBacklogGap(flow)
+    : `Opening stock ${week.openingStock} · Closing stock ${week.closingStock}`;
+  setHtml(panel, html`${detailPanelHeader({ eyebrow: 'Weekly bug flow', key, summary })}
+    <div class="detail-panel-body">
+      ${qualityItemGroup('Opened', week.opened)}
+      ${qualityItemGroup('Closed', week.closed)}
+      ${week.otherExits.length ? qualityItemGroup('Other exits', week.otherExits) : ''}
+    </div>`);
+  finishDetailPanel(panel, backdrop, key);
+  wireBlockedItemClicks(panel, [...week.opened, ...week.closed, ...week.otherExits], openQualityItem);
+}
+
+/** @param {QualityFigures['flow']} flow */
+function openBugWeeksPanel(flow) {
+  const chrome = beginDetailPanel();
+  if (!chrome) return;
+  const { panel, backdrop } = chrome;
+  setHtml(panel, renderListPanel({
+    eyebrow: 'Quality', key: 'Weekly bug flow', emptyMessage: '',
+    summary: ['Choose a week to inspect its items.', bugBacklogGap(flow)].filter(Boolean).join(' '),
+    items: flow.weeks, noDataKeyAttr: true,
+    rowSpec: week => ({
+      dataKey: qualityWeekDates(week), badge: week.partial ? 'Partial week' : '',
+      summary: `${week.opened.length} opened · ${week.closed.length} closed · ${plural(week.otherExits.length, 'other exit')}`,
+      meta: [week.closingStock == null ? 'Backlog unavailable' : `${week.closingStock} open at end`],
+    }),
+  }));
+  finishDetailPanel(panel, backdrop, 'Weekly bug flow');
+  wireBlockedItemClicks(panel, flow.weeks, week => openBugWeekPanel(week, flow));
+}
+
+function openBugFlowPanel() {
+  const chrome = beginDetailPanel();
+  if (!chrome) return;
+  const { panel, backdrop } = chrome;
+  const { flow, scope } = qualitySignalsHtml();
+  const net = flow.opened.length - flow.closed.length;
+  const key = 'Bugs opened vs closed';
+  setHtml(panel, html`${detailPanelHeader({ eyebrow: 'Quality', key, summary: scope })}
+    <div class="detail-panel-body">
+      <div class="detail-section"><h4>Full window</h4>
+        <p>Opened ${flow.opened.length} · Closed ${flow.closed.length} · Net ${net > 0 ? '+' : ''}${net}</p>
+        <p>${plural(flow.otherExits.length, 'other exit')} reduce the backlog separately from deliveries.</p>
+        ${flow.openingStock == null ? '' : html`<p>Start ${flow.openingStock} · Peak ${flow.peak} · End ${flow.closingStock}</p>`}
+        <p>${qualityFlowScope(flow)}</p>
+        <p>When more bugs open than close, the backlog can grow. Check other exits and inspect the busiest weeks before taking on new work.</p>
+      </div>
+    </div>`);
+  finishDetailPanel(panel, backdrop, key);
 }
 
 // Slide-in list of open bugs, optionally narrowed to one status, each row drilling
@@ -536,12 +882,16 @@ function openBugListPanel(opts = {}) {
 
   const fmtDays = fmtAgeDaysCompact;
   const eyebrow = statusFilter ? `Open bugs · ${statusFilter}` : 'Open bugs now';
+  const flow = selectedBugFlow();
+  const rowNote = bugRowNote(flow, items.map(item => item.row), !statusFilter);
+  const emptyNote = statusFilter ? '' : noOpenBugsNote(flow);
 
   setHtml(panel, renderListPanel({
     eyebrow,
     key: `${plural(items.length, 'bug')}${statusFilter ? ' · current status' : ''}`,
-    summary: state.githubRepository ? 'Calendar age since filed · click any bug for the full detail view' : 'Oldest first · click any bug for the full detail view',
-    emptyMessage: 'No open bugs in the current filter.',
+    summary: [state.githubRepository ? 'Calendar age since filed · click any bug for the full detail view' : 'Oldest first · click any bug for the full detail view',
+      rowNote ? `${rowNote}. Load unique item identities and reload.` : ''].filter(Boolean).join(' · '),
+    emptyMessage: emptyNote || 'No open bugs in the current filter.',
     items,
     note: state.githubRepository ? GITHUB_REPOSITORY_NO_STAGES : '',
     rowSpec: it => ({
@@ -556,7 +906,14 @@ function openBugListPanel(opts = {}) {
     }),
   }));
 
+  if (!statusFilter) {
+    const body = /** @type {HTMLElement} */ (panel.querySelector('.detail-panel-body'));
+    const categories = document.createElement('p');
+    categories.textContent = qualityOpenCategories(items.map(item => item.row), emptyNote).note;
+    body.prepend(categories, /** @type {HTMLElement} */ (document.getElementById('bugCardSnapshot')));
+  }
   finishDetailPanel(panel, backdrop, statusFilter ? `Open bugs in ${statusFilter}` : 'Open bugs');
+  if (!statusFilter) renderBugStatusChart();
   wireBlockedItemClicks(panel, items, it => openItemDetail(it.row, null, { context: 'aging' }));
 }
 
@@ -575,7 +932,8 @@ function openClosedBugListPanel() {
   // east of UTC and disagreed with the throughput panel, which buckets by local day.
   const fmtDate = fmtLocalDate;
   // Most-recently-closed first — the natural "what did we just fix" reading order.
-  const items = getClosedBugs()
+  const flow = selectedBugFlow();
+  const items = getClosedBugs(flow)
     .map(b => ({ row: b, end: +/** @type {Date} */ (getCompletionDate(b)), leadTime: b.leadTime }))
     .sort((a, b) => b.end - a.end);
 
@@ -598,6 +956,17 @@ function openClosedBugListPanel() {
     }),
   }));
 
+  const body = /** @type {HTMLElement} */ (panel.querySelector('.detail-panel-body'));
+  const keyGap = bugKeyGap(flow);
+  insertHtml(body, 'afterbegin', html`<div class="detail-section">
+    <h4>Weekly closures</h4>
+    <p>${qualityClosedPace(flow)} · Peak ${flow.peakClosed} in one week</p>
+    ${keyGap ? html`<p>${keyGap}</p>` : ''}
+    ${flow.dropped ? html`<p>${flow.dropped} earlier weeks omitted. Totals include them.</p>` : ''}
+    <details><summary>Weekly totals</summary>
+      ${flow.weeks.map(week => html`<p>${qualityWeekDates(week)} · ${week.closed.length} closed</p>`)}
+    </details>
+  </div>`);
   finishDetailPanel(panel, backdrop, 'Bugs closed in the date window');
   // Delivered context: the bug's lead time + "Delivered item" framing, not the WIP/aging
   // view (a closed bug isn't aging). it.leadTime is the precomputed headline.
@@ -721,11 +1090,13 @@ function openBugStatusesPanel(statuses) {
   if (!ctx) return;
   const { panel, backdrop } = ctx;
   const chart = 'Open bug backlog by status';
+  const rowNote = bugRowNote(selectedBugFlow(), getOpenBugs(), true);
 
   setHtml(panel, renderListPanel({
     eyebrow: chart,
     key: plural(statuses.reduce((sum, s) => sum + s.count, 0), 'open bug'),
-    summary: 'Status by status as on the chart. Choose a status for its bugs.',
+    summary: ['Status by status as on the chart. Choose a status for its bugs.',
+      rowNote ? `${rowNote}. Load unique item identities and reload.` : ''].filter(Boolean).join(' '),
     emptyMessage: '',
     items: statuses,
     noDataKeyAttr: true,
@@ -1087,9 +1458,11 @@ function activatePanelA11y(panel, label) {
 }
 
 function closeItemDetail() {
+  state.epicInspector = null;
   const panel = document.getElementById('detailPanel');
   const backdrop = document.getElementById('detailBackdrop');
   if (panel) {
+    restoreInspectorEvidence(panel);
     panel.classList.remove('open');
     panel.setAttribute('aria-hidden', 'true');
     // See finishDetailPanel — keep the closed panel's controls out of the

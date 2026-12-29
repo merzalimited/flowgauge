@@ -16,6 +16,8 @@
        so labels/chips clear AA on the dark surface; sky/orange already do. The p50/p95
        channels follow the lightened rungs, so canvas ink (pctHex) equals --pNN on dark;
        p70/p85 keep the canonical Okabe-Ito. */
+    --chart-opened: var(--p95);
+    --chart-closed: var(--p50);
     --good: #3f9bd8;
     --warn: #E69F00;
     --bad: #ef6a4a;
@@ -42,8 +44,6 @@
     --usage-flow-codex: #2f6fd0;
     --usage-flow-claude: #e3b48f;
     --usage-flow-antigravity: #c7a0f0;
-    --usage-flow-other: #75c8ba;
-    --usage-flow-unlinked: #e69f00;
   }
   /* Light + CVD: darken the hex vars to ~4.5:1+ for TEXT/chip legibility (as the
      light block does for the default ramp); tint CHANNELS stay the bright CVD hues
@@ -53,6 +53,7 @@
   [data-theme="light"][data-cvd="on"] {
     --good: #0a6099;
     --warn: #8a5d00;
+    --warn-edge: var(--warn);
     --bad: #9c4100;
     --p50: #0a6099;
     --p70: #1b6fa3;
@@ -70,8 +71,6 @@
     --usage-flow-codex: #4a7fd6;
     --usage-flow-claude: #8a4a2c;
     --usage-flow-antigravity: #3d2470;
-    --usage-flow-other: #126e66;
-    --usage-flow-unlinked: #a86a00;
     --cat-todo-rgb: 30 108 103;
     --cat-active-rgb: 126 25 69;
     --cat-wait-rgb: 158 71 102;
@@ -89,7 +88,7 @@
 
   /* Popup surface: every popup takes its background, edge and elevation here, and its own
      rule adds position, size, radius, motion and its layer rung. A new popup joins this list. */
-  .snapshot-panel, #phoneLensSlot .bd-menu-inner, .tooltip-popover, .icon-tip, .chart-date-popover, #usageRepoPanel, #usagePricingPop, .usage-kpi-pop, .usage-chart-tip {
+  .snapshot-panel, #phoneLensSlot .bd-menu-inner, .tooltip-popover, .icon-tip, .chart-date-popover, #usageRepoPanel, #usageBranchPanel, #usagePricingPop, .usage-kpi-pop, .usage-chart-tip {
     background: var(--surface);
     border: 1px solid var(--border);
     box-shadow: var(--shadow-overlay);
@@ -118,12 +117,12 @@
 
   /* Card type roles: figure, label and caption. A card part joins the list of its role and declares no
      type of its own; its own rule keeps layout, and a state colour stays a modifier on the member. */
-  .kpi-value, .quality-signal-value, .quality-stat-value, .diagnostic-takeaway-value, .mc-result-value .mc-num {
+  .engineering-value, .kpi-value, .quality-signal-value, .quality-stat-value, .diagnostic-takeaway-value, .mc-result-value .mc-num {
     font-family: var(--font-display); font-size: var(--fs-3xl); font-weight: var(--fw-semibold);
     line-height: var(--lh-none); letter-spacing: -0.02em; font-variant-numeric: tabular-nums lining-nums; color: var(--text); }
-  .kpi-label, .quality-signal-label, .quality-stat-label, .mc-result-label {
+  .engineering-label, .kpi-label, .quality-signal-label, .quality-stat-label, .mc-result-label {
     font-family: var(--font-ui); font-size: var(--fs-xs); font-weight: var(--fw-medium); line-height: var(--lh-snug); color: var(--text-dim); }
-  .kpi-context, .quality-signal-note, .diagnostic-takeaway-copy, .card-stats, .usage-cost-label, .usage-cost-note, .usage-period-partial, .usage-chart-notes, .usage-average-cost, .usage-change, .usage-trend-note, .engineering-trend {
+  .engineering-caption, .kpi-context, .quality-signal-note, .diagnostic-takeaway-copy, .card-stats, .usage-cost-label, .usage-cost-note, .usage-period-partial, .usage-chart-notes, .usage-average-cost, .usage-change, .usage-trend-note, .engineering-trend {
     font-family: var(--font-ui); font-size: var(--fs-sm); font-weight: var(--fw-regular); line-height: var(--lh-snug); letter-spacing: normal; color: var(--text-dim); }
   /* Stacked card parts sit one slot gap apart: label to figure, figure to caption. */
   .kpi-label, .quality-signal-label, .quality-stat-label { margin-bottom: var(--space-0-5); }

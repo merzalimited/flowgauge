@@ -438,7 +438,7 @@ fn flag_id_mismatches_counts_only_label_matched_items_under_a_different_field_id
 #[test]
 fn flag_predicate_conforms_to_shared_fixture() {
     // Single-source binding: this fixture is ALSO asserted from JS (jiraIsFlagItem) in
-    // tests/live-connect-adapters.spec.ts. Both runtimes must agree on every case, or the
+    // scripts/lib/live-issue-mapping.test.mjs. Both runtimes must agree on every case, or the
     // predicate has drifted again (the original bug this slice fixes).
     let fixture: Value = serde_json::from_str(include_str!(
         "../../../../fixtures/flag_predicate_conformance.json"

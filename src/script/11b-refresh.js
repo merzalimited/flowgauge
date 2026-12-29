@@ -70,12 +70,8 @@ function refresh() {
       renderTabCharts('now');
       renderLeadTimeLegend();
       renderCycleTimeCard();
-      // Quality cluster: stats first (it owns the tracking-gap gate and
-      // creates/clears the chart canvases), then the two bug charts draw
-      // onto whatever canvases survived the gate.
-      renderQualityKPIs();
-      renderBugChart();
-      renderBugStatusChart();
+      renderBugChart(renderQualityKPIs());
+      if (document.querySelector('#detailPanel #bugCardSnapshot')) renderBugStatusChart();
       // Review Response Time (GitHub sources only): trend, footnote and records, then its two charts.
       renderEngineeringFlow();
       renderParentItems();

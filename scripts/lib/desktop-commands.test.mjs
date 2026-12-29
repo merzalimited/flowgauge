@@ -1,15 +1,18 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, readdirSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { parse } from 'espree';
 
-// The desktop app's own declaration of what it provides: the handler list in main.rs and the capability grants.
-// The page's calls are read from the browser source by syntax, so a renamed command fails here, not only inside
-// the desktop app.
+// The desktop app's own declaration of what it provides: the handler list in main.rs, each handler's signature and
+// the capability grants. The page's calls are read from the browser source by syntax, so a renamed command or
+// argument fails here, not only inside the desktop app. Argument names are all that is compared: value types, the
+// fields inside `report` or `query`, answers, channel messages and a null sent for a required argument go unchecked.
 const MAIN_RS = readFileSync(resolve('src-tauri/src/main.rs'), 'utf8');
 const SCRIPT_DIR = resolve('src/script');
 const CAPABILITIES_DIR = resolve('src-tauri/capabilities');
+// The modules whose commands sit in a file of their own; every other module path is its file.
+const COMMAND_FILES = { github: 'github/commands.rs', usage: 'usage/commands.rs' };
 
 // A command the shell registers on one platform only, with the one file that may call it.
 const GATED = {
@@ -23,11 +26,14 @@ const isFirstParameter = (fn, name) => fn.params[0]?.type === 'Identifier' && fn
 // A call whose command is not a literal: each is a parameter or loop variable that forwards a literal supplied by a
 // call this check reads (reportLoadTiming, request and usageAskWhileBusy callers, and WINDOW_BAR_CONTROLS). Each entry
 // names the one place its `source` text forwards, given the ancestors of the call, so the same name anywhere else is
-// refused.
+// refused. An entry whose helper is handed arguments also names the second argument the bridge must receive, so a
+// helper that drops them is refused.
+const isSecondParameter = (argument, fn) => argument?.type === 'Identifier' && fn.params[1]?.name === argument.name;
 const PASS_THROUGHS = [
   {
     file: '01-live-connect.js',
     source: 'command',
+    hands: (argument, fn, text) => argument !== undefined && text(argument) === '{ report }',
     forwardsIn: scope => {
       const fn = enclosingFunction(scope);
       return fn.type === 'FunctionDeclaration' && fn.id.name === 'reportLoadTiming' && isFirstParameter(fn, 'command');
@@ -36,6 +42,7 @@ const PASS_THROUGHS = [
   {
     file: '01f-usage-view.js',
     source: 'cmd',
+    hands: isSecondParameter,
     forwardsIn: scope => {
       const fn = enclosingFunction(scope);
       const holder = scope[scope.indexOf(fn) - 1];
@@ -45,6 +52,7 @@ const PASS_THROUGHS = [
   {
     file: '01g-usage-results.js',
     source: 'cmd',
+    hands: isSecondParameter,
     forwardsIn: scope => {
       const fn = enclosingFunction(scope);
       return fn.type === 'FunctionDeclaration' && fn.id.name === 'usageAskWhileBusy' && isFirstParameter(fn, 'cmd');
@@ -83,9 +91,41 @@ function handlerEntries() {
   return entries.map(text => {
     const match = /^(?:#\[cfg\(target_os = "(\w+)"\)\]\s*)?(\w+(?:::\w+)*)$/.exec(text);
     assert.ok(match, `src-tauri/src/main.rs: cannot read the handler entry "${text}"`);
-    return { name: match[2].split('::').pop(), os: match[1] ?? null };
+    const path = match[2].split('::');
+    return { name: path.pop(), module: path.join('/'), os: match[1] ?? null };
   });
 }
+
+// Splits a Rust parameter list at the commas outside every bracket.
+function splitParameters(list) {
+  const parameters = [''];
+  let depth = 0;
+  for (const character of list) {
+    if ('<(['.includes(character)) depth += 1;
+    else if ('>)]'.includes(character)) depth -= 1;
+    if (character === ',' && depth === 0) parameters.push('');
+    else parameters[parameters.length - 1] += character;
+  }
+  return parameters.map(text => text.trim()).filter(Boolean);
+}
+
+// The argument names one handler takes from the page, or null unless it has exactly one readable signature.
+function handlerArguments({ name, module }) {
+  const path = resolve('src-tauri/src', COMMAND_FILES[module] ?? `${module}.rs`);
+  const signature = new RegExp(String.raw`^#\[tauri::command\]\r?\n(?:pub )?(?:async )?fn ${name}(?:<R: (?:tauri::)?Runtime>)?\(([^)]*)\)\s*(?:->|\{)`, 'gm');
+  const found = existsSync(path) ? [...readFileSync(path, 'utf8').matchAll(signature)] : [];
+  if (found.length !== 1) return null;
+  const parameters = splitParameters(found[0][1]).map(text => /^(\w+)\s*:\s*([^]+)$/.exec(text));
+  if (parameters.includes(null)) return null;
+  // The desktop app supplies these itself.
+  return parameters.filter(([, , type]) => !/^(?:tauri::)?(?:State|AppHandle|WebviewWindow)(?:<[^]*>)?$/.test(type))
+    .map(([, parameter, type]) => ({
+      name: parameter.replace(/_([a-z0-9])/g, (_, letter) => letter.toUpperCase()),
+      optional: type.startsWith('Option<'),
+    }));
+}
+
+const HANDLER_ARGUMENTS = new Map(handlerEntries().map(entry => [entry.name, handlerArguments(entry)]));
 
 function grantedPermissions() {
   const granted = new Set();
@@ -112,19 +152,55 @@ function walk(node, ancestors, visit) {
   ancestors.pop();
 }
 
-// Every command one source file calls, and every route to the bridge this check cannot read, by file and line.
+// The names in one object literal, or null for anything else in it.
+function literalNames(node) {
+  if (node?.type !== 'ObjectExpression') return null;
+  const plain = node.properties.every(property => property.type === 'Property' && !property.computed && property.key.type === 'Identifier');
+  return plain ? node.properties.map(property => property.key.name) : null;
+}
+
+// The argument names one call supplies, or null where this check cannot read them.
+function suppliedNames(call) {
+  const [, argument] = call.arguments;
+  // reportLoadTiming's caller hands it the report itself, which it sends as `report`.
+  if (call.callee.name === 'reportLoadTiming') return argument ? ['report'] : [];
+  if (!argument) return [];
+  return literalNames(argument);
+}
+
+// Every command one source file calls, every route to the bridge this check cannot read, and every call whose argument
+// names differ from the handler's, by file and line.
 function scanSource(file, source) {
   const called = [];
   const unreadable = [];
+  const misnamed = [];
+  let compared = 0;
   const program = parse(source, { ecmaVersion: 'latest', sourceType: 'script', loc: true, range: true });
   const text = node => source.slice(node.range[0], node.range[1]);
   const refuse = (node, why) => unreadable.push(`src/script/${file}:${node.loc.start.line}: ${why}`);
+  // A window command has no handler. An unregistered command, or a handler with no readable signature, fails elsewhere.
+  const compare = (command, call) => {
+    const takes = HANDLER_ARGUMENTS.get(command);
+    if (!takes) return;
+    const given = suppliedNames(call);
+    if (!given) {
+      refuse(call, `the arguments of "${text(call)}" cannot be read`);
+      return;
+    }
+    compared += 1;
+    const wrong = [
+      ...given.filter(name => !takes.some(taken => taken.name === name)).map(name => `is given ${name}, which it does not take`),
+      ...takes.filter(taken => !taken.optional && !given.includes(taken.name)).map(taken => `is not given ${taken.name}`),
+    ];
+    if (wrong.length > 0) misnamed.push(`src/script/${file}:${call.loc.start.line}: ${command} ${wrong.join('; ')}`);
+  };
   const readCommand = (call, scope) => {
-    const [argument] = call.arguments;
+    const [argument, handed] = call.arguments;
     if (argument?.type === 'Literal' && typeof argument.value === 'string') {
       called.push({ name: argument.value, file, line: call.loc.start.line });
+      compare(argument.value, call);
     } else if (!argument || !(enclosingFunction(scope) && PASS_THROUGHS.some(pass => pass.file === file && pass.source === text(argument)
-      && pass.forwardsIn(scope)))) {
+      && pass.forwardsIn(scope) && (!pass.hands || pass.hands(handed, enclosingFunction(scope), text))))) {
       refuse(call, `the command of "${text(call)}" is not a string literal or a listed pass-through`);
     }
   };
@@ -155,15 +231,25 @@ function scanSource(file, source) {
     else if (use.type === 'CallExpression' && use.callee.name === 'liveFetchBoardShape' && use.arguments[0] === parent) return;
     else refuse(node, `the bridge is used in a form this check cannot read: "${text(use)}"`);
   });
-  return { called, unreadable };
+  return { called, unreadable, misnamed, compared };
 }
 
 // The same for every file of the page's script.
 function scanPage() {
   const scans = readdirSync(SCRIPT_DIR).filter(name => name.endsWith('.js'))
     .map(file => scanSource(file, readFileSync(resolve(SCRIPT_DIR, file), 'utf8')));
-  return { called: scans.flatMap(scan => scan.called), unreadable: scans.flatMap(scan => scan.unreadable) };
+  const unsigned = [...HANDLER_ARGUMENTS].filter(([, takes]) => !takes)
+    .map(([name]) => `${name}: src-tauri/src has no one readable signature for this handler`);
+  return {
+    called: scans.flatMap(scan => scan.called),
+    unreadable: scans.flatMap(scan => scan.unreadable),
+    misnamed: [...unsigned, ...scans.flatMap(scan => scan.misnamed)],
+    compared: scans.reduce((total, scan) => total + scan.compared, 0),
+  };
 }
+
+// One scan of the page serves every test below.
+const PAGE = scanPage();
 
 const describe = call => `${call.name} (src/script/${call.file}:${call.line})`;
 
@@ -174,14 +260,14 @@ test('main.rs registers a readable, non-empty list of desktop commands', () => {
 
 test('every command the page calls is registered by the desktop app', () => {
   const registered = new Set(handlerEntries().map(entry => entry.name));
-  const { called } = scanPage();
+  const { called } = PAGE;
   assert.ok(called.length > 0, 'the scan found no command the page calls');
   const missing = called.filter(call => !call.name.startsWith(PLUGIN_PREFIX) && !registered.has(call.name));
   assert.deepEqual(missing.map(describe), [], 'the page calls commands main.rs does not register');
 });
 
 test('every route from the page to the desktop bridge is one this check can read', () => {
-  assert.deepEqual(scanPage().unreadable, []);
+  assert.deepEqual(PAGE.unreadable, []);
 });
 
 test('a pass-through name is accepted only in the function that forwards it', () => {
@@ -203,14 +289,61 @@ test('a pass-through name is accepted only in the function that forwards it', ()
 test('a platform-gated command is registered only for its platform and called only from its own file', () => {
   const gated = handlerEntries().filter(entry => entry.os).map(entry => `${entry.name}:${entry.os}`).sort();
   assert.deepEqual(gated, Object.entries(GATED).map(([name, { os }]) => `${name}:${os}`).sort());
-  const strays = scanPage().called.filter(call => GATED[call.name] && !GATED[call.name].files.includes(call.file));
+  const strays = PAGE.called.filter(call => GATED[call.name] && !GATED[call.name].files.includes(call.file));
   assert.deepEqual(strays.map(describe), [], 'a gated command is called from a file that does not guard it by platform');
 });
 
 test('every window command the page calls is granted to the main window', () => {
   const granted = grantedPermissions();
-  const windowCalls = scanPage().called.filter(call => call.name.startsWith(PLUGIN_PREFIX));
+  const windowCalls = PAGE.called.filter(call => call.name.startsWith(PLUGIN_PREFIX));
   assert.ok(windowCalls.length > 0, 'the scan found no window command');
   const ungranted = windowCalls.filter(call => !granted.has(`core:window:allow-${call.name.slice(PLUGIN_PREFIX.length).replaceAll('_', '-')}`));
   assert.deepEqual(ungranted.map(describe), [], 'src-tauri/capabilities grants no permission for these window commands');
+});
+
+// Argument names are the desktop command's Rust parameters in camelCase, as Tauri takes them from the page.
+test('every command the page calls is given the argument names the desktop app takes', () => {
+  assert.ok(PAGE.compared > 0, 'the scan compared no argument names');
+  assert.deepEqual(PAGE.misnamed, []);
+});
+
+test('a wrong or missing argument name is reported by command and name', () => {
+  const scan = call => scanSource('01-live-connect.js', `${call};`);
+  const reported = [
+    ["invoke('jira_boards', { site, projectKey })", /jira_boards/, /\bprojectKey\b/],
+    ["invoke('jira_board_config', { site, boardId })", /jira_board_config/, /\bproject\b/],
+    // The channel the page supplies is an argument like any other.
+    ["invoke('jira_disconnect')", /jira_disconnect/, /\bonStatus\b/],
+  ];
+  for (const [call, command, name] of reported) {
+    const { compared, misnamed } = scan(call);
+    assert.equal(compared, 1, `${call}: its argument names were not compared`);
+    assert.equal(misnamed.length, 1, call);
+    assert.match(misnamed[0], command);
+    assert.match(misnamed[0], name);
+  }
+  // An optional parameter may be left out, and the app handle is the desktop app's own to supply.
+  for (const call of ["invoke('jira_boards', { site })", "invoke('usage_summary', { open, query })"]) {
+    const { compared, misnamed } = scan(call);
+    assert.equal(compared, 1, `${call}: its argument names were not compared`);
+    assert.deepEqual(misnamed, [], call);
+  }
+});
+
+test('a pass-through that drops its arguments is refused', () => {
+  const planted = [
+    ['01g-usage-results.js', 'async function usageAskWhileBusy(cmd, args) { return tauriInvoke()(cmd, {}); }'],
+    ['01-live-connect.js', 'async function reportLoadTiming(command, report) { const invoke = tauriInvoke(); await invoke(command, {}); }'],
+    ['01f-usage-view.js', 'const request = async (cmd, args) => tauriInvoke()(cmd, {});'],
+  ];
+  for (const [file, source] of planted) {
+    assert.equal(scanSource(file, source).unreadable.length, 1, `${file}: ${source}`);
+  }
+});
+
+test('arguments this check cannot read are refused', () => {
+  assert.equal(scanSource('01-live-connect.js', "invoke('jira_boards', { ...args });").unreadable.length, 1);
+  // A variable can be shadowed or changed before the call, so only an object literal is read.
+  const shadowed = "async function f() { const args = { onStatus }; { const args = {}; await invoke('jira_session_retry', args); } }";
+  assert.equal(scanSource('01-live-connect.js', shadowed).unreadable.length, 1);
 });

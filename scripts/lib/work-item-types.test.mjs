@@ -1,12 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
-import vm from 'node:vm';
+import { loadPage, pageSource } from './page-source.mjs';
 
 // 05 supplies isBug, which reads the type table.
-const source = ['04b-work-item-types', '05-filtering'].map(name => readFileSync(resolve(`src/script/${name}.js`), 'utf8')).join('\n');
-const { workItemTypeLevel, WORK_ITEM_TYPES, isBug } = vm.runInNewContext(`${source}\n;({ workItemTypeLevel, WORK_ITEM_TYPES, isBug })`);
+const { workItemTypeLevel, WORK_ITEM_TYPES, isBug } = loadPage(pageSource(['04b-work-item-types', '05-filtering']), ['workItemTypeLevel', 'WORK_ITEM_TYPES', 'isBug']).page;
 
 test('a type name is placed at the level its own source gives it and an unlisted name at none', () => {
   // The same name sits at a different level in another source, so a lookup keyed by name alone fails here.

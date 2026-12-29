@@ -9,6 +9,12 @@ mod tests;
 pub const RELAY_SETTING: &str = "FLOWGAUGE_JIRA_RELAY_URL";
 pub const CLIENT_ID_SETTING: &str = "FLOWGAUGE_JIRA_CLIENT_ID";
 
+// The digest of the official pair, whose builds keep the empty scope shipped sign-ins are saved
+// under. A digest recognises the pair without giving any build a relay to fall back on.
+const OFFICIAL_PAIR_SHA256: &str =
+    "0f323dbcb3a27368785d7fe2c3421771d7825ab63004af269078a5c7c5e182ea";
+
+// An empty client ID means the build has no browser sign-in.
 pub struct JiraBuildConfig {
     pub relay_url: String,
     pub client_id: String,
@@ -22,9 +28,9 @@ pub fn resolve_jira_build_config(
     let (relay_url, client_id) = match (relay_url, client_id) {
         (None, None) => {
             return Ok(JiraBuildConfig {
-                relay_url: "https://flowgauge-oauth.zain-gulel.workers.dev".into(),
-                client_id: "XTuEr2AywnFYoJj2ixf8syDqPPty1Rny".into(),
-                credential_scope: String::new(),
+                relay_url: String::new(),
+                client_id: String::new(),
+                credential_scope: "unconfigured".into(),
             });
         }
         (Some(relay_url), Some(client_id)) => (relay_url, client_id),
@@ -55,10 +61,15 @@ pub fn resolve_jira_build_config(
     scope.update(relay_url.as_bytes());
     scope.update([0]);
     scope.update(client_id.as_bytes());
+    let digest = format!("{:x}", scope.finalize());
     Ok(JiraBuildConfig {
         relay_url,
         client_id,
-        credential_scope: format!("{:x}", scope.finalize()),
+        credential_scope: if digest == OFFICIAL_PAIR_SHA256 {
+            String::new()
+        } else {
+            digest
+        },
     })
 }
 

@@ -1,38 +1,31 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
-import vm from 'node:vm';
-import { PIECES } from '../build-concat.mjs';
+import { loadPage, pageSource } from './page-source.mjs';
+import { closeTo } from './test-numbers.mjs';
+import { loadUploadedPage } from './uploaded-page.mjs';
 
 process.env.TZ = 'Europe/London';
 
 // ── Trends on the single-value KPI tiles ────────────────
-// Counterpart of tests/kpi-tile-trends.spec.ts and tests/failure-demand.spec.ts; the rendered
-// tiles, the ink colour, the builders and the fixture-backed buckets stay in the browser specs.
+// Counterpart of tests/kpi-tile-trends.spec.ts; the rendered
+// tiles and the ink colour stay in the browser specs.
 //   1. computeKpiTrend (pure engine): window/pool gate, pooled-vs-mean-of-medians,
 //      FE ratio-of-sums, sentiment-vs-direction separation, WIP-neutral, count share.
 //   2. formatKpiTrend (renderer mapping): direction → arrow, and one neutral
 //      `.delta` span whatever the sentiment.
 //   3. wipInFlightSpans: the active|wait occupancy spans behind the WIP level series.
+//   4. The tile builders and buildWipLevelBuckets.
 
-const sources = PIECES.filter(name => [
-  'script/00-safe-html.js', 'script/02d-percentiles.js', 'script/02g-workflow-classification.js', 'script/04b-work-item-types.js',
-  'script/05-filtering.js', 'script/06-metrics.js', 'script/13c-headline-tiles.js', 'script/20-helpers.js',
-].includes(name)).map(name => readFileSync(resolve('src', name), 'utf8')).join('\n');
-const context = vm.createContext({ state: {} });
-vm.runInContext(sources, context);
-const { computeKpiTrend, formatKpiTrend, wipInFlightSpans } = vm.runInContext(
-  '({ computeKpiTrend, formatKpiTrend, wipInFlightSpans })', context);
+const sources = pageSource([
+  '00-safe-html', '02d-percentiles', '02g-workflow-classification', '04b-work-item-types', '05-filtering',
+  '06-metrics', '13c-headline-tiles', '20-helpers',
+]);
+const { context, page: { computeKpiTrend, formatKpiTrend, wipInFlightSpans } } = loadPage(
+  sources, ['computeKpiTrend', 'formatKpiTrend', 'wipInFlightSpans'], { state: {} });
 
 // A fresh page per browser test meant a fresh `state`; each test below that sets one starts from {}.
 const freshState = () => { context.state = {}; return context.state; };
-const plain = value => structuredClone(value);
-
-function closeTo(actual, expected, digits) {
-  assert.equal(typeof actual, 'number');
-  assert.ok(Math.abs(actual - expected) < 0.5 * 10 ** -digits, `${actual} should be close to ${expected}`);
-}
 
 // ── Layer 1: computeKpiTrend pure engine (synthetic buckets, no CSV) ──────────
 describe('computeKpiTrend — pure engine gates', () => {
@@ -415,7 +408,7 @@ describe('wipInFlightSpans — active|wait occupancy, To-Do excluded', () => {
       { status: 'Review', start: 320, end: 400 },       // wait — kept
       { status: 'Done', start: 400, end: 400 },         // done — excluded
     ] } };
-    const spans = plain(wipInFlightSpans(row));
+    const spans = structuredClone(wipInFlightSpans(row));
     assert.deepStrictEqual(spans, [[100, 300], [320, 400]]);
     // The backlog span [0,100] is ABSENT — the exact anti-pattern (counting To-Do,
     // like the CFD's created−done band) the WIP series must avoid.
@@ -430,7 +423,7 @@ describe('wipInFlightSpans — active|wait occupancy, To-Do excluded', () => {
     // span: a snapshot can't honestly place CURRENT WIP on the timeline, so no
     // [CHART] estimate rung is used (it under-counts fresh WIP).
     const row = { created: new Date(Date.UTC(2025, 0, 1)), statusCategory: 'In Progress', timeInStatus: { '1': 3 * 86400000, '2': 5 * 86400000 } };
-    const spans = plain(wipInFlightSpans(row));
+    const spans = structuredClone(wipInFlightSpans(row));
     assert.deepStrictEqual(spans, []);
     // MUTATION: re-adding a [CHART]/timeInStatus rung makes this non-empty.
   });
@@ -439,7 +432,110 @@ describe('wipInFlightSpans — active|wait occupancy, To-Do excluded', () => {
     const state = freshState();
     state.inputFormat = 'snapshot';
     const row = { created: new Date(Date.UTC(2025, 0, 1)), statusCategory: 'In Progress' };
-    const spans = plain(wipInFlightSpans(row));
+    const spans = structuredClone(wipInFlightSpans(row));
     assert.deepStrictEqual(spans, []);
+  });
+});
+
+// ── The builder seam — full text and compact captions retain their roles ───
+// Deterministic (no fixture): each builder preserves the trend, sample facts and
+// compact delta markup in the field its real renderer consumes.
+// Mirrors cycle-time-records.test.mjs: call the builder with a synthetic ctx.
+// existing behaviour
+describe('tile builders thread the trend ctx', () => {
+  test('Cycle / Wait / Flow Efficiency tiles carry their trend markers', () => {
+    const { buildPredictabilityKpis, html, buildSpeedKpis, buildVolumeKpis } = loadUploadedPage(null);
+    const pred = buildPredictabilityKpis({
+      sleDays: 5, sleConf: 85, sleN: 100, ltLabel: 'Lead Time', ltTip: '', ltTipHtml: '', leadTimes: [1, 2, 3, 4, 5],
+      cycleMedian: 6, cycleP85: 9, cycleN: 50, cycleUnit: 'days', cycleTrendCopy: { context: '↓ 18% vs prior 4 days', caption: html`<span class="delta">↓18%</span>` },
+      waitMedian: 3, waitN: 40, waitPctOfLead: 30, waitDefectCounts: { unreadable: 0, negative: 0, contradictory: 0 }, waitTrendCopy: { context: '↓ 20% vs prior 4 days', caption: html`<span class="delta">↓20%</span>` },
+    });
+    const speed = buildSpeedKpis({
+      avgTput: 8, periodLabel: '/week avg', throughputContext: '',
+      flowEffPct: '25', flowEffComputable: true, flowEffN: 50, flowEffActiveDefectCounts: { unreadable: 0, negative: 0, contradictory: 0 }, flowEffTrendCopy: { context: '↑ 4.1pp vs prior 4 days', caption: html`<span class="delta">↑4.1pp</span>` },
+    });
+    const volume = buildVolumeKpis({
+      completed: [{}, {}], abandoned: 0, committedTotal: 2,
+      wip: 5, wipContext: '≈ 0.6 weeks of work at current pace',
+      wipTrendCopy: { context: '↑ 2.1 vs prior 4 days', caption: html`<span class="delta">↑2.1</span>` },
+      dc: null, dcValue: '—', dcContext: '', dcTip: '', dcTipHtml: '',
+    });
+    // A tile caption is SafeHtml; return its string form.
+    const byLabel = (arr, label) => {
+      const k = arr.find(t => t && t.label === label);
+      return { ...k, caption: String(k.caption) };
+    };
+    const tiles = {
+      cycle: byLabel(pred, 'Cycle Time'),
+      wait: byLabel(pred, 'Wait Time'),
+      fe: byLabel(speed, 'Flow Efficiency'),
+      wipTile: byLabel(volume, 'Work in Progress (WIP)'),
+    };
+    assert.strictEqual(tiles.cycle.context, '↓ 18% vs prior 4 days · n=50');
+    assert.strictEqual(tiles.cycle.caption, '85th percentile · <span class="delta">↓18%</span>');
+    assert.strictEqual(tiles.wait.context, '↓ 20% vs prior 4 days · 30% of Lead · n=40');
+    assert.strictEqual(tiles.wait.caption, 'Median of 40 items · <span class="delta">↓20%</span>');
+    assert.strictEqual(tiles.fe.context, '↑ 4.1pp vs prior 4 days · aggregated across 50 items');
+    assert.strictEqual(tiles.fe.caption, 'Active time, 50 items · <span class="delta">↑4.1pp</span>');
+    assert.strictEqual(tiles.wipTile.context, '↑ 2.1 vs prior 4 days · ≈ 0.6 weeks of work at current pace');
+  });
+});
+
+// ── buildWipLevelBuckets — the period integral on a real transition import
+// existing behaviour
+describe('buildWipLevelBuckets — aligned period grid + correct occupancy integral', () => {
+  // One upload for the two tests: the second pops the row it pushes before it asserts.
+  const board = loadUploadedPage(readFileSync('fixtures/jira_transitions.csv', 'utf8'), 'jira_transitions.csv');
+
+  test('aligns 1:1 with the throughput grid and integrates active|wait occupancy', () => {
+    const { state, throughputBuckets, buildWipLevelBuckets, periodEndMs, wipInFlightSpans } = board;
+    const period = state.throughputPeriod;
+    const grid = throughputBuckets(undefined, { extendToCoverage: true });
+    const { buckets } = buildWipLevelBuckets();
+    // 1:1 alignment with the canonical grid (same dates, same order).
+    const aligned = buckets.length === grid.length
+      && buckets.every((b, i) => b.date.getTime() === grid[i].date.getTime());
+    // Independent recompute of ONE bucket's occupancy integral over state.filtered.
+    const k = Math.min(buckets.length - 1, Math.floor(buckets.length / 2));
+    const g = buckets[k];
+    const ps = g.date.getTime(), pe = periodEndMs(g.date, period);
+    let wipMs = 0, n = 0;
+    state.filtered.forEach((r) => {
+      let ov = 0;
+      wipInFlightSpans(r).forEach(([s, e]) => { const o = Math.min(e, pe) - Math.max(s, ps); if (o > 0) ov += o; });
+      if (ov > 0) { wipMs += ov; n += 1; }
+    });
+    const finite = buckets.every((b) => b.wipMs >= 0 && b.periodMs > 0 && b.n >= 0 && b.wipMs <= b.periodMs * state.filtered.length);
+    const res = { isTransition: state.inputFormat === 'transitions', nBuckets: buckets.length, aligned, finite, gWip: g.wipMs, gN: g.n, expWip: wipMs, expN: n };
+    assert.strictEqual(res.isTransition, true);          // precondition: fixture imported as transitions
+    assert.ok(res.nBuckets > 0);
+    assert.strictEqual(res.aligned, true);                // shares the throughput axis period-for-period
+    assert.strictEqual(res.finite, true);                 // 0 ≤ level ≤ row count everywhere
+    closeTo(res.gWip, res.expWip, 0);   // the bucket integral matches the per-item walk
+    assert.strictEqual(res.gN, res.expN);
+    // MUTATION: an off-by-one in the overlap clamp, or dropping the n++ guard, fails this.
+  });
+
+  // Independent LITERAL oracle (the recompute above shares periodEndMs + the clamp, so
+  // it can't catch a bug in those). Inject ONE synthetic in-flight row whose active span
+  // is exactly 3 days fully inside a known grid week → that week's wipMs must rise by
+  // exactly 3×DAY. DST-robust: a span wholly inside the period overlaps it by its own
+  // absolute length regardless of period boundaries.
+  test('the occupancy integral matches a hand-computed literal (3 active days added to one week)', () => {
+    const { state, throughputBuckets, buildWipLevelBuckets } = board;
+    const DAY = 86400000;
+    const activeStatus = Object.keys(state.statusCategoriesById).find(k => state.statusCategoriesById[k] === 'active');
+    const grid = throughputBuckets(undefined, { extendToCoverage: true });
+    const k = Math.floor(grid.length / 2);
+    const ws = grid[k].date.getTime();
+    const span = { status: activeStatus, start: ws + 1 * DAY, end: ws + 4 * DAY }; // 3 days, wholly inside week k
+    const before = buildWipLevelBuckets().buckets[k].wipMs;
+    state.filtered.push({ flow: { intervals: [span] } });  // synthetic, not completed → grid unchanged
+    const after = buildWipLevelBuckets().buckets[k].wipMs;
+    state.filtered.pop();
+    const res = { activeStatus, deltaMs: after - before, expected: 3 * DAY };
+    assert.ok(res.activeStatus);    // precondition: the fixture has an active-category status
+    assert.strictEqual(res.deltaMs, res.expected);   // exactly 3 days of occupancy, against a literal
+    // MUTATION: swapping the overlap clamp's min/max, double-accumulating, or misplacing the bucket breaks this literal.
   });
 });

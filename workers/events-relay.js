@@ -54,9 +54,10 @@ const ALLOWED_EVENTS = new Set(['csv_uploaded', 'sample_loaded', 'forecast_engag
 // marker on the incoming URL and forgets it. Because it arrives from an address bar, where anyone
 // can type anything, a value that is not exactly one of these is DROPPED — that closed list is the
 // whole reason a URL parameter can be recorded at all (docs/PRODUCT-RULES.md#usage-measurement).
-// Adding one means updating the page, this file, and tests/analytics-events-drift.spec.ts **and
-// redeploying this Worker**. That spec compares executable page and Worker channel sets with
-// the approved list and refuses a value that is not a bare lowercase word.
+// Adding one means updating the page, this file, scripts/lib/analytics-events-drift.test.mjs and
+// tests/analytics-events-drift.spec.ts **and redeploying this Worker**. That test compares executable
+// page and Worker channel sets with the approved list and refuses a value that is not a bare
+// lowercase word; that spec checks the channels the live page sends against its own list.
 // That guard sees IN-REPO drift only. A
 // missed redeploy is not in-repo-detectable, which is why the redeploy is spelled out above.
 // `owner` is the one value that names no marketing channel: it marks the link the owner

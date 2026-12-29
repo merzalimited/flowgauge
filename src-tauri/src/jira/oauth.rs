@@ -124,6 +124,15 @@ pub(super) fn oauth_relay_url(_state: &JiraSession) -> String {
     env!("FLOWGAUGE_JIRA_BUILT_RELAY_URL").to_string()
 }
 
+// The public client ID this build signs in with, or None when it was built without the Jira settings.
+fn oauth_client_id(_state: &JiraSession) -> Option<String> {
+    #[cfg(test)]
+    if lock_field(&_state.oauth_origin_for_test).is_some() {
+        return Some("synthetic-client-id".into());
+    }
+    Some(env!("FLOWGAUGE_JIRA_BUILT_CLIENT_ID").to_string()).filter(|id| !id.is_empty())
+}
+
 fn oauth_resources_url(_state: &JiraSession) -> String {
     #[cfg(test)]
     if let Some(origin) = lock_field(&_state.oauth_origin_for_test).clone() {
@@ -378,11 +387,11 @@ async fn swap_oauth_token(
 // sends nothing within its read slice is dropped unanswered. BLOCKING socket I/O — MUST run under
 // tauri::async_runtime::spawn_blocking. Uses
 // a nonblocking poll so it can time out (OAUTH_CALLBACK_TIMEOUT) if the user abandons the browser consent,
-// and so it returns Err(Cancelled) at the next poll once `cancel` (JiraSession::oauth_cancel) is set.
+// and so it returns Err(Cancelled) at the next poll once `cancelled` (JiraSession::oauth_cancel) is true.
 fn listen_for_callback(
     listener: std::net::TcpListener,
     deadline: Instant,
-    cancel: &AtomicBool,
+    cancelled: impl Fn() -> bool,
     expected_state: &str,
 ) -> Result<String, JiraFailure> {
     use std::io::{Read, Write};
@@ -391,7 +400,7 @@ fn listen_for_callback(
         .map_err(|_| JiraFailure::LoopbackListen)?;
     loop {
         // The user cancelled the sign-in: stop listening and release the port.
-        if cancel.load(Ordering::SeqCst) {
+        if cancelled() {
             return Err(JiraFailure::Cancelled);
         }
         // Overall budget: an abandoned flow (or a local process that connects and never sends) gives up
@@ -417,7 +426,7 @@ fn listen_for_callback(
                 let read_until = Instant::now() + std::cmp::min(Duration::from_secs(5), remaining);
                 let mut buf = [0u8; 4096];
                 let n = loop {
-                    if cancel.load(Ordering::SeqCst) {
+                    if cancelled() {
                         return Err(JiraFailure::Cancelled);
                     }
                     let left = read_until.saturating_duration_since(Instant::now());
@@ -522,6 +531,7 @@ async fn sign_in_through_browser(
     bind_loopback: impl FnOnce() -> std::io::Result<std::net::TcpListener>,
     open_consent: impl FnOnce(&str) -> bool,
 ) -> Result<OAuthBeginResult, JiraFailure> {
+    let client_id = oauth_client_id(state).ok_or(JiraFailure::OauthNotConfigured)?;
     let seen = current_oauth_attempt(state);
     // Clear any pending site-choice left by an abandoned prior login, so a fresh begin can never
     // leave a stale candidate array a later select could pin against.
@@ -532,11 +542,7 @@ async fn sign_in_through_browser(
     // Bind the loopback listener BEFORE opening the browser so the port is ready when Atlassian redirects.
     let listener = bind_loopback().map_err(|_| JiraFailure::PortInUse)?;
 
-    let authorize_url = build_authorize_url(
-        env!("FLOWGAUGE_JIRA_BUILT_CLIENT_ID"),
-        &redirect_uri,
-        &csrf_state,
-    )?;
+    let authorize_url = build_authorize_url(&client_id, &redirect_uri, &csrf_state)?;
     if !open_consent(&authorize_url) {
         return Err(JiraFailure::BrowserOpenFailed);
     }
@@ -547,7 +553,12 @@ async fn sign_in_through_browser(
     let oauth_cancel = std::sync::Arc::clone(&state.oauth_cancel);
     // The listener returns only the code from Atlassian's redirect carrying this attempt's CSRF state.
     let code = tauri::async_runtime::spawn_blocking(move || {
-        listen_for_callback(listener, deadline, &oauth_cancel, &csrf_state)
+        listen_for_callback(
+            listener,
+            deadline,
+            || oauth_cancel.load(Ordering::SeqCst),
+            &csrf_state,
+        )
     })
     .await
     .map_err(|_| JiraFailure::CallbackJoin)??;

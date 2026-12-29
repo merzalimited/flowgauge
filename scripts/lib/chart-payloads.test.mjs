@@ -1,25 +1,22 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
-import vm from 'node:vm';
+import { loadPage, pageSource } from './page-source.mjs';
+import { closeTo } from './test-numbers.mjs';
 
 process.env.TZ = 'Europe/London';
 
 // pctHex (06b) only colours the bands; none of these cases asserts a colour, so it is stubbed.
-const source = ['02d-percentiles', '19b-chart-payloads']
-  .map(name => readFileSync(resolve(`src/script/${name}.js`), 'utf8')).join('\n');
-const { buildScatterOverlays } = vm.runInNewContext(
-  `const pctHex = () => '#000000';\n${source}\n;({ buildScatterOverlays })`,
-);
+const source = pageSource(['02d-percentiles', '19b-chart-payloads']);
+const { buildScatterOverlays } = loadPage(
+  `const pctHex = () => '#000000';\n${source}`, ['buildScatterOverlays'],
+).page;
 
 // Results cross the vm boundary, so each is cloned into this realm before it is compared.
-const run = (fn, ...args) => structuredClone(fn(...args));
+
 // Playwright's toBeCloseTo(x, n): the difference is under 10 ** -n / 2.
-const closeTo = (actual, expected, digits = 2) => assert.ok(Math.abs(actual - expected) < 10 ** -digits / 2, `${actual} is not close to ${expected}`);
 const notCloseTo = (actual, expected, digits = 2) => assert.ok(!(Math.abs(actual - expected) < 10 ** -digits / 2), `${actual} is close to ${expected}`);
 
-// ── breakdown scatter overlays (wiring: tests/breakdown-overlays.spec.ts) ─────
+// ── breakdown scatter overlays (wiring: tests/breakdown.spec.ts) ──────────────
 // buildScatterOverlays is the pure, script-scope core shared by the Lead and
 // Cycle scatters (one copy, so the two cannot diverge). The scatter ALWAYS draws ONE pooled overlay
 // (50/70/85/95 bands over the visible selection) — matching the
@@ -45,7 +42,7 @@ describe('Breakdown scatter overlays', () => {
     const YS = [5, 10, 15, 20, 25, 30, 40, 60, 80, 120];
     const D = (d) => new Date(Date.UTC(2025, 0, d));
     const pts = YS.map((y, i) => ({ x: D(i + 1), y }));
-    const r = run(buildScatterOverlays, [{ key: '__all', points: pts }]);
+    const r = structuredClone(buildScatterOverlays([{ key: '__all', points: pts }]));
     assert.strictEqual(r.length, 1);
     assert.strictEqual(r[0].aggregate, true);
     assert.deepStrictEqual(r[0].bands.map(b => b.p), [50, 70, 85, 95]);
@@ -74,10 +71,10 @@ describe('Breakdown scatter overlays', () => {
     const D = (d) => new Date(Date.UTC(2025, 0, d));
     const big = Array.from({ length: 12 }, (_, i) => ({ x: D(i + 1), y: (i + 1) * 2 }));
     const small = [{ x: D(1), y: 5 }, { x: D(2), y: 9 }];
-    const r = run(buildScatterOverlays, [
+    const r = structuredClone(buildScatterOverlays([
       { key: 'Story', label: 'Story', color: '#aaa', points: big },
       { key: 'Bug', label: 'Bug', color: '#bbb', points: small },
-    ]);
+    ]));
     // ONE pooled overlay (not per-group): 50/70/85/95 bands over BOTH groups.
     assert.strictEqual(r.length, 1);
     assert.strictEqual(r[0].aggregate, true);
@@ -96,10 +93,10 @@ describe('Breakdown scatter overlays', () => {
     const base = Date.UTC(2025, 0, 1);
     const big = STORY_YS.map((y, i) => ({ x: new Date(base + i * DAY_MS), y }));
     const other = OTHER_YS.map((y, i) => ({ x: new Date(base + i * DAY_MS), y }));
-    const r = run(buildScatterOverlays, [
+    const r = structuredClone(buildScatterOverlays([
       { key: 'Story', label: 'Story', color: '#aaa', points: big },
       { key: 'Task', label: 'Task', color: '#ccc', points: other },
-    ]);
+    ]));
 
     assert.strictEqual(r.length, 1);
     assert.strictEqual(r[0].aggregate, true);
@@ -129,10 +126,10 @@ describe('Breakdown scatter overlays', () => {
     const B = [[3, 40], [4, 50], [5, 60], [6, 70]];   // _idx 3 & 4 SHARED with A (a 2-label item)
     const D = (d) => new Date(Date.UTC(2025, 0, d + 1));
     const mk = (arr) => arr.map(([idx, y]) => ({ x: D(idx), y, row: { _idx: idx } }));
-    const r = run(buildScatterOverlays, [
+    const r = structuredClone(buildScatterOverlays([
       { key: 'a', label: 'a', color: '#aaa', points: mk(A) },
       { key: 'b', label: 'b', color: '#bbb', points: mk(B) },
-    ]);
+    ]));
 
     // Unique-by-_idx union (first-wins): _idx 0..6 → [10,20,30,40,50,60,70].
     const deduped = [10, 20, 30, 40, 50, 60, 70];

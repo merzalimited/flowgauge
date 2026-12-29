@@ -14,13 +14,13 @@ Follow this walkthrough to launch Flowgauge Desktop for the first time, load the
 
 Open Flowgauge Desktop. On a clean start with no saved board loaded, you land on the start screen:
 
-![Flowgauge Desktop clean start screen showing Boards and Appearance in the header, the Load sample data and Upload a Jira CSV actions, and the Connect a source panel with Jira, GitHub, and Usage tabs](images/desktop-start.png)
+![Flowgauge Desktop clean start screen showing Boards and Appearance in the header, the Load sample data and Upload a Jira CSV actions, and the Connect a source panel with Jira and GitHub tabs](images/desktop-start.png)
 
 Take a quick look at the three areas on screen:
 
 - **Header bar:** **Boards** opens your saved offline copies once you load live sources, `No file loaded` shows the active dataset status, and the contrast icon on the far right opens **Appearance**. Unlike the browser build, the desktop header omits the web-only CSV upload button and local-only badge.
 - **Hero (`Check the flow. Mind the cost.`):** **Load sample data** opens the bundled synthetic dataset, and **Upload a Jira CSV** opens a local file picker (you can also drag and drop a `.csv` file anywhere onto the window).
-- **Connect a source:** Three tabs—**Jira**, **GitHub**, and **Usage**—for connecting live boards or scanning local Claude Code, Codex and Antigravity logs.
+- **Connect a source:** Two tabs, **Jira** and **GitHub**, for connecting live boards.
 
 ## 2. Load the synthetic sample board
 
@@ -32,7 +32,7 @@ Flowgauge loads the bundled synthetic dataset (`510` work items with full status
 
 ## 3. Tour the four flow views
 
-Use the first four tabs along the top strip—**Now**, **Risk**, **Forecast**, and **Coach**—to switch between delivery questions. The fifth tab, **Usage**, shows your local coding usage and works with or without a board (step 5):
+Once a board loads, a tab strip appears along the top. Use its first four tabs—**Now**, **Risk**, **Forecast**, and **Coach**—to switch between delivery questions. The **Usage** tab shows your local coding usage (step 5):
 
 - **Now:** Headline tiles summarise **Service Level Expectation (SLE)** (85th-percentile **Cycle Time** by default), **Lead Time**, **Wait Time**, **Cycle Time**, **Delivered items**, and **Work In Progress (WIP)**, followed by **Throughput**, **Lead Time**, **Cycle Time**, quality signals, and the Cumulative Flow Diagram. Click **List items** on a scatter chart (such as **Lead Time** or **Cycle Time**)—or click a plotted point—to inspect an individual work item's lifecycle and time-in-status breakdown.
 - **Risk:** Shows **Work Item Age** for unfinished work in progress against your historical **Cycle Time** percentiles, currently **Flagged** work items, **Blocker Clustering** where Flagged history exists, and **Abandoned** work over time.
@@ -58,7 +58,7 @@ When you load your own Jira board, GitHub Project, or Jira CSV for the first tim
 Before connecting real work data, check two desktop-wide panels:
 
 - **Appearance:** Click the contrast icon in the top-right corner of the header to switch between **Dark**, **Light**, and **System** themes (plus **Omarchy** on Omarchy Linux) and to enable **Colour-blind-safe palette**. Display preferences save locally and apply to every dataset.
-- **Usage:** Click the **Usage** tab in the top strip (or the **Usage** tab under **Connect a source** on the start screen) to preview where Flowgauge displays local Claude Code, Codex and Antigravity **Usage** and **Equivalent cost**. The tab has three sub-views: **Overview**, **Delivery & PRs** and **Activity & Details**. Flowgauge reads no log folders until you opt in once; follow [Set up local Claude Code, Codex and Antigravity usage](LOCAL-USAGE-SETUP.md) when you want to turn it on.
+- **Usage:** Click the **Usage** tab in the top strip to see your local Claude Code, Codex and Antigravity **Usage** and **Equivalent cost**. The tab has three sub-views: **Overview**, **Delivery & PRs** and **Activity & Details**. Opening it the first time reads those tools' logs on this computer and, if that read succeeds and the port is free, starts a listener on `127.0.0.1:14318`; nothing is uploaded. Open **Pricing & data** and expand **Data & privacy** to change folders or pause tracking. For details, see [Set up local Claude Code, Codex and Antigravity usage](LOCAL-USAGE-SETUP.md).
 
 ## 6. Bring your own data next
 

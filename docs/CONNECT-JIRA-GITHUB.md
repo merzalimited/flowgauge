@@ -4,7 +4,7 @@ description: Connect Flowgauge Desktop to Jira Cloud or GitHub Projects and repo
 
 # Connect Jira and GitHub
 
-Use this guide to connect Flowgauge Desktop to Jira Cloud or GitHub, load a board, project, organisation Project, or repository set, confirm workflow status categories, and recover from sign-in, permission, rate-limit, or storage errors.
+Use this guide to connect Flowgauge Desktop to Jira Cloud or GitHub, load a board, project, organisation Project, or repository set, confirm workflow status categories, and recover from sign-in, permission, rate-limit, or storage errors. The view tabs, Usage included, appear once a board loads.
 
 **Starting state:** Flowgauge Desktop open at **Connect a source** with network access to Atlassian or GitHub. For token custody, offline retention, and revocation links, read [Privacy and terms](PRIVACY.md); for transport boundaries, read [Live connect and desktop](ARCHITECTURE.md#live-connect-and-desktop).
 

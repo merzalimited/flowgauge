@@ -22,6 +22,17 @@ use crate::time::iso_utc_from_epoch_ms;
 use serde_json::json;
 use std::time::SystemTime;
 
+// A clock a test drives. Written here rather than in checks.rs, which the fixed-host guard reads
+// only up to its first test-only item.
+impl<'g, 'w> LimitClock<'g, 'w> {
+    pub(in crate::github) fn with_now(
+        wait: &'g LimitWait<'w>,
+        now: &'g (dyn Fn() -> Instant + Sync),
+    ) -> Self {
+        LimitClock { wait, now }
+    }
+}
+
 // ---- The at-rest cache of final CI verdicts ---------------------------------------
 
 // The time a seeded or pinned no-checks entry was first read.
@@ -1067,7 +1078,7 @@ async fn a_ci_send_waits_while_a_limit_wait_holds_the_gate() {
         repository_stopped: false,
         network_failed: false,
         on_limit: OnRateLimit::WaitOut {
-            wait: &no_limit_wait,
+            clock: LimitClock::real(&no_limit_wait),
             gate: &gate,
             lanes: 2,
         },
@@ -1114,17 +1125,18 @@ async fn a_newer_load_ends_a_limit_wait_at_once() {
     let gate = tokio::sync::RwLock::new(());
     let exhausted = Mutex::new(None);
     let requested = tokio::sync::Notify::new();
+    // An endless wait that watches nothing, so only the read itself can end it.
+    let endless: &LimitWait<'_> = &|_| {
+        requested.notify_one();
+        Box::pin(std::future::pending())
+    };
     let mut reader = CiReader {
         ctx: &ctx,
         exhausted: &exhausted,
         repository_stopped: false,
         network_failed: false,
         on_limit: OnRateLimit::WaitOut {
-            // An endless wait that watches nothing, so only the read itself can end it.
-            wait: &|_| {
-                requested.notify_one();
-                Box::pin(std::future::pending())
-            },
+            clock: LimitClock::real(endless),
             gate: &gate,
             lanes: 2,
         },
@@ -1163,17 +1175,18 @@ async fn a_stop_ends_a_limit_wait_at_once() {
     let gate = tokio::sync::RwLock::new(());
     let exhausted = Mutex::new(None);
     let requested = tokio::sync::Notify::new();
+    // An endless wait that watches nothing, so only the read itself can end it.
+    let endless: &LimitWait<'_> = &|_| {
+        requested.notify_one();
+        Box::pin(std::future::pending())
+    };
     let mut reader = CiReader {
         ctx: &ctx,
         exhausted: &exhausted,
         repository_stopped: false,
         network_failed: false,
         on_limit: OnRateLimit::WaitOut {
-            // An endless wait that watches nothing, so only the read itself can end it.
-            wait: &|_| {
-                requested.notify_one();
-                Box::pin(std::future::pending())
-            },
+            clock: LimitClock::real(endless),
             gate: &gate,
             lanes: 2,
         },

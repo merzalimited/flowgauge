@@ -616,7 +616,7 @@ function downloadKpiPng() {
 // EXPORT (per-card header copy button)
 // ============================================================================
 // Downloads live ONLY in the Export
-// panel (its chip grid already covers every chart — tests/export-panel-grid.
+// panel (its chip grid already covers every chart — tests/export-image.
 // spec.ts); copy stays in-context in the card's HEADER controls
 // slot, ALWAYS visible (no hover reveal), one button per CARD (not per wrap —
 // the Lead/Cycle Time cards each hold two canvases under one .card-title, and

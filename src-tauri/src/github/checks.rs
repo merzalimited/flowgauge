@@ -48,8 +48,8 @@ pub enum CiPermissions {
 // a check run that a run re-run after the merge cannot place (`unplaceable`), a force push
 // with no Actions read to see the replaced heads, a force push with no Actions run at all while
 // another reporter shows on the merged head, a list longer than the read covers, an answer GitHub
-// refused or that did not add up, or the hour's REST budget spent until `reset`. `NotRead` says a
-// repository read left this one for github_repository_ci_fetch and no result has replaced it.
+// refused or that did not add up, or the hour's REST budget spent until `reset`. `NotRead` is owed
+// a result. `OutsideWindow` records the load's cutoff so a Snapshot keeps the same exclusions.
 #[derive(Debug, Serialize, PartialEq, Eq, Clone)]
 #[serde(
     tag = "kind",
@@ -74,6 +74,9 @@ pub enum CiEvidence {
         reset: String,
     },
     NotRead,
+    OutsideWindow {
+        read_at: String,
+    },
 }
 
 impl From<ci::CiVerdict> for CiEvidence {
@@ -107,6 +110,7 @@ impl CiEvidence {
             CiEvidence::Unreadable => "unreadable",
             CiEvidence::BudgetExhausted { .. } => "budgetexhausted",
             CiEvidence::NotRead => "notread",
+            CiEvidence::OutsideWindow { .. } => "outsidewindow",
         }
     }
 }
@@ -242,6 +246,22 @@ impl From<ci::CiVerdict> for CiStop {
 pub(super) type LimitWait<'w> =
     dyn Fn(Duration) -> BoxFuture<'w, Result<(), GithubFailure>> + Sync + 'w;
 
+// How a CI read waits a rate limit out, and the clock it measures its own queueing with.
+#[derive(Clone, Copy)]
+pub(super) struct LimitClock<'g, 'w> {
+    wait: &'g LimitWait<'w>,
+    now: &'g (dyn Fn() -> Instant + Sync),
+}
+
+impl<'g, 'w> LimitClock<'g, 'w> {
+    pub(super) fn real(wait: &'g LimitWait<'w>) -> Self {
+        LimitClock {
+            wait,
+            now: &Instant::now,
+        }
+    }
+}
+
 // How many pull requests a repository CI read reads at once. GitHub asks for serial requests, so
 // two at once is safe only because a limit is waited out with neither lane sending meanwhile.
 pub(super) const CI_LANES: usize = 2;
@@ -254,7 +274,7 @@ pub(super) const CI_LANES: usize = 2;
 pub(super) enum OnRateLimit<'g, 'w> {
     Settle,
     WaitOut {
-        wait: &'g LimitWait<'w>,
+        clock: LimitClock<'g, 'w>,
         gate: &'g tokio::sync::RwLock<()>,
         lanes: usize,
     },
@@ -295,7 +315,7 @@ impl CiReader<'_, '_> {
                 drop(gate.read().await);
             }
             let sent = rest_send(self.ctx, path).await;
-            let (OnRateLimit::WaitOut { wait, gate, .. }, Ok((status, headers, body))) =
+            let (OnRateLimit::WaitOut { clock, gate, .. }, Ok((status, headers, body))) =
                 (self.on_limit, &sent)
             else {
                 break sent;
@@ -303,7 +323,7 @@ impl CiReader<'_, '_> {
             if earlier_limits == RATE_LIMIT_RETRIES || !is_rest_rate_limit(*status, headers, body) {
                 break sent;
             }
-            let answered = Instant::now();
+            let answered = (clock.now)();
             let pause = rate_limit_wait(
                 headers,
                 u64::try_from(now_ms()).unwrap_or(0),
@@ -313,9 +333,12 @@ impl CiReader<'_, '_> {
                 Ok(held) => (held, pause),
                 // Time spent queued behind the other lane's wait counts against the wait GitHub
                 // named.
-                Err(_) => (gate.write().await, pause.saturating_sub(answered.elapsed())),
+                Err(_) => (
+                    gate.write().await,
+                    pause.saturating_sub((clock.now)().saturating_duration_since(answered)),
+                ),
             };
-            let mut waited = wait(left);
+            let mut waited = (clock.wait)(left);
             // The read's guard is polled every 100 ms meanwhile, so a stop or a newer load ends a
             // wait of any length.
             loop {

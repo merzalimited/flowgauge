@@ -41,11 +41,11 @@ test.describe('CFD Cancelled band — cancelled defaults to abandoned, not done'
     // The seed beats the fixture's populated "Done" Status Category column.
     expect(r.seededCategory).toBe('abandoned');
 
-    // Abandoned slate differs from Done cyan and sits below the Done floor.
+    // Abandoned slate differs from Done teal and sits below the Done floor.
     expect(r.labels).toContain('Cancelled');
     expect(r.cancelledFill).toMatch(figure('138, 148, 165'));
-    expect(r.cancelledFill).not.toContain('55, 183, 200');
-    expect(r.doneFill).toMatch(figure('55, 183, 200'));
+    expect(r.cancelledFill).not.toContain('47, 184, 166');
+    expect(r.doneFill).toMatch(figure('47, 184, 166'));
     expect(r.cancelledBelowDone).toBe(true);
 
     expect(r.deliveredCancelledRows).toBe(0);

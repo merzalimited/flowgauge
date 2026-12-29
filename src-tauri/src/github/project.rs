@@ -1160,6 +1160,7 @@ async fn project_merged_fetch_body(
         reset,
         ..
     } = pending;
+    let window = super::CiWindow::at_read();
     let merged = merged_closing_reviews(&closing)?;
     // The items spent the read's own cost; the references must fit in what the identity read's
     // budget has left, or the read is refused before their first batch.
@@ -1175,22 +1176,17 @@ async fn project_merged_fetch_body(
         }
     }
     let pulls = read_merged_pulls(ctx, &merged, PROJECT_MERGED_PULLS_BATCH).await?;
-    let subjects = closing_ci_subjects(&merged, &pulls);
     let ci_permissions = read_ci_permissions(ctx).await?;
+    let (subjects, ci) = closing_ci_subjects(&merged, &pulls, &window, &ci_permissions);
     let routed = |route| {
-        merged
+        subjects
             .iter()
             .filter(|pr| ci_route(&ci_permissions, &pr.repository) == Some(route))
             .count()
     };
     let (ci_route_actions, ci_route_fallback) =
         (routed(CiRoute::Actions), routed(CiRoute::Fallback));
-    let not_read: std::collections::HashMap<String, CiEvidence> = subjects
-        .iter()
-        .filter(|pr| ci_route(&ci_permissions, &pr.repository).is_some())
-        .map(|pr| (pr.id.clone(), CiEvidence::NotRead))
-        .collect();
-    apply_closing_evidence(closing.iter_mut(), &pulls, &not_read);
+    apply_closing_evidence(closing.iter_mut(), &pulls, &ci);
     let mut updated = std::collections::HashSet::new();
     let updates = closing
         .iter()
@@ -1236,15 +1232,12 @@ fn remember_project_ci(
     subjects: Vec<CiSubject>,
     permissions: &CiPermissions,
 ) {
-    let pending = subjects
-        .iter()
-        .any(|pr| ci_route(permissions, &pr.repository).is_some())
-        .then(|| ProjectCiPending {
-            epoch: ctx.epoch,
-            project_id: project_id.to_string(),
-            subjects,
-            permissions: permissions.clone(),
-        });
+    let pending = (!subjects.is_empty()).then(|| ProjectCiPending {
+        epoch: ctx.epoch,
+        project_id: project_id.to_string(),
+        subjects,
+        permissions: permissions.clone(),
+    });
     let cell = lock_field(&ctx.state.cell);
     if pull_is_current(&cell, ctx.state, ctx.epoch, ctx.generation) {
         *lock_field(&ctx.state.project_ci_pending) = pending;
@@ -1330,7 +1323,6 @@ async fn project_ci_fetch_body(
     let updates = pending
         .subjects
         .iter()
-        .filter(|pr| ci_route(&pending.permissions, &pr.repository).is_some())
         .map(|pr| CiUpdate {
             id: pr.id.clone(),
             ci: ci.remove(&pr.id),

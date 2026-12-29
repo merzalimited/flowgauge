@@ -5,7 +5,7 @@
  * "nothing leaves the page" becomes literally auditable (open it in a network
  * monitor: no outbound calls). This REPLACES the old runtime SRI hardening: the
  * supply-chain integrity check is relocated here (verified at fetch time against
- * vendor/vendor.lock.json) and re-checked by tests/vendor-integrity.spec.ts.
+ * vendor/vendor.lock.json) and re-checked by scripts/lib/vendor-integrity.test.mjs.
  *
  * Two modes:
  *   node scripts/vendor-sync.mjs            # VERIFY: hash vendored bytes vs the lock +
@@ -75,7 +75,7 @@ const LIBS = [
 
 // Name→sha384 anchor, derived from LIBS — the libs' analog of FONT_PINS below (the libs
 // always had this pin baked into LIBS itself; this just EXPORTS it so
-// tests/vendor-integrity.spec.ts can tie vendor.lock.json's lib hashes to it independently
+// scripts/lib/vendor-integrity.test.mjs can tie vendor.lock.json's lib hashes to it independently
 // of the lock, closing the same self-certification gap the fonts already close: a commit
 // that rewrites a vendored lib's bytes AND its sha384 in the lock can no longer pass by
 // only touching those two files — it would also have to touch this pin, in-source, here.
@@ -95,7 +95,7 @@ const KEEP_SUBSETS = ['latin', 'latin-ext'];
 // fetch can't move the anchor by also rewriting the lock. Google rotates its gstatic woff2
 // URLs/bytes on a font update, so a legit reship makes --refresh fail loudly HERE: inspect the
 // old→new hash, then update the pin in the SAME commit as the new vendor/ bytes + lock (exactly
-// the workflow for a lib version bump). tests/vendor-integrity.spec.ts asserts every locked font
+// the workflow for a lib version bump). scripts/lib/vendor-integrity.test.mjs asserts every locked font
 // matches its pin (and that there are no stale/missing pins).
 /** @type {Record<string, string>} */
 export const FONT_PINS = {
@@ -275,7 +275,7 @@ async function refresh() {
 
   // Lock + generated src pieces + license file.
   const lock = {
-    _comment: 'Integrity anchors for the inlined third-party assets (see scripts/vendor-sync.mjs). Verified by tests/vendor-integrity.spec.ts. Regenerate with `node scripts/vendor-sync.mjs --refresh`.',
+    _comment: 'Integrity anchors for the inlined third-party assets (see scripts/vendor-sync.mjs). Verified by scripts/lib/vendor-integrity.test.mjs. Regenerate with `node scripts/vendor-sync.mjs --refresh`.',
     libs: libLock, fonts: fontLock,
   };
   writeFileSync(LOCK_FILE, JSON.stringify(lock, null, 2) + '\n');

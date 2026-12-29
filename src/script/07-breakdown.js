@@ -437,7 +437,7 @@ function buildFailureDemandBuckets(rows = state.filtered, { period = state.throu
 // null below the trend gate (honest "not enough history"). `fires` = the card trigger: a
 // regressing (rising) trend whose CURRENT share has reached a non-trivial level. Wired
 // into the Flow Coach panel (runCoachDetectors, 07b-coach.js, card 'failureDemandSpike');
-// also driven directly by failure-demand.spec.ts.
+// also driven directly by scripts/lib/failure-demand.test.mjs.
 /** @param {readonly NormalizedIssue[]} [rows] @param {{windowDays?: number}} [options] */
 function computeFailureDemand(rows = state.filtered, { windowDays } = {}) {
   requireTrendWindowDays(windowDays, 'computeFailureDemand');
@@ -576,7 +576,7 @@ function buildSleAttainmentBuckets(rows = state.filtered, opts = {}) {
 // attainment whose CURRENT level has dropped meaningfully (breachTolPp) below the committed P.
 // Now wired into the Flow Coach panel (runCoachDetectors, 07b-coach.js, card 'sleBreachRisk',
 // called with only opts.windowDays so the frozen data-derived baseline is used); also driven
-// directly by sle-breach-risk.spec.ts.
+// directly by scripts/lib/sle-breach-risk.test.mjs.
 /** @param {readonly NormalizedIssue[]} [rows] @param {{windowDays?: number, targetDays?: number, targetPct?: number}} [opts] */
 function computeSleBreachRisk(rows = state.filtered, opts = {}) {
   const { buckets, partial, Yfrozen, targetPct } = buildSleAttainmentBuckets(rows, opts);
@@ -774,7 +774,7 @@ function detectMultiModalShape(values) {
 // THE multi-modal-LTD detector (rows -> Signal | null). Reads only lead time via
 // getLeadTimeSeries (already filtered to value != null), so it degrades to every
 // import path. Now wired into the Flow Coach panel (runCoachDetectors, 07b-coach.js, card
-// 'multiModalLTD'); also driven directly by multi-modal-ltd.spec.ts.
+// 'multiModalLTD'); also driven directly by scripts/lib/multi-modal-ltd.test.mjs.
 /** @param {readonly NormalizedIssue[]} [rows] */
 function computeMultiModalLTD(rows = state.filtered) {
   const values = getLeadTimeSeries(rows).series.map(x => x.value);

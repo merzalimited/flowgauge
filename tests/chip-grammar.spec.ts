@@ -9,6 +9,7 @@ import { INDEX_HTML, computed, disableTransitions } from './_helpers';
 type Paint = { background: string; border: string; colour: string };
 
 const NEUTRAL: Paint = { background: '--surface-2', border: '--border', colour: '--text' };
+const SELECTION: Paint = { background: '--selection-tint', border: '--selection-ink', colour: '--selection-ink' };
 const ACCENT: Paint = { background: '--accent-tint', border: 'rgb(var(--accent-rgb) / 0.3)', colour: '--accent-text' };
 // A tone keyed to a colour channel: the channel at 0.1 fills, at 0.3 edges, and its ink labels.
 const keyed = (channel: string, ink: string): Paint =>
@@ -66,13 +67,15 @@ const CHIPS: Chip[] = [
   { member: '.restore-btn', html: '<button type="button" class="restore-btn">x</button>', target: '.restore-btn', paint: ACCENT },
   { member: '.chart-date-btn', html: '<button type="button" class="chart-date-btn">x</button>', target: '.chart-date-btn',
     paint: NEUTRAL },
+  { member: '.quality-partial', html: '<button type="button" class="quality-partial">Partial</button>',
+    target: '.quality-partial', paint: NEUTRAL },
   { member: '.limit-chip', html: '<button type="button" class="limit-chip">x</button>', target: '.limit-chip',
     paint: { ...NEUTRAL, colour: '--text-dim' } },
   { member: '.filter-pill', html: '<span class="filter-pill">x</span>', target: '.filter-pill', paint: NEUTRAL },
   { member: '.filter-pill', html: '<span class="filter-pill date">x</span>', target: '.filter-pill',
-    paint: { ...NEUTRAL, border: ACCENT.border } },
+    paint: SELECTION },
   { member: '.filter-pill', html: '<span class="filter-pill chart-date">x</span>', target: '.filter-pill',
-    paint: { ...ACCENT, border: '--accent' } },
+    paint: SELECTION },
   { member: '.hidden-chip', html: '<span class="hidden-chip">x</span>', target: '.hidden-chip', paint: NEUTRAL },
   { member: '.cause-chip', html: '<span class="cause-chip">x</span>', target: '.cause-chip', paint: NEUTRAL },
   { member: '.cause-chip', html: '<span class="cause-chip cause-chip-tag">x</span>', target: '.cause-chip', paint: ACCENT },
@@ -190,20 +193,20 @@ test('no pill-shaped rule lives outside the grammar', async ({ page }) => {
 });
 
 // `hoverEdge` is the edge an enabled chip takes under the pointer; a toggle also has an off state. The joined
-// halves of an active per-chart window chip carry their own focus ring, pinned in perchart-window-chip.spec.ts.
+// halves of an active per-chart window chip carry their own focus ring, pinned in 'Active window chip' in
+// perchart-window.spec.ts.
 type Interactive = { html: string; target: string; rest: Paint; hoverEdge: string; toggle?: true; joined?: true };
 
 // The pair src/script/11-rendering.js emits, in the state updateChartDateControl sets for a chart on its own window.
 const ACTIVE_CHART_DATE = '<div class="chart-date-control is-active" role="group">'
   + '<button type="button" class="chart-date-btn is-active">x</button>'
   + '<button type="button" class="chart-date-clear">×</button></div>';
-const ACCENT_FILLED: Paint = { background: '--accent', border: '--accent', colour: '--on-accent' };
 
 const INTERACTIVE: Interactive[] = [
   { html: '<button type="button" class="kpi-chip" aria-pressed="true">x</button>', target: '.kpi-chip',
     rest: NEUTRAL, hoverEdge: '--text-dim', toggle: true },
   { html: '<div class="lt-shared-legend"><button type="button" class="lt-chip" aria-pressed="true">x</button></div>',
-    target: '.lt-chip', rest: { ...NEUTRAL, border: '--accent-text' }, hoverEdge: '--text-dim', toggle: true },
+    target: '.lt-chip', rest: { ...NEUTRAL, border: '--selection-ink' }, hoverEdge: '--text-dim', toggle: true },
   { html: '<button type="button" class="inferred-badge">x</button>', target: '.inferred-badge',
     rest: ACCENT, hoverEdge: 'rgb(var(--accent-rgb) / 0.6)' },
   { html: '<button type="button" class="inferred-badge confirmed">x</button>', target: '.inferred-badge',
@@ -215,12 +218,14 @@ const INTERACTIVE: Interactive[] = [
     rest: ACCENT, hoverEdge: 'rgb(var(--accent-rgb) / 0.6)' },
   { html: '<button type="button" class="chart-date-btn">x</button>', target: '.chart-date-btn',
     rest: NEUTRAL, hoverEdge: '--text-dim' },
+  { html: '<button type="button" class="quality-partial">Partial</button>', target: '.quality-partial',
+    rest: NEUTRAL, hoverEdge: '--text-dim' },
   { html: '<button type="button" class="limit-chip">x</button>', target: '.limit-chip',
     rest: { ...NEUTRAL, colour: '--text-dim' }, hoverEdge: '--text-dim' },
   { html: '<button type="button" class="kpi-chip chip-p50 active" aria-pressed="true">x</button>', target: '.kpi-chip',
     rest: { ...NEUTRAL, border: '--p50', colour: '--p50' }, hoverEdge: '--text-dim' },
-  { html: ACTIVE_CHART_DATE, target: '.chart-date-btn', rest: ACCENT_FILLED, hoverEdge: '--text-dim', joined: true },
-  { html: ACTIVE_CHART_DATE, target: '.chart-date-clear', rest: ACCENT_FILLED, hoverEdge: '--text-dim', joined: true },
+  { html: ACTIVE_CHART_DATE, target: '.chart-date-btn', rest: SELECTION, hoverEdge: '--text-dim', joined: true },
+  { html: ACTIVE_CHART_DATE, target: '.chart-date-clear', rest: SELECTION, hoverEdge: '--text-dim', joined: true },
 ];
 
 const REMOVE_CONTROL_PROBES = [
@@ -331,22 +336,21 @@ test('a remove control has hover, keyboard focus and disabled states', async ({ 
 // A selected option's paint; with no edge of its own, its border colour follows its ink.
 type Selected = Paint & { shadow: string };
 
-const RAISED: Selected = { background: '--surface', border: '--accent-text', colour: '--accent-text',
-  shadow: 'var(--shadow-raised), var(--ring-selected)' };
-const FILLED: Selected = { background: '--accent', border: '--on-accent', colour: '--on-accent', shadow: 'var(--ring-selected)' };
+const TAB: Selected = { background: 'transparent', border: '--text', colour: '--text', shadow: 'var(--tab-underline)' };
+const SEGMENT: Selected = { ...SELECTION, background: '--segment-tint', shadow: 'var(--ring-selected)' };
 
 // `hook` is the class the family's script sets on the selected option.
 const SEGMENTED: { html: string; hook: string; selected: Selected; radius: string }[] = [
-  { html: '<div class="tab-strip"><button type="button">x</button></div>', hook: 'active', selected: RAISED, radius: '--r-sm' },
-  { html: '<div class="viewmode-toggle"><button type="button">x</button></div>', hook: 'active', selected: FILLED,
+  { html: '<div class="tab-strip"><button type="button">x</button></div>', hook: 'active', selected: TAB, radius: '--r-sm' },
+  { html: '<div class="viewmode-toggle"><button type="button">x</button></div>', hook: 'active', selected: SEGMENT,
     radius: '--r-sm' },
-  { html: '<div class="period-toggle"><button type="button">x</button></div>', hook: 'active', selected: FILLED,
+  { html: '<div class="period-toggle"><button type="button">x</button></div>', hook: 'active', selected: SEGMENT,
     radius: '--r-sm' },
-  // The SLE picker is flush: square options, and a selected one inks in the page background.
+  // The flush family keeps its square options. Confidence colours have their own contract.
   { html: '<div class="kpi-seg"><button type="button">x</button></div>', hook: 'active', radius: '0px',
-    selected: { background: '--accent', border: '--bg', colour: '--bg', shadow: 'none' } },
+    selected: SEGMENT },
   { html: '<div class="coach-view-switch"><button type="button" class="coach-view-btn">x</button></div>',
-    hook: 'is-active', selected: RAISED, radius: '--r-sm' },
+    hook: 'is-active', selected: SEGMENT, radius: '--r-sm' },
 ];
 
 test('a segmented option has rest, hover, keyboard focus, disabled and selected states', async ({ page }) => {

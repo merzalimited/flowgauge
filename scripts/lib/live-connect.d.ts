@@ -104,7 +104,16 @@ interface LiveOfflineCopy { id: string; name: string; pulledAt: string; account:
 // The saved copy on screen: state.liveSavedPullShown, valid while rawRows is the showing dataset's.
 interface LiveSavedPullShown { id: string; key: LiveSavedPullKey; record: LiveSavedPullRecord; rawRows: unknown[]; }
 // What a source's saved copy does after a restart: shown, offered from the start screen, or neither.
-type LiveSavedPullMode = 'show'|'offer'|null;
+type LiveSavedPullMode = 'connected'|'show'|'signed-out'|'offer'|null;
+interface LiveBoardStartup {
+  preferred: string|null;
+  listing: ReturnType<typeof refreshBoardCopies>;
+  cancelled: boolean;
+  excluded: Set<LiveSavedPullKey>;
+  unreachable: Map<LiveSavedPullKey, {id: string; accountKey: string|null; request: unknown}>;
+  current(): boolean;
+  acquired(owner: number): void;
+}
 // One source's startup for liveShowSavedPullAtStart: its start mode once its first terminal sign-in status settles.
 interface LiveSavedPullStart {
   source: LiveSource & {savedPull: LiveSavedPullSource & {key: LiveSavedPullKey}}; surface: LiveSurface; start: Promise<LiveSavedPullMode>;

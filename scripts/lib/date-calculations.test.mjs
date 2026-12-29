@@ -1,17 +1,15 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
-import vm from 'node:vm';
+import { loadPage, pageSource } from './page-source.mjs';
 
 process.env.TZ = 'Europe/London';
 
-const source = readFileSync(resolve('src/script/02f-date-calculations.js'), 'utf8');
-const { parseJiraDateParts, DATE_OVERFLOW, calculateSlashDateOrder, parseJiraDateWithOrder } = vm.runInNewContext(
-  `${source}\n;({ parseJiraDateParts, DATE_OVERFLOW, calculateSlashDateOrder, parseJiraDateWithOrder })`,
-);
+const source = pageSource(['02f-date-calculations']);
+const { parseJiraDateParts, DATE_OVERFLOW, calculateSlashDateOrder, parseJiraDateWithOrder } = loadPage(
+  source, ['parseJiraDateParts', 'DATE_OVERFLOW', 'calculateSlashDateOrder', 'parseJiraDateWithOrder'],
+).page;
 
-// [year, monthIndex, day] or null, as the date-overflow browser cases read a parsed Date.
+// [year, monthIndex, day] of the parsed Date, or null.
 const ymd = (s, order = 'mdy') => {
   const d = parseJiraDateWithOrder(s, order);
   return d ? [d.getFullYear(), d.getMonth(), d.getDate()] : null;
@@ -194,7 +192,7 @@ test('M/d/yyyy connector dates parse month-first (direct parser unit test)', () 
   assert.deepStrictEqual(fmt('1/2/2025 9:00 AM'), { y: 2025, mo: 0, d: 2, h: 9, mi: 0, s: 0 });
 });
 
-// Covers the cases of tests/date-overflow.spec.ts and the parseJiraDate cases of tests/localization.spec.ts.
+// Overflowing days and localized month names, at the parser.
 test('overflowing day across every structured shape → null', () => {
   assert.equal(ymd('02/31/2025'), null);            // numeric slash (US)
   assert.equal(ymd('31/02/2025', 'dmy'), null);     // numeric slash (day-first)

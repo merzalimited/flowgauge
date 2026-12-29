@@ -255,14 +255,15 @@ This route is for a fork maintainer using their own Cloudflare Worker and Atlass
    npm run tauri:build
    ```
 
-   Both settings are required together. The URL must be HTTPS and the client ID must be nonempty
+   Both settings are required together. With neither set, the build succeeds but refuses
+   **Connect with Jira**; no build falls back to another relay. The URL must be HTTPS and the client ID must be nonempty
    printable ASCII without spaces. The secret is never a build setting.
-6. Quit every running copy of Flowgauge before opening the new build. Launching it while the hosted
+6. Quit every running copy of Flowgauge before opening the new build. Launching it while another
    build is open can bring that build's window forward. Choose **Connect with Jira**, verify that the
    Atlassian consent screen names the app you registered, then approve access and load a Jira project.
    Restart and confirm the saved sign-in restores. A build's saved Jira sign-in is isolated by its
-   relay URL and client ID pair. Changing either requires a fresh sign-in. The standard hosted pair
-   keeps its existing saved sign-in. Disconnect removes the local sign-in. Revoke the corresponding
+   relay URL and client ID pair. Changing either requires a fresh sign-in. The official build's
+   saved sign-in stays separate. Disconnect removes the local sign-in. Revoke the corresponding
    app in Atlassian to withdraw its permission.
 
 Before distributing a fork, update its bundled disclosure and revoke instructions to describe your

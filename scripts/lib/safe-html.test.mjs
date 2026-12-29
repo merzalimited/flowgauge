@@ -1,16 +1,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
-import vm from 'node:vm';
+import { loadPage, pageSource } from './page-source.mjs';
 
 // The piece whole, loaded as the artifact loads it. A name it does not declare reads as undefined, so a
 // missing export fails the test that drives it, never the load.
-const source = readFileSync(resolve('src/script/00-safe-html.js'), 'utf8');
+const source = pageSource(['00-safe-html']);
 const exportOf = name => `typeof ${name} === 'undefined' ? undefined : ${name}`;
-const { html, trustedHtml, setHtml, insertHtml, SafeHtml } = vm.runInNewContext(
-  `${source}\n;({ ${['html', 'trustedHtml', 'setHtml', 'insertHtml', 'SafeHtml']
-    .map(name => `${name}: ${exportOf(name)}`).join(', ')} })`);
+const { html, trustedHtml, setHtml, insertHtml, SafeHtml } = loadPage(
+  source, ['html', 'trustedHtml', 'setHtml', 'insertHtml', 'SafeHtml'].map(name => `${name}: ${exportOf(name)}`),
+).page;
 
 const hostile = `<img src=x onerror="a('b')">&`;
 // Written by hand from the HTML entity table: & &amp;  < &lt;  > &gt;  " &quot;  ' &#39;

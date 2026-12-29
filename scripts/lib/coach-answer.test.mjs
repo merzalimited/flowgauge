@@ -1,13 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
-import vm from 'node:vm';
+import { loadPage, pageSource } from './page-source.mjs';
 
 // Both files whole, in artifact order, so the converter runs the real escapeHtml.
-const source = ['src/script/00-safe-html.js', 'src/script/07c-coach-ai.js', 'src/script/20-helpers.js']
-  .map(file => readFileSync(resolve(file), 'utf8')).join('\n');
-const { aiAnswerHtml } = vm.runInNewContext(`${source}\n;({ aiAnswerHtml })`);
+const { aiAnswerHtml } = loadPage(pageSource(['00-safe-html', '07c-coach-ai', '20-helpers']), ['aiAnswerHtml']).page;
 
 test('a coach answer escapes markup outside the formatting subset inside a heading, a list item and bold', () => {
   const answer = [

@@ -44,12 +44,7 @@ const tooltipSystem = {
     this.closeBtn = document.getElementById('ttClose');
     if (!this.popover) return;
 
-    // Hover delegation — fires on any element with data-tip OR class info-btn.
-    // Capture-phase listeners on `document` mean these fire for every ancestor
-    // of the moving pointer, so a fast sweep across a row of info-buttons can
-    // queue many pending setTimeouts. Clear BOTH timers on entry and exit so
-    // each new pointer event resets the show/hide schedule cleanly — without
-    // this guard, ghost popovers can pop after the pointer has long left.
+    // Capture fires for each ancestor, so a fast sweep can queue stale hover timers.
     document.addEventListener('mouseenter', e => {
       if (this.pinned) return;
       const t = e.target;
@@ -68,6 +63,8 @@ const tooltipSystem = {
       const trigger = t.closest('[data-tip]');
       if (!trigger) return;
       clearTimeout(this.hoverTimer);
+      // Tab can move focus before scrolling the previous button out from under the pointer.
+      if (trigger !== this.currentTrigger) return;
       clearTimeout(this.hideTimer);
       this.hideTimer = setTimeout(() => this.hide(), 100);
     }, true);
@@ -261,19 +258,23 @@ const tooltipSystem = {
       } else if (trigger.closest('#toolsPanel')) placeIconTip();
     }).observe(document.body, { attributes: true, attributeFilter: ['aria-expanded', 'data-icon-tip'], childList: true, subtree: true });
 
-    // Scroll on capture phase fires for every nested scroll container, which
-    // means rapid scrolls on long pages can call position() many times per
-    // frame. rAF-coalesce so we reposition at most once per frame. The
-    // not-pinned hide() is also throttled — there's no value in calling it
-    // mid-frame, and unthrottled the original was the main cost we saw.
+    // Nested containers can scroll in the same frame when Tab brings a trigger into view.
     let scrollScheduled = false;
     window.addEventListener('scroll', () => {
       if (scrollScheduled) return;
       scrollScheduled = true;
       requestAnimationFrame(() => {
         scrollScheduled = false;
-        if (this.pinned && this.currentTrigger) this.position(this.currentTrigger);
-        else if (!this.pinned) this.hide();
+        const trigger = this.currentTrigger;
+        if (trigger) {
+          if (this.pinned) this.position(trigger);
+          else {
+            const r = trigger.contains(document.activeElement) ? trigger.getBoundingClientRect() : null;
+            if (r && r.bottom > 0 && r.top < document.documentElement.clientHeight
+              && r.right > 0 && r.left < document.documentElement.clientWidth) this.position(trigger);
+            else this.hide();
+          }
+        }
         if (iconTip.classList.contains('is-open')) placeIconTip();
       });
     }, true);
