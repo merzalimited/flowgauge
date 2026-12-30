@@ -215,8 +215,7 @@ export const usageAnswers = (settings: Record<string, string>): DesktopAnswers<U
         answer = { ...engine().extent(store), revision };
       } else if (reads && step?.ok === undefined) {
         if (store === null) throw { kind: 'stub', error: `${cmd} was called before usage_extent set a store` };
-        // The page sends no revision yet, so a missing one is answered.
-        if (args.revision !== undefined && args.revision !== revision) throw { kind: 'usage-changed' };
+        if (args.revision !== revision) throw { kind: 'usage-changed' };
         const summary = engine().summary(args.query, store);
         answer = cmd === 'usage_summary' ? engine().wire(summary, args.query, store) : engine().page(summary, args.query, args.list, args.offset);
       }

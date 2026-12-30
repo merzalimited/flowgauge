@@ -9,6 +9,8 @@ interface UsageState {
   unreadable: unknown;
   firstRead: 'idle'|'wanted'|'asked';
   regenerating: boolean;
+  refreshing: boolean;
+  refreshDue: boolean;
   run: {fileLine: string; folderLines: string[]; message: string; isError: boolean};
   refreshFailure: { failure: unknown }|null;
   range: UsageRange;
@@ -41,9 +43,9 @@ interface UsageState {
       cancel: Promise<unknown>|null; outstanding: boolean}|null;
   };
 }
-// The decoded usage_summary answer the figures paint from, under the key of the query it answers and with the inventory
-// that query named.
-type UsageSummary = ReturnType<typeof usageReceiveSummary> & {key: string; query: UsageSummaryQuery; inventory: UsageSummaryInventory};
+// The decoded usage_summary answer the figures paint from, under the key of the query it answers, with the inventory that
+// query named and the store revision it was answered at.
+type UsageSummary = ReturnType<typeof usageReceiveSummary> & {key: string; query: UsageSummaryQuery; inventory: UsageSummaryInventory; revision: number};
 interface UsageChartItem {
   dataIndex: number;
   datasetIndex: number;

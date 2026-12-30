@@ -81,6 +81,7 @@ function usageWording(folderField, io, floor) {
       ['recording-paused', 'Recording is paused. Turn off Pause tracking under Pricing & data, then Data & privacy to read new usage.'],
       ['busy', 'A usage run is already in progress. Wait for it to finish, then try again.'],
       ['no-usage-file', 'There is no usage file yet. Regenerate it first.'],
+      ['usage-changed', 'The usage file kept changing while Usage was reading it. Try again.'],
       ['io', checked((f) => typeof f.error === 'string' && USAGE_IO_KIND_RE.test(f.error), (f) => io(/** @type {string} */ (f.error)))],
     ])),
     floor,
@@ -171,7 +172,7 @@ async function usageRegenerate(trigger) {
   // The fields hold what was typed even where storage refused it; before the view exists only the stored settings do.
   const [claudeDir, codexDir, displayName] = USAGE_SETTING_FIELDS.map(([id, key]) =>
     (/** @type {HTMLInputElement|null} */ (document.getElementById(id))?.value ?? usageSetting(key)).trim() || null);
-  state.usage.regenerating = true;
+  Object.assign(state.usage, { regenerating: true, refreshFailure: null });
   usageSetRun(trigger !== 'launch' ? { message: 'Regenerating the usage file…', isError: false } : {});
   try {
     const status = await /** @type {TauriInvoke} */ (tauriInvoke())('usage_regenerate', { claudeDir, codexDir, displayName, trigger });
@@ -183,8 +184,8 @@ async function usageRegenerate(trigger) {
     usageSetRun({ ...usageStatusLines(status), message, isError: false });
     return { status };
   } catch (/** @type {unknown} */ failure) {
-    // A Usage view waiting on a refresh learns here that it failed; the idle answers and `busy` do not say so. An `open`
-    // run's failure belongs to its own opening, which gets it from usageFirstRead.
+    // A Usage view waiting on this run, or opened after it, learns here that it failed; the idle answers and `busy` do not
+    // say so. An `open` run's failure belongs to its own opening, which gets it from usageFirstRead.
     const kind = /** @type {LiveFailure|null|undefined} */ (failure)?.kind;
     const idle = kind === 'not-started' || kind === 'delete-in-force' || (trigger === 'launch' && kind === 'recording-paused');
     if (!idle && kind !== 'busy' && trigger !== 'open') state.usage.refreshFailure = { failure };
@@ -428,8 +429,8 @@ function wireUsageSettings(section) {
   }
   /** @type {HTMLElement} */ (section.querySelector('#usageRegenerateBtn')).addEventListener('click', () => {
     if (state.usage.regenerating) return;
-    // The new figures open on the sub-view this button sits in, so it stays shown and keeps focus.
-    state.usage.subview = 'activity';
+    // Figures already shown keep their sub-view; a first set opens on Activity & Details.
+    if (!usageFiguresShown()) state.usage.subview = 'activity';
     usageViewRegenerate();
   });
   // The switch is on while Recording is paused.
@@ -442,5 +443,5 @@ function wireUsageSettings(section) {
 
 // App launch brings a started usage file up to date with the stored settings. Fire-and-forget.
 function usageAutoRegenerate() {
-  if (IS_DESKTOP) usageRegenerate('launch');
+  if (IS_DESKTOP) usageRegenerate('launch').then(usageRunEnded);
 }

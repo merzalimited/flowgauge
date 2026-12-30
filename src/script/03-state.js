@@ -432,8 +432,10 @@ const state = {
     unreadable: null,
     firstRead: 'idle',                       // 'idle' | 'wanted' | 'asked': whether the reader's opening may start the first read of the logs, and whether it was asked for or is no longer needed
     regenerating: false,                     // whether a usage_regenerate run is under way, launch's included
+    refreshing: false,                       // whether the shown figures are being read again behind them (usageRefreshFigures); a new read drops it
+    refreshDue: false,                       // whether a run ended while an opening read was on its way, so its figures are read again once they show
     run: { fileLine: 'Usage file: not run this session.', folderLines: [], message: '', isError: false }, // the latest run's lines for the Usage settings (folderLines: Claude Code, Codex, Antigravity), kept so launch's run shows once the view is built
-    refreshFailure: null,                    // { failure }, the rejection a launch or Regenerate run last got, or null; usageLoad reads it and clears it before each read
+    refreshFailure: null,                    // { failure }, the rejection a launch or Regenerate run last got, or null; a new run clears it, and so does showing it once the file is read
     range: { preset: '30d', from: null },   // '7d' | '14d' | '30d' | 'all' | 'from' (from: a local-midnight Date)
     runtime: USAGE_FILTER_ALL,               // or a runtime name (01e-usage-model.js)
     repo: USAGE_FILTER_ALL,                  // or a name

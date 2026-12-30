@@ -15818,6 +15818,7 @@ function usageWording(folderField, io, floor) {
       ['recording-paused', 'Recording is paused. Turn off Pause tracking under Pricing & data, then Data & privacy to read new usage.'],
       ['busy', 'A usage run is already in progress. Wait for it to finish, then try again.'],
       ['no-usage-file', 'There is no usage file yet. Regenerate it first.'],
+      ['usage-changed', 'The usage file kept changing while Usage was reading it. Try again.'],
       ['io', checked((f) => typeof f.error === 'string' && USAGE_IO_KIND_RE.test(f.error), (f) => io(/** @type {string} */ (f.error)))],
     ])),
     floor,
@@ -15908,7 +15909,7 @@ async function usageRegenerate(trigger) {
   // The fields hold what was typed even where storage refused it; before the view exists only the stored settings do.
   const [claudeDir, codexDir, displayName] = USAGE_SETTING_FIELDS.map(([id, key]) =>
     (/** @type {HTMLInputElement|null} */ (document.getElementById(id))?.value ?? usageSetting(key)).trim() || null);
-  state.usage.regenerating = true;
+  Object.assign(state.usage, { regenerating: true, refreshFailure: null });
   usageSetRun(trigger !== 'launch' ? { message: 'Regenerating the usage file…', isError: false } : {});
   try {
     const status = await /** @type {TauriInvoke} */ (tauriInvoke())('usage_regenerate', { claudeDir, codexDir, displayName, trigger });
@@ -15920,8 +15921,8 @@ async function usageRegenerate(trigger) {
     usageSetRun({ ...usageStatusLines(status), message, isError: false });
     return { status };
   } catch (/** @type {unknown} */ failure) {
-    // A Usage view waiting on a refresh learns here that it failed; the idle answers and `busy` do not say so. An `open`
-    // run's failure belongs to its own opening, which gets it from usageFirstRead.
+    // A Usage view waiting on this run, or opened after it, learns here that it failed; the idle answers and `busy` do not
+    // say so. An `open` run's failure belongs to its own opening, which gets it from usageFirstRead.
     const kind = /** @type {LiveFailure|null|undefined} */ (failure)?.kind;
     const idle = kind === 'not-started' || kind === 'delete-in-force' || (trigger === 'launch' && kind === 'recording-paused');
     if (!idle && kind !== 'busy' && trigger !== 'open') state.usage.refreshFailure = { failure };
@@ -16165,8 +16166,8 @@ function wireUsageSettings(section) {
   }
   /** @type {HTMLElement} */ (section.querySelector('#usageRegenerateBtn')).addEventListener('click', () => {
     if (state.usage.regenerating) return;
-    // The new figures open on the sub-view this button sits in, so it stays shown and keeps focus.
-    state.usage.subview = 'activity';
+    // Figures already shown keep their sub-view; a first set opens on Activity & Details.
+    if (!usageFiguresShown()) state.usage.subview = 'activity';
     usageViewRegenerate();
   });
   // The switch is on while Recording is paused.
@@ -16179,7 +16180,7 @@ function wireUsageSettings(section) {
 
 // App launch brings a started usage file up to date with the stored settings. Fire-and-forget.
 function usageAutoRegenerate() {
-  if (IS_DESKTOP) usageRegenerate('launch');
+  if (IS_DESKTOP) usageRegenerate('launch').then(usageRunEnded);
 }
 // ── USAGE PRICES — list prices for the Usage view's equivalent cost ─────────────────────
 // One table per runtime, keyed by model id. USD per million tokens. One row per price epoch;
@@ -17217,14 +17218,17 @@ function usageReceiveSummary(answer, inventory) {
   };
 }
 // ── USAGE VIEW — the usage file as figures for a picked range, desktop only ────────────
-// Usage is mounted only on desktop and renders independently of the board. Each opening reads the
-// extent and one summary covering all tools. Leaving drops the figures but keeps filter choices and
-// the selected repository's GitHub-confirmed list until the scope or sign-in changes.
+// Usage is mounted only on desktop and renders independently of the board. Each opening reads the extent and one
+// summary covering all tools, and a run that ends while figures show reads them again in place. Leaving drops the
+// figures but keeps filter choices and the selected repository's GitHub-confirmed list until the scope or sign-in
+// changes.
 
-// A read answers `busy` at once while a refresh holds the file, so its caller asks again every
-// USAGE_WAIT_POLL_MS and gives up after USAGE_WAIT_POLLS pauses: a count, never a clock, so a suspended machine ends no wait early.
+// A read answers from the last commit while a run reads the logs. It answers `busy` at once only during a delete, a
+// migration or a first scan with no usage file yet, so its caller asks again every USAGE_WAIT_POLL_MS and gives up after
+// USAGE_WAIT_POLLS pauses: a count, never a clock, so a suspended machine ends no wait early.
 const USAGE_WAITING = 'The usage file is still updating. The figures will load here by themselves when it finishes. You can switch to another tab and come back.';
 const USAGE_WAIT_DONE = 'The usage file finished updating.';
+const USAGE_REFRESHING = 'Reading new usage in the background. These figures update when it finishes.';
 const USAGE_WAIT_TOO_LONG = 'The usage file is still updating after 5 minutes. Try again to keep waiting, or switch to another tab and come back later.';
 const USAGE_WAIT_POLL_MS = 2000;
 const USAGE_WAIT_POLLS = 150;
@@ -17240,10 +17244,40 @@ function usageSetViewStatus(msg, isError) {
 // The figure areas a summary repaints; the status line beside them stays outside, so it is still announced.
 const USAGE_RESULTS = '#usageViewFigures, #usageTakeaway, #usageTokenFlow, #usageDaily, #usageAllowance, #usageCostTrend, #usageRepositoryCard, #usagePrCostCard, #usageActivityTop, #usageSessionCard';
 
-// A pull request refresh and a local read can overlap. A cached tool switch finishes only the latter.
+// Whether figures are mounted: not while a notice stands in their place or Usage is closed.
+function usageFiguresShown() {
+  return document.getElementById('usageViewFigures') !== null;
+}
+
+// Whether the held summary answers the selection last asked for; false while another selection is being read.
+function usageSelectionAnswered() {
+  const { summary, summaryKey } = state.usage;
+  return summary !== null && summary.key === summaryKey;
+}
+
+// The status sentence while a run or a refresh goes on behind the shown figures, else ''.
+function usageRefreshStatus() {
+  return usageFiguresShown() && (state.usage.regenerating || state.usage.refreshing) ? USAGE_REFRESHING : '';
+}
+
+// Settles the status line and the ring over the shown figures: work still going on behind them, else the latest run's
+// failure, else `done`. A selection still being read keeps its own line, and settles it here once it is answered.
+function usageSettleViewStatus(done = '') {
+  if (!usageSelectionAnswered()) return;
+  const background = usageRefreshStatus();
+  const { refreshFailure } = state.usage;
+  if (refreshFailure && !background) {
+    state.usage.refreshFailure = null;
+    usageSetViewStatus(usageFailureText(refreshFailure.failure, true), true);
+  } else usageSetViewStatus(background || done, false);
+  usagePaintSpinner(false);
+}
+
+// A pull request refresh, a refresh of the figures and a read of a selection can overlap. A cached tool switch finishes
+// only the last.
 function usagePaintSpinner(reading = state.usage.summary?.key !== state.usage.summaryKey) {
   const { status } = state.usage.pullRequests;
-  /** @type {HTMLElement} */ (document.getElementById('usageSpinner')).hidden = !reading && status !== 'loading' && status !== 'updating';
+  /** @type {HTMLElement} */ (document.getElementById('usageSpinner')).hidden = !reading && !usageRefreshStatus() && status !== 'loading' && status !== 'updating';
 }
 
 /** @param {boolean} busy */
@@ -17299,7 +17333,6 @@ function usagePickTool(runtime) {
 // status. Pricing stays mounted for recovery even when the file cannot be read.
 function usageClearFigures() {
   usageDropPendingSections();
-  usageSetBusy(false);
   state.usage.branchSearch = '';
   state.usage.costDay = null;
   usageDestroyCharts();
@@ -17322,6 +17355,7 @@ function usageClearFigures() {
   for (const id of ['usageViewContent', 'usageFiguresHost', 'usageTakeaway', 'usageTokenFlow', 'usageDaily', 'usageAllowance', 'usageCostTrend', 'usageRepositoryResult', 'usageRepositoryTables', 'usagePrCostResult', 'usageSessionResult', 'usageActivityTop', 'usageDataQuality', 'usageTokenNotes']) {
     /** @type {HTMLElement} */ (document.getElementById(id)).replaceChildren();
   }
+  usageSetBusy(false);
 }
 
 // The status line with the buttons that are its next action; `actions` are [label, onClick] pairs.
@@ -17359,6 +17393,16 @@ function usageShowReadNotice(message) {
 // The kinds whose only remedy is a Regenerate: the file is moved aside by hand first, as the wording says.
 const USAGE_UNREADABLE_KINDS = /** @type {ReadonlySet<unknown>} */ (new Set(['usage-file-corrupt', 'usage-file-schema', 'usage-store-corrupt', 'usage-store-schema', 'usage-migration-mismatch']));
 
+// The sentence for a failed read, or for a failed run with `afterRegenerate`.
+/** @param {unknown} failure @param {boolean} afterRegenerate */
+function usageFailureText(failure, afterRegenerate) {
+  const kind = /** @type {LiveFailure|null|undefined} */ (failure)?.kind;
+  if (kind === 'unavailable') return USAGE_UNAVAILABLE;
+  if (kind === 'busy' && !afterRegenerate) return USAGE_WAIT_TOO_LONG;
+  const field = 'in the Claude Code or Codex folder field under Data & privacy';
+  return liveFailureText(afterRegenerate ? usageErrorWording(field) : usageReadWording(field), failure);
+}
+
 // Every way the view can hold no Turns but the empty file. `failure` is a usage_extent, usage_summary or
 // usage_regenerate rejection, or `{kind: 'unavailable'}` for a null answer. The file is never partly shown:
 // Rust refuses a file with one unreadable row on its next regenerate too.
@@ -17369,18 +17413,18 @@ function usageShowFailure(failure, afterRegenerate) {
   const kind = /** @type {LiveFailure|null|undefined} */ (failure)?.kind;
   /** @type {[string, () => unknown]} */
   const regenerate = ['Regenerate usage file', () => usageViewRegenerate()];
-  if (kind === 'unavailable') return usageShowNotice(USAGE_UNAVAILABLE, false);
+  const msg = usageFailureText(failure, afterRegenerate);
+  if (kind === 'unavailable') return usageShowNotice(msg, false);
   if (kind === 'no-usage-file') return usageShowNotice('There is no usage file. Regenerate it to read the Claude Code, Codex and Antigravity logs on this computer.', false, [regenerate]);
-  const field = 'in the Claude Code or Codex folder field under Data & privacy';
-  const msg = liveFailureText(afterRegenerate ? usageErrorWording(field) : usageReadWording(field), failure);
   if (afterRegenerate || USAGE_UNREADABLE_KINDS.has(kind)) return usageShowNotice(msg, true, [regenerate]);
-  return usageShowNotice(kind === 'busy' ? USAGE_WAIT_TOO_LONG : msg, true, [['Try again', usageLoad]]);
+  return usageShowNotice(msg, true, [['Try again', usageLoad]]);
 }
 
-// The new read replaces the figures, so an interrupted refresh needs no repaint.
+// The new read replaces the figures, so it drops a refresh of them, and an interrupted pull request refresh needs no repaint.
 function usageBeginRead() {
   usageInterruptPullRequests();
   usageResetPages();
+  Object.assign(state.usage, { refreshing: false, refreshDue: false });
   return ++state.usage.readSeq;
 }
 
@@ -17389,18 +17433,49 @@ function usageReadIsCurrent(id) {
   return state.usage.open && state.usage.readSeq === id;
 }
 
-// Every Regenerate button: the run, then the file is read again.
+// Every Regenerate button: the run, then the file is read again. Figures already shown stay while it runs.
 async function usageViewRegenerate() {
+  if (usageFiguresShown()) {
+    const running = usageRegenerate('press');
+    usageSettleViewStatus();
+    const ended = await running;
+    const settled = await usageRunEnded(ended);
+    if (settled !== null && 'status' in ended) usageNoteAllowanceSkipped(settled, ended.status);
+    return;
+  }
   const id = usageBeginRead();
   usageShowReadNotice('Regenerating the usage file…');
   const outcome = await usageRegenerate('press');
-  if (!usageReadIsCurrent(id)) return;
+  if (!usageReadIsCurrent(id)) {
+    usageRunEnded(outcome);
+    return;
+  }
   if ('unavailable' in outcome) return usageShowFailure({ kind: 'unavailable' }, true);
   if ('error' in outcome) return usageShowFailure(outcome.error, true);
-  const reloading = usageLoad();
-  const loadId = state.usage.readSeq;
-  await reloading;
-  usageNoteAllowanceSkipped(loadId, outcome.status);
+  usageNoteAllowanceSkipped(await usageLoad(), outcome.status);
+}
+
+// What a run that no opening waits for means to the view as it now stands: shown figures are read again in place, or keep
+// their place under the failure; an empty file that waited for the run is read again; and an opening read still on its way
+// may have read the file before the run saved, so its figures are read again once they show. Resolves to the id of the
+// read whose figures it settled, or null.
+/** @param {Awaited<ReturnType<typeof usageRegenerate>>} outcome @returns {Promise<number|null>} */
+async function usageRunEnded(outcome) {
+  const { open, extent } = state.usage;
+  if (!open) return null;
+  const saved = 'status' in outcome;
+  const waited = !usageFiguresShown();
+  if (waited && !(extent && usageExtentEmpty(extent))) {
+    if (saved) state.usage.refreshDue = true;
+    return null;
+  }
+  // usageRegenerate leaves these two out of refreshFailure, because a read still polling must not end on them.
+  if ('unavailable' in outcome) state.usage.refreshFailure = { failure: { kind: 'unavailable' } };
+  else if ('error' in outcome && /** @type {LiveFailure|null|undefined} */ (outcome.error)?.kind === 'busy') state.usage.refreshFailure = { failure: outcome.error };
+  if (waited) return usageLoad();
+  if (saved) return usageRefreshFigures();
+  usageSettleViewStatus();
+  return null;
 }
 
 // Adds a run's skipped weekly allowance readings to the status of the read `id` that followed it, once that read has settled
@@ -17425,11 +17500,26 @@ function usageRepositoryNames(extent) {
   return extent.unattributedRepository ? [...extent.repositories, null] : extent.repositories;
 }
 
+// Whether the store holds neither a Turn nor an allowance reading.
+/** @param {UsageExtent} extent */
+function usageExtentEmpty(extent) {
+  return !extent.turns && !extent.allowanceByRuntime.length;
+}
+
+// Whether each of the Tool and Repository picks is one the store no longer holds.
+/** @param {UsageExtent} extent */
+function usageGonePicks(extent) {
+  /** @param {UsageFilter[]} names @param {UsageFilter} pick */
+  const gone = (names, pick) => pick !== USAGE_FILTER_ALL && !names.includes(pick);
+  return { runtime: gone(usageRuntimeNames(extent), state.usage.runtime), repo: gone(usageRepositoryNames(extent), state.usage.repo) };
+}
+
 // A Tool or Repository pick the store no longer holds goes back to All before the summary is asked for.
 /** @param {UsageExtent} extent */
 function usageKeepFilters(extent) {
-  if (!(/** @type {UsageFilter[]} */ (usageRuntimeNames(extent))).includes(state.usage.runtime)) state.usage.runtime = USAGE_FILTER_ALL;
-  if (!(/** @type {UsageFilter[]} */ (usageRepositoryNames(extent))).includes(state.usage.repo)) state.usage.repo = USAGE_FILTER_ALL;
+  const gone = usageGonePicks(extent);
+  if (gone.runtime) state.usage.runtime = USAGE_FILTER_ALL;
+  if (gone.repo) state.usage.repo = USAGE_FILTER_ALL;
 }
 
 // Once per board, Usage opens on the loaded board's one repository when the usage file records it, and on All
@@ -17619,8 +17709,6 @@ function usageMountFigures() {
   const extent = /** @type {UsageExtent} */ (state.usage.extent);
   const runtimes = usageRuntimeNames(extent);
   const tools = ['All tools', ...runtimes.map((name) => USAGE_RUNTIME_LABELS.get(name) ?? name)];
-  usageSetViewStatus('', false);
-  usagePaintSpinner(false);
   const content = /** @type {HTMLElement} */ (document.getElementById('usageViewContent'));
   setHtml(content, html`
     ${extent.displayName === null ? '' : html`<p class="usage-view-sub">Usage file for ${extent.displayName}</p>`}
@@ -18699,11 +18787,11 @@ async function usagePauseWhileBusy(timing, since) {
   timing.busyPolls++;
 }
 
-// Asks `cmd` until it answers anything but `busy`. A busy answer means a refresh holds the store, so the call is asked again
-// every USAGE_WAIT_POLL_MS until it answers, the refresh is seen to have failed, or USAGE_WAIT_POLLS pauses have passed;
-// `waiting` runs on the first pause. A failure goes to `fail`, with whether it is the refresh's; by default the view shows
-// it in place of the figures. Answers the reply with its last attempt's time, or null once a failure is handed on or
-// `current` no longer holds.
+// Asks `cmd` until it answers anything but `busy`. A busy answer means a delete, a migration or a first scan with no
+// usage file yet keeps reads out, so the call is asked again every USAGE_WAIT_POLL_MS until it answers, a run is seen
+// to have failed since the call was first asked, or USAGE_WAIT_POLLS pauses have passed; `waiting` runs on the first
+// pause. A failure goes to `fail`, with whether it is the run's; by default the view shows it in place of the figures.
+// Answers the reply with its last attempt's time, or null once a failure is handed on or `current` no longer holds.
 /**
  * @template {'usage_extent'|'usage_summary'|'usage_page'} C
  * @param {C} cmd @param {object} args @param {{busyWaitMs: number, busyPolls: number}} timing @param {() => boolean} current @param {() => void} waiting
@@ -18712,6 +18800,7 @@ async function usagePauseWhileBusy(timing, since) {
  */
 async function usageAskWhileBusy(cmd, args, timing, current, waiting, fail = (failure, refresh) => usageShowFailure(failure, refresh)) {
   const firstAttempt = performance.now() - timing.busyWaitMs;
+  const known = state.usage.refreshFailure;
   for (let paused = false; ; paused = true) {
     const attemptStart = performance.now();
     try {
@@ -18728,7 +18817,7 @@ async function usageAskWhileBusy(cmd, args, timing, current, waiting, fail = (fa
       if (!paused) waiting();
       await usagePauseWhileBusy(timing, firstAttempt);
       if (!current()) return null;
-      if (state.usage.refreshFailure) {
+      if (state.usage.refreshFailure && state.usage.refreshFailure !== known) {
         fail(state.usage.refreshFailure.failure, true);
         return null;
       }
@@ -18770,7 +18859,8 @@ function usageClearMoreLists() {
 
 // Asks usage_page for `list` from `offset` against the held summary, only while it answers the selection the view last asked
 // for. `apply` gets the page, and whether focus moves to its first item, only while the view still asks for that summary and
-// this is the list's latest request; a failure shows in the list's own block and leaves its loaded items.
+// this is the list's latest request; a failure shows in the list's own block and leaves its loaded items. A store that has
+// changed since that summary has no next page for it, so the figures are read again and the list starts over with them.
 /**
  * @param {UsagePageKey} key @param {UsagePageList} list @param {number} offset
  * @param {(page: UsagePage<unknown>, focus: boolean) => void} apply
@@ -18786,10 +18876,13 @@ function usageAskPage(key, list, offset, apply) {
   const current = () => state.usage.summaryKey === held.key && latest();
   /** @param {unknown} failure */
   const fail = (failure) => {
-    pages.set(key, { seq, loading: false, error: { offset, failure } });
+    const changed = usageStoreChanged(failure);
+    if (changed) pages.delete(key);
+    else pages.set(key, { seq, loading: false, error: { offset, failure } });
     usageSyncMore(key);
+    if (changed) usageRefreshFigures();
   };
-  usageAskWhileBusy('usage_page', { query: held.query, list, offset }, { busyWaitMs: 0, busyPolls: 0 }, current, () => {}, fail).then((reply) => {
+  usageAskWhileBusy('usage_page', { query: held.query, list, offset, revision: held.revision }, { busyWaitMs: 0, busyPolls: 0 }, current, () => {}, fail).then((reply) => {
     if (!latest()) return;
     // The view asks for another summary: the page is dropped, and the list is free again should the view come back to this one.
     if (state.usage.summaryKey !== held.key) return pages.delete(key);
@@ -18873,8 +18966,8 @@ function usageSyncMore(key) {
 
 // Reads the store's extent, then the summary of the view's selection, and mounts the figures; a view closed while an
 // answer was pending is left closed, and an answer superseded by a later read or regenerate is dropped. Every open then
-// reports its stages through usage_open_report, whatever way it ended, without delaying itself.
-/** @returns {Promise<void>} */
+// reports its stages through usage_open_report, whatever way it ended, without delaying itself. Resolves to the read's id.
+/** @returns {Promise<number>} */
 async function usageLoad() {
   const id = usageBeginRead();
   /** @type {UsageOpenTiming} */
@@ -18898,13 +18991,18 @@ async function usageLoad() {
       rows: timing.rows,
     });
   }
+  return id;
+}
+
+// Whether a read was refused because the store changed since the extent it was asked under, so the extent is asked again.
+/** @param {unknown} failure */
+function usageStoreChanged(failure) {
+  return /** @type {LiveFailure|null|undefined} */ (failure)?.kind === 'usage-changed';
 }
 
 // The open's two calls carry its id, so Rust reports the open's read under the same id as the page's report.
 /** @param {number} id @param {UsageOpenTiming} timing @returns {Promise<void>} */
 async function usageReadAndMount(id, timing) {
-  // The cast keeps the type wide: usageRegenerate sets refreshFailure while this read is awaited.
-  state.usage.refreshFailure = /** @type {{ failure: unknown }|null} */ (null);
   usageShowReadNotice('Reading the usage file…');
   const current = () => usageReadIsCurrent(id);
   const waiting = () => usageShowReadNotice(USAGE_WAITING);
@@ -18917,7 +19015,6 @@ async function usageReadAndMount(id, timing) {
   if (!read) return;
   timing.roundTripMs = read.ms;
   if (!current()) return;
-  if (state.usage.refreshFailure) return usageShowFailure(state.usage.refreshFailure.failure, true);
   const checkStart = performance.now();
   const extent = read.answer;
   if (extent == null) return usageShowFailure({ kind: 'unavailable' }, false);
@@ -18927,10 +19024,17 @@ async function usageReadAndMount(id, timing) {
   timing.rows = extent.turns;
   usageKeepFilters(extent);
   if (!state.usage.repoSeeded) usageSeedRepository(extent);
-  const empty = !extent.turns && !extent.allowanceByRuntime.length;
   timing.parseMs = performance.now() - checkStart;
   const allowance = /** @type {HTMLElement} */ (document.getElementById('usageAllowance'));
-  if (empty) {
+  if (usageExtentEmpty(extent)) {
+    // A run under way may be about to save the first Turns: usageRunEnded reads the file again when it ends.
+    if (state.usage.regenerating) {
+      timing.outcome = 'empty';
+      return waiting();
+    }
+    const { refreshFailure } = state.usage;
+    state.usage.refreshFailure = null;
+    if (refreshFailure) return usageShowFailure(refreshFailure.failure, true);
     usageShowNotice('The usage file has no Turns yet. Use Claude Code or Codex, then Regenerate.', false, [['Regenerate usage file', () => usageViewRegenerate()]]);
     setHtml(allowance, usageAllowanceFrame());
     timing.outcome = 'empty';
@@ -18940,13 +19044,19 @@ async function usageReadAndMount(id, timing) {
   const seq = ++state.usage.summarySeq;
   state.usage.summaryKey = request.key;
   const latest = () => current() && state.usage.summarySeq === seq;
-  const reply = await usageAskWhileBusy('usage_summary', { query: request.query, open: id }, timing, latest, waiting);
+  let changed = false;
+  const reply = await usageAskWhileBusy('usage_summary', { query: request.query, revision: request.revision, open: id }, timing, latest, waiting, (failure, refresh) => {
+    changed = usageStoreChanged(failure) && timing.busyPolls < USAGE_WAIT_POLLS;
+    if (!changed) usageShowFailure(failure, refresh);
+  });
+  if (changed) {
+    await usagePauseWhileBusy(timing, performance.now() - timing.busyWaitMs);
+    if (!latest()) return;
+    return usageReadAndMount(id, timing);
+  }
   if (!reply) return;
   timing.addUpMs = reply.ms;
   if (!latest()) return;
-  // The cast widens the type again: usageRegenerate can set refreshFailure while the summary is awaited.
-  const refresh = /** @type {{ failure: unknown }|null} */ (state.usage.refreshFailure);
-  if (refresh) return usageShowFailure(refresh.failure, true);
   if (reply.answer == null) return usageShowFailure({ kind: 'unavailable' }, false);
   const decodeStart = performance.now();
   usageResetPages();
@@ -18958,19 +19068,23 @@ async function usageReadAndMount(id, timing) {
   const scriptEnd = performance.now();
   timing.paintScriptMs = scriptEnd - mountStart;
   timing.outcome = 'complete';
-  if (timing.busyPolls) usageSetViewStatus(USAGE_WAIT_DONE, false);
+  if (state.usage.refreshDue) usageRefreshFigures();
+  else usageSettleViewStatus(timing.busyPolls ? USAGE_WAIT_DONE : '');
   timing.paintFrameMs = await usagePaintFrameMs(scriptEnd);
 }
 
 // The reader opened Usage onto no usage file: Rust reads the logs unless a delete is recorded, then the same open reads
-// the new file. `busy` says another usage call held the native lock, so the open waits and reads again, which asks again
-// if there is still no file. A first read that answers after the view moved on acts on nothing.
+// the new file. `busy` says another run, export, delete or Recording call was under way, so the open waits and reads again,
+// which asks again if there is still no file. A first read that answers after the view moved on is a finished run to it.
 /** @param {number} id @param {UsageOpenTiming} timing @returns {Promise<void>} */
 async function usageFirstRead(id, timing) {
   state.usage.firstRead = 'asked';
   usageShowReadNotice('Regenerating the usage file…');
   const outcome = await usageRegenerate('open');
-  if (!usageReadIsCurrent(id)) return;
+  if (!usageReadIsCurrent(id)) {
+    usageRunEnded(outcome);
+    return;
+  }
   if ('unavailable' in outcome) return usageShowFailure({ kind: 'unavailable' }, true);
   if ('error' in outcome) {
     const kind = /** @type {LiveFailure|null|undefined} */ (outcome.error)?.kind;
@@ -18991,11 +19105,79 @@ async function usageFirstRead(id, timing) {
   usageNoteAllowanceSkipped(id, outcome.status);
 }
 
+// Counts the refreshes, so a newer one drops those before it.
+let usageRefreshSeq = 0;
+
+// Reads the shown figures again behind them, after a run saved or the store answered `usage-changed`. They keep their extent,
+// filters and pages until the new summary answers, then all of it is replaced together; an unchanged store changes nothing.
+// A store that changes again, or a selection changed meanwhile, starts over from the extent, the first after a pause of the
+// same budget a busy store has. A newer refresh, a new read (a delete ends in one), figures gone or a close drops it.
+// Resolves to the id of the read whose figures it settled, or null.
+/** @returns {Promise<number|null>} */
+async function usageRefreshFigures() {
+  const id = state.usage.readSeq;
+  const seq = ++usageRefreshSeq;
+  const latest = () => usageReadIsCurrent(id) && usageRefreshSeq === seq && usageFiguresShown();
+  const timing = { busyWaitMs: 0, busyPolls: 0 };
+  Object.assign(state.usage, { refreshing: true, refreshDue: false });
+  usageSettleViewStatus();
+  for (;;) {
+    /** @type {unknown} */
+    let failure = { kind: 'unavailable' };
+    /** @param {unknown} rejection */
+    const fail = (rejection) => { failure = rejection; };
+    const read = await usageAskWhileBusy('usage_extent', { open: null }, timing, latest, () => {}, fail);
+    if (!latest()) return null;
+    if (read?.answer == null) return usageRefreshFailed(failure);
+    const extent = read.answer;
+    if (extent.revision === /** @type {UsageExtent} */ (state.usage.extent).revision && usageSelectionAnswered()) {
+      state.usage.refreshing = false;
+      usageSettleViewStatus(USAGE_WAIT_DONE);
+      return id;
+    }
+    const gone = usageGonePicks(extent);
+    if (usageExtentEmpty(extent) || gone.runtime || gone.repo) return usageLoad();
+    const request = usageSummaryRequest(new Date(), extent);
+    const reply = await usageAskWhileBusy('usage_summary', { query: request.query, revision: request.revision, open: null }, timing, latest, () => {}, fail);
+    if (!latest()) return null;
+    if (usageStoreChanged(failure) && timing.busyPolls < USAGE_WAIT_POLLS) {
+      await usagePauseWhileBusy(timing, performance.now() - timing.busyWaitMs);
+      if (!latest()) return null;
+      continue;
+    }
+    if (reply?.answer == null) return usageRefreshFailed(failure);
+    if (usageSummaryRequest(new Date(), extent).key !== request.key) continue;
+    usageResetPages();
+    // A selection still being read was asked for under the old extent, so its reply is dropped.
+    state.usage.summarySeq++;
+    Object.assign(state.usage, { extent, summary: usageReceiveToolSummaries(reply.answer, request), summaryKey: request.key, refreshing: false });
+    usageSyncCompare();
+    usageSettleViewStatus(USAGE_WAIT_DONE);
+    usageSetBusy(false);
+    renderUsageView();
+    return id;
+  }
+}
+
+// A refresh that failed leaves the figures and says why in the status line, unless they do not answer the selection.
+/** @param {unknown} failure @returns {null} */
+function usageRefreshFailed(failure) {
+  state.usage.refreshing = false;
+  if (usageSelectionAnswered()) {
+    usageSetViewStatus(usageFailureText(failure, false), true);
+    usagePaintSpinner(false);
+  } else {
+    state.usage.summarySeq++;
+    usageShowFailure(failure, false);
+  }
+  return null;
+}
+
 // The first and last day the figures span: the picked range, or for All time the days of the store's first and last Turn.
-/** @param {UsageRange} range @param {Date} now @returns {UsageBounds} */
-function usageFiguresBounds(range, now) {
+/** @param {UsageRange} range @param {Date} now @param {UsageExtent} [extent] @returns {UsageBounds} */
+function usageFiguresBounds(range, now, extent = /** @type {UsageExtent} */ (state.usage.extent)) {
   if (range.preset !== 'all') return usageRangeBounds(range.preset, range.from, now);
-  const { firstMs, lastMs } = /** @type {UsageExtent} */ (state.usage.extent);
+  const { firstMs, lastMs } = extent;
   return firstMs === null || lastMs === null ? { start: null, end: null } : { start: startOfDay(firstMs), end: startOfDay(lastMs) };
 }
 
@@ -19022,44 +19204,45 @@ function usageReadIdentity(read) {
   return identity;
 }
 
-// The query for the view's selection at `now`, with the inventory its answer is read against and the key that tells it
-// apart, the pull-request read it is answered against included. A Cost trend day the figures no longer list by day is
-// dropped first, as its sessions can no longer be opened.
-/** @param {Date} now */
-function usageSummaryRequest(now) {
+// The query for the view's selection at `now`, with the inventory its answer is read against, the revision of `extent` it is
+// asked at and the key that tells it apart, the pull-request read it is answered against included. A Cost trend day the
+// figures no longer list by day is left out, as its sessions can no longer be opened, and dropped with the held extent.
+/** @param {Date} now @param {UsageExtent} [extent] */
+function usageSummaryRequest(now, extent = /** @type {UsageExtent} */ (state.usage.extent)) {
   const usage = state.usage;
-  const { costDay } = usage;
-  if (costDay) {
-    const { start, end } = usageFiguresBounds(usage.range, now);
-    if (usage.costPeriod !== 'day' || start === null || usageDayCount(start, end) > USAGE_MAX_DAYS || costDay.day < start || costDay.day > end) usage.costDay = null;
+  let day = usage.costDay;
+  if (day) {
+    const { start, end } = usageFiguresBounds(usage.range, now, extent);
+    if (usage.costPeriod !== 'day' || start === null || usageDayCount(start, end) > USAGE_MAX_DAYS || day.day < start || day.day > end) day = null;
+    if (extent === usage.extent) usage.costDay = day;
   }
-  const day = usage.costDay;
   const source = usageWorkItemSource();
   const load = usage.pullRequests;
   const { query, inventory } = usageSummaryQuery({
     range: usage.range, runtime: usage.runtime, repo: usage.repo, branch: usage.branch, compare: usage.compare,
     costDay: day && day.day, session: day ? day.session : usage.session, workItemStartType: USAGE_FILTER_ALL,
-  }, /** @type {UsageExtent} */ (usage.extent), now, {
+  }, extent, now, {
     workItems: source === null ? null : { source, items: usageLoadedWorkItems() },
     pullRequests: load.repository === usage.repo ? load.read : null,
   });
-  return { query, inventory, key: usageSummaryKey(query, inventory) };
+  const { revision } = extent;
+  return { query, inventory, revision, key: usageSummaryKey(query, inventory, revision) };
 }
 
-/** @param {UsageSummaryQuery} query @param {UsageSummaryInventory} inventory */
-function usageSummaryKey(query, inventory) {
-  return JSON.stringify([query, usageReadIdentity(inventory.read)]);
+/** @param {UsageSummaryQuery} query @param {UsageSummaryInventory} inventory @param {number} revision */
+function usageSummaryKey(query, inventory, revision) {
+  return JSON.stringify([query, usageReadIdentity(inventory.read), revision]);
 }
 
 // Each tool shares the captured inventory but needs its own full query for paging and export.
 /** @param {DesktopAnswers['usage_summary']} answer @param {ReturnType<typeof usageSummaryRequest>} request */
 function usageReceiveToolSummaries(answer, request) {
-  const { inventory } = request;
+  const { inventory, revision } = request;
   /** @type {Map<string|null, UsageSummary>} */
   const toolSummaries = new Map();
   for (const [runtime, variant] of answer.toolSummaries) {
     const query = { ...request.query, runtime };
-    toolSummaries.set(runtime, { ...usageReceiveSummary(variant, inventory), query, inventory, key: usageSummaryKey(query, inventory) });
+    toolSummaries.set(runtime, { ...usageReceiveSummary(variant, inventory), query, inventory, revision, key: usageSummaryKey(query, inventory, revision) });
   }
   return { ...usageReceiveSummary(answer, inventory), ...request, toolSummaries };
 }
@@ -19086,17 +19269,18 @@ function renderUsageView() {
     // An answer already held supersedes any reply still on its way.
     state.usage.summarySeq++;
     state.usage.summaryKey = request.key;
-    usageSetViewStatus('', false);
+    usageSettleViewStatus();
     usageSetBusy(false);
   }
   return usagePaintSummary();
 }
 
 // Asks for the summary of a changed selection. The held figures stay, marked busy, until the reply paints; a reply that a
-// later request, read, regenerate or close superseded is dropped.
+// later request, read, refresh or close superseded is dropped. A store that changed since the held extent is read again from
+// it, which answers this selection too.
 /** @param {ReturnType<typeof usageSummaryRequest>} request @returns {Promise<boolean>} */
 async function usageRequestSummary(request) {
-  const { query, inventory, key } = request;
+  const { query, inventory, revision, key } = request;
   state.usage.summary?.toolSummaries.clear();
   const readId = state.usage.readSeq;
   const seq = ++state.usage.summarySeq;
@@ -19105,8 +19289,9 @@ async function usageRequestSummary(request) {
   usageSetViewStatus(USAGE_UPDATING, false);
   usageDropPendingSections();
   usageSetBusy(true);
-  const reply = await usageAskWhileBusy('usage_summary', { query, open: null }, { busyWaitMs: 0, busyPolls: 0 }, latest,
-    () => usageSetViewStatus(USAGE_WAITING, false));
+  const reply = await usageAskWhileBusy('usage_summary', { query, revision, open: null }, { busyWaitMs: 0, busyPolls: 0 }, latest,
+    () => usageSetViewStatus(USAGE_WAITING, false),
+    (failure, refresh) => { if (usageStoreChanged(failure)) usageRefreshFigures(); else usageShowFailure(failure, refresh); });
   if (!reply || !latest()) return false;
   if (reply.answer == null) {
     usageShowFailure({ kind: 'unavailable' }, false);
@@ -19116,11 +19301,11 @@ async function usageRequestSummary(request) {
   const held = state.usage.summary;
   const next = usageReceiveToolSummaries(reply.answer, request);
   // Opening or closing a session leaves a day's list as it was, so the rows Show more appended to it stay.
-  /** @param {UsageSummaryQuery} asked @param {UsageSummaryInventory} against */
-  const listKey = (asked, against) => usageSummaryKey({ ...asked, session: null }, against);
-  if (held?.costDay && next.costDay && listKey(held.query, held.inventory) === listKey(query, inventory)) next.costDay.sessions.ranked = held.costDay.sessions.ranked;
+  /** @param {UsageSummaryQuery} asked @param {UsageSummaryInventory} against @param {number} at */
+  const listKey = (asked, against, at) => usageSummaryKey({ ...asked, session: null }, against, at);
+  if (held?.costDay && next.costDay && listKey(held.query, held.inventory, held.revision) === listKey(query, inventory, revision)) next.costDay.sessions.ranked = held.costDay.sessions.ranked;
   state.usage.summary = next;
-  usageSetViewStatus('', false);
+  usageSettleViewStatus();
   usageSetBusy(false);
   return usagePaintSummary();
 }
@@ -25323,8 +25508,10 @@ const state = {
     unreadable: null,
     firstRead: 'idle',                       // 'idle' | 'wanted' | 'asked': whether the reader's opening may start the first read of the logs, and whether it was asked for or is no longer needed
     regenerating: false,                     // whether a usage_regenerate run is under way, launch's included
+    refreshing: false,                       // whether the shown figures are being read again behind them (usageRefreshFigures); a new read drops it
+    refreshDue: false,                       // whether a run ended while an opening read was on its way, so its figures are read again once they show
     run: { fileLine: 'Usage file: not run this session.', folderLines: [], message: '', isError: false }, // the latest run's lines for the Usage settings (folderLines: Claude Code, Codex, Antigravity), kept so launch's run shows once the view is built
-    refreshFailure: null,                    // { failure }, the rejection a launch or Regenerate run last got, or null; usageLoad reads it and clears it before each read
+    refreshFailure: null,                    // { failure }, the rejection a launch or Regenerate run last got, or null; a new run clears it, and so does showing it once the file is read
     range: { preset: '30d', from: null },   // '7d' | '14d' | '30d' | 'all' | 'from' (from: a local-midnight Date)
     runtime: USAGE_FILTER_ALL,               // or a runtime name (01e-usage-model.js)
     repo: USAGE_FILTER_ALL,                  // or a name

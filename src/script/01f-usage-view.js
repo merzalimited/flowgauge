@@ -1,12 +1,15 @@
 // ── USAGE VIEW — the usage file as figures for a picked range, desktop only ────────────
-// Usage is mounted only on desktop and renders independently of the board. Each opening reads the
-// extent and one summary covering all tools. Leaving drops the figures but keeps filter choices and
-// the selected repository's GitHub-confirmed list until the scope or sign-in changes.
+// Usage is mounted only on desktop and renders independently of the board. Each opening reads the extent and one
+// summary covering all tools, and a run that ends while figures show reads them again in place. Leaving drops the
+// figures but keeps filter choices and the selected repository's GitHub-confirmed list until the scope or sign-in
+// changes.
 
-// A read answers `busy` at once while a refresh holds the file, so its caller asks again every
-// USAGE_WAIT_POLL_MS and gives up after USAGE_WAIT_POLLS pauses: a count, never a clock, so a suspended machine ends no wait early.
+// A read answers from the last commit while a run reads the logs. It answers `busy` at once only during a delete, a
+// migration or a first scan with no usage file yet, so its caller asks again every USAGE_WAIT_POLL_MS and gives up after
+// USAGE_WAIT_POLLS pauses: a count, never a clock, so a suspended machine ends no wait early.
 const USAGE_WAITING = 'The usage file is still updating. The figures will load here by themselves when it finishes. You can switch to another tab and come back.';
 const USAGE_WAIT_DONE = 'The usage file finished updating.';
+const USAGE_REFRESHING = 'Reading new usage in the background. These figures update when it finishes.';
 const USAGE_WAIT_TOO_LONG = 'The usage file is still updating after 5 minutes. Try again to keep waiting, or switch to another tab and come back later.';
 const USAGE_WAIT_POLL_MS = 2000;
 const USAGE_WAIT_POLLS = 150;
@@ -22,10 +25,40 @@ function usageSetViewStatus(msg, isError) {
 // The figure areas a summary repaints; the status line beside them stays outside, so it is still announced.
 const USAGE_RESULTS = '#usageViewFigures, #usageTakeaway, #usageTokenFlow, #usageDaily, #usageAllowance, #usageCostTrend, #usageRepositoryCard, #usagePrCostCard, #usageActivityTop, #usageSessionCard';
 
-// A pull request refresh and a local read can overlap. A cached tool switch finishes only the latter.
+// Whether figures are mounted: not while a notice stands in their place or Usage is closed.
+function usageFiguresShown() {
+  return document.getElementById('usageViewFigures') !== null;
+}
+
+// Whether the held summary answers the selection last asked for; false while another selection is being read.
+function usageSelectionAnswered() {
+  const { summary, summaryKey } = state.usage;
+  return summary !== null && summary.key === summaryKey;
+}
+
+// The status sentence while a run or a refresh goes on behind the shown figures, else ''.
+function usageRefreshStatus() {
+  return usageFiguresShown() && (state.usage.regenerating || state.usage.refreshing) ? USAGE_REFRESHING : '';
+}
+
+// Settles the status line and the ring over the shown figures: work still going on behind them, else the latest run's
+// failure, else `done`. A selection still being read keeps its own line, and settles it here once it is answered.
+function usageSettleViewStatus(done = '') {
+  if (!usageSelectionAnswered()) return;
+  const background = usageRefreshStatus();
+  const { refreshFailure } = state.usage;
+  if (refreshFailure && !background) {
+    state.usage.refreshFailure = null;
+    usageSetViewStatus(usageFailureText(refreshFailure.failure, true), true);
+  } else usageSetViewStatus(background || done, false);
+  usagePaintSpinner(false);
+}
+
+// A pull request refresh, a refresh of the figures and a read of a selection can overlap. A cached tool switch finishes
+// only the last.
 function usagePaintSpinner(reading = state.usage.summary?.key !== state.usage.summaryKey) {
   const { status } = state.usage.pullRequests;
-  /** @type {HTMLElement} */ (document.getElementById('usageSpinner')).hidden = !reading && status !== 'loading' && status !== 'updating';
+  /** @type {HTMLElement} */ (document.getElementById('usageSpinner')).hidden = !reading && !usageRefreshStatus() && status !== 'loading' && status !== 'updating';
 }
 
 /** @param {boolean} busy */
@@ -81,7 +114,6 @@ function usagePickTool(runtime) {
 // status. Pricing stays mounted for recovery even when the file cannot be read.
 function usageClearFigures() {
   usageDropPendingSections();
-  usageSetBusy(false);
   state.usage.branchSearch = '';
   state.usage.costDay = null;
   usageDestroyCharts();
@@ -104,6 +136,7 @@ function usageClearFigures() {
   for (const id of ['usageViewContent', 'usageFiguresHost', 'usageTakeaway', 'usageTokenFlow', 'usageDaily', 'usageAllowance', 'usageCostTrend', 'usageRepositoryResult', 'usageRepositoryTables', 'usagePrCostResult', 'usageSessionResult', 'usageActivityTop', 'usageDataQuality', 'usageTokenNotes']) {
     /** @type {HTMLElement} */ (document.getElementById(id)).replaceChildren();
   }
+  usageSetBusy(false);
 }
 
 // The status line with the buttons that are its next action; `actions` are [label, onClick] pairs.
@@ -141,6 +174,16 @@ function usageShowReadNotice(message) {
 // The kinds whose only remedy is a Regenerate: the file is moved aside by hand first, as the wording says.
 const USAGE_UNREADABLE_KINDS = /** @type {ReadonlySet<unknown>} */ (new Set(['usage-file-corrupt', 'usage-file-schema', 'usage-store-corrupt', 'usage-store-schema', 'usage-migration-mismatch']));
 
+// The sentence for a failed read, or for a failed run with `afterRegenerate`.
+/** @param {unknown} failure @param {boolean} afterRegenerate */
+function usageFailureText(failure, afterRegenerate) {
+  const kind = /** @type {LiveFailure|null|undefined} */ (failure)?.kind;
+  if (kind === 'unavailable') return USAGE_UNAVAILABLE;
+  if (kind === 'busy' && !afterRegenerate) return USAGE_WAIT_TOO_LONG;
+  const field = 'in the Claude Code or Codex folder field under Data & privacy';
+  return liveFailureText(afterRegenerate ? usageErrorWording(field) : usageReadWording(field), failure);
+}
+
 // Every way the view can hold no Turns but the empty file. `failure` is a usage_extent, usage_summary or
 // usage_regenerate rejection, or `{kind: 'unavailable'}` for a null answer. The file is never partly shown:
 // Rust refuses a file with one unreadable row on its next regenerate too.
@@ -151,18 +194,18 @@ function usageShowFailure(failure, afterRegenerate) {
   const kind = /** @type {LiveFailure|null|undefined} */ (failure)?.kind;
   /** @type {[string, () => unknown]} */
   const regenerate = ['Regenerate usage file', () => usageViewRegenerate()];
-  if (kind === 'unavailable') return usageShowNotice(USAGE_UNAVAILABLE, false);
+  const msg = usageFailureText(failure, afterRegenerate);
+  if (kind === 'unavailable') return usageShowNotice(msg, false);
   if (kind === 'no-usage-file') return usageShowNotice('There is no usage file. Regenerate it to read the Claude Code, Codex and Antigravity logs on this computer.', false, [regenerate]);
-  const field = 'in the Claude Code or Codex folder field under Data & privacy';
-  const msg = liveFailureText(afterRegenerate ? usageErrorWording(field) : usageReadWording(field), failure);
   if (afterRegenerate || USAGE_UNREADABLE_KINDS.has(kind)) return usageShowNotice(msg, true, [regenerate]);
-  return usageShowNotice(kind === 'busy' ? USAGE_WAIT_TOO_LONG : msg, true, [['Try again', usageLoad]]);
+  return usageShowNotice(msg, true, [['Try again', usageLoad]]);
 }
 
-// The new read replaces the figures, so an interrupted refresh needs no repaint.
+// The new read replaces the figures, so it drops a refresh of them, and an interrupted pull request refresh needs no repaint.
 function usageBeginRead() {
   usageInterruptPullRequests();
   usageResetPages();
+  Object.assign(state.usage, { refreshing: false, refreshDue: false });
   return ++state.usage.readSeq;
 }
 
@@ -171,18 +214,49 @@ function usageReadIsCurrent(id) {
   return state.usage.open && state.usage.readSeq === id;
 }
 
-// Every Regenerate button: the run, then the file is read again.
+// Every Regenerate button: the run, then the file is read again. Figures already shown stay while it runs.
 async function usageViewRegenerate() {
+  if (usageFiguresShown()) {
+    const running = usageRegenerate('press');
+    usageSettleViewStatus();
+    const ended = await running;
+    const settled = await usageRunEnded(ended);
+    if (settled !== null && 'status' in ended) usageNoteAllowanceSkipped(settled, ended.status);
+    return;
+  }
   const id = usageBeginRead();
   usageShowReadNotice('Regenerating the usage file…');
   const outcome = await usageRegenerate('press');
-  if (!usageReadIsCurrent(id)) return;
+  if (!usageReadIsCurrent(id)) {
+    usageRunEnded(outcome);
+    return;
+  }
   if ('unavailable' in outcome) return usageShowFailure({ kind: 'unavailable' }, true);
   if ('error' in outcome) return usageShowFailure(outcome.error, true);
-  const reloading = usageLoad();
-  const loadId = state.usage.readSeq;
-  await reloading;
-  usageNoteAllowanceSkipped(loadId, outcome.status);
+  usageNoteAllowanceSkipped(await usageLoad(), outcome.status);
+}
+
+// What a run that no opening waits for means to the view as it now stands: shown figures are read again in place, or keep
+// their place under the failure; an empty file that waited for the run is read again; and an opening read still on its way
+// may have read the file before the run saved, so its figures are read again once they show. Resolves to the id of the
+// read whose figures it settled, or null.
+/** @param {Awaited<ReturnType<typeof usageRegenerate>>} outcome @returns {Promise<number|null>} */
+async function usageRunEnded(outcome) {
+  const { open, extent } = state.usage;
+  if (!open) return null;
+  const saved = 'status' in outcome;
+  const waited = !usageFiguresShown();
+  if (waited && !(extent && usageExtentEmpty(extent))) {
+    if (saved) state.usage.refreshDue = true;
+    return null;
+  }
+  // usageRegenerate leaves these two out of refreshFailure, because a read still polling must not end on them.
+  if ('unavailable' in outcome) state.usage.refreshFailure = { failure: { kind: 'unavailable' } };
+  else if ('error' in outcome && /** @type {LiveFailure|null|undefined} */ (outcome.error)?.kind === 'busy') state.usage.refreshFailure = { failure: outcome.error };
+  if (waited) return usageLoad();
+  if (saved) return usageRefreshFigures();
+  usageSettleViewStatus();
+  return null;
 }
 
 // Adds a run's skipped weekly allowance readings to the status of the read `id` that followed it, once that read has settled
@@ -207,11 +281,26 @@ function usageRepositoryNames(extent) {
   return extent.unattributedRepository ? [...extent.repositories, null] : extent.repositories;
 }
 
+// Whether the store holds neither a Turn nor an allowance reading.
+/** @param {UsageExtent} extent */
+function usageExtentEmpty(extent) {
+  return !extent.turns && !extent.allowanceByRuntime.length;
+}
+
+// Whether each of the Tool and Repository picks is one the store no longer holds.
+/** @param {UsageExtent} extent */
+function usageGonePicks(extent) {
+  /** @param {UsageFilter[]} names @param {UsageFilter} pick */
+  const gone = (names, pick) => pick !== USAGE_FILTER_ALL && !names.includes(pick);
+  return { runtime: gone(usageRuntimeNames(extent), state.usage.runtime), repo: gone(usageRepositoryNames(extent), state.usage.repo) };
+}
+
 // A Tool or Repository pick the store no longer holds goes back to All before the summary is asked for.
 /** @param {UsageExtent} extent */
 function usageKeepFilters(extent) {
-  if (!(/** @type {UsageFilter[]} */ (usageRuntimeNames(extent))).includes(state.usage.runtime)) state.usage.runtime = USAGE_FILTER_ALL;
-  if (!(/** @type {UsageFilter[]} */ (usageRepositoryNames(extent))).includes(state.usage.repo)) state.usage.repo = USAGE_FILTER_ALL;
+  const gone = usageGonePicks(extent);
+  if (gone.runtime) state.usage.runtime = USAGE_FILTER_ALL;
+  if (gone.repo) state.usage.repo = USAGE_FILTER_ALL;
 }
 
 // Once per board, Usage opens on the loaded board's one repository when the usage file records it, and on All
@@ -401,8 +490,6 @@ function usageMountFigures() {
   const extent = /** @type {UsageExtent} */ (state.usage.extent);
   const runtimes = usageRuntimeNames(extent);
   const tools = ['All tools', ...runtimes.map((name) => USAGE_RUNTIME_LABELS.get(name) ?? name)];
-  usageSetViewStatus('', false);
-  usagePaintSpinner(false);
   const content = /** @type {HTMLElement} */ (document.getElementById('usageViewContent'));
   setHtml(content, html`
     ${extent.displayName === null ? '' : html`<p class="usage-view-sub">Usage file for ${extent.displayName}</p>`}
