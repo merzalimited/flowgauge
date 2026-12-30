@@ -42,6 +42,10 @@ import { allowanceHeader, allowanceReading, handFile, load, openPricing, section
 //             09-11 $10, so +$5. The comparison steps run from the largest increase down: acme/app, acme/api.
 //   API_FIRST APP_FIRST, then acme/api 09-12, 09-13: $5, then $20, so +$15 against acme/app's +$10: acme/api, acme/app.
 //   Saturday 09-12 alone: FIRST 1 Turn, THIRD Claude Code 1 + Codex 1 = 2.
+//   DAY_FIRST   sessions 1 to 120, each one Turn on 09-12 of 1,000 input tokens times its number, so costliest first runs from
+//             session 120's 120,000 down to session 1's 1,000. 30 days: 120. The day's list shows 100 of 120, 20 more.
+//   DAY_SECOND  DAY_FIRST, then session 200 with 200,000, now the costliest. 30 days: 120 + 1 = 121. The day's list shows 100
+//             of 121, 21 more.
 
 const REFRESHING = 'Reading new usage in the background. These figures update when it finishes.';
 const FINISHED = 'The usage file finished updating.';
@@ -51,12 +55,13 @@ const KEPT_CHANGING = 'The usage file kept changing while Usage was reading it. 
 const CHANGED = { err: { kind: 'usage-changed' } };
 const ioFailure = (error: string) => ({ err: { kind: 'io', error } });
 const ioText = (error: string) => `Flowgauge couldn’t read or write a file (${error}). Check that the folders are readable and try again.`;
+const readIoText = (error: string) => `Flowgauge couldn’t read the usage file (${error}). Check that the app’s data folder is readable, then try again.`;
 const RAN = { folder: '/home/test/.claude', claudeFound: true, codexFolder: '/home/test/.codex', codexFound: true, antigravityFolder: '/home/test/.gemini/antigravity-cli', antigravityFound: true, antigravityWorkspaces: 'read', rows: 7, skipped: 0, unkeyed: 0, unattributed: 0, lastRun: TODAY.getTime() };
 const AXE_TAGS = ['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa'];
 
 // A usage file of one Turn per row, each the fields that set it apart from the shared one.
 const [HEADER, SHARED_TURN] = handFile(['shared', '2026-09-10T12:00:00-07:00', 'claude-opus-5', 100]).split('\n');
-const storeOf = (turns: { runtime?: string; day?: string; branch?: string; repository?: string; inputTokens?: number }[], header = HEADER) => [header, ...turns.map(({ day = '09-10', ...turn }, i) =>
+const storeOf = (turns: { runtime?: string; day?: string; branch?: string; repository?: string; inputTokens?: number; sessionId?: string }[], header = HEADER) => [header, ...turns.map(({ day = '09-10', ...turn }, i) =>
   JSON.stringify({ ...JSON.parse(SHARED_TURN), ...turn, turnId: `turn-${i}`, timestamp: `2026-${day}T12:00:00-07:00` }))].join('\n') + '\n';
 const claude = (day: string) => ({ runtime: 'claude-code', day });
 const codex = (day: string) => ({ runtime: 'codex', day });
@@ -114,6 +119,12 @@ const branchStore = (names: string[]) => storeOf(names.map((branch) => ({ branch
 const FEWER_BRANCHES = branchStore(branchNames(11, 130));
 const MORE_BRANCHES = branchStore(branchNames(1, 130));
 
+// A Cost trend day's sessions page by 100, and the refresh adds the costliest one above them.
+const daySession = (n: number) => ({ ...claude('09-12'), sessionId: `00000010-0000-4000-8000-${String(n).padStart(12, '0')}`, inputTokens: n * 1_000 });
+const DAY_FIRST_TURNS = Array.from({ length: 120 }, (_, i) => daySession(i + 1));
+const DAY_FIRST = storeOf(DAY_FIRST_TURNS);
+const DAY_SECOND = storeOf([...DAY_FIRST_TURNS, daySession(200)]);
+
 test.use({ locale: 'en-US', timezoneId: 'America/Los_Angeles' });
 
 const turns = (page: Page) => tile(page, 'Turns').locator('.kpi-value');
@@ -124,6 +135,11 @@ const ringAnimations = (page: Page) => spinner(page).evaluate((el) => el.getAnim
 const branchOptions = (page: Page) => page.locator('#usageBranchList').getByRole('option', { includeHidden: true });
 const branchMore = (page: Page) => page.locator('#usageBranchPanel .usage-more');
 const branchMoreStatus = (page: Page) => branchMore(page).locator('.usage-view-sub');
+const dayMore = (page: Page) => page.locator('#usageSessionResult .usage-more');
+const dayMoreStatus = (page: Page) => dayMore(page).locator('.usage-view-sub');
+const sessionRows = (page: Page) => page.locator('#usageSessionTable tbody tr');
+// The recorded tokens of the first session, after Work items, Tool, Repository and Turns.
+const topSessionTokens = (page: Page) => sessionRows(page).first().locator('td').nth(4);
 const turnsDetails = (page: Page) => page.locator('#usageViewFigures').getByRole('button', { name: 'Turns & sessions details', exact: true });
 const dataQuality = (page: Page) => page.locator('#usageQuality');
 const costReasons = (page: Page) => page.locator('#usageCostReasons > details > summary');
@@ -275,6 +291,48 @@ test.describe('Refreshing over shown figures (desktop)', () => {
     await expect(turns(page)).toHaveText('5');
   });
 
+  // Mutation: refresh only after a run that answered with a status.
+  test('a run that saved and then failed refreshes the figures and says why', async ({ page }) => {
+    await openDuringRun(page, FIRST, SECOND, { usage_regenerate: [{ ...ioFailure('PermissionDenied'), store: SECOND, hold: true }, { ok: RAN, store: SECOND }] });
+    await expect(turns(page)).toHaveText('5');
+    await releaseUsage(page, 0);
+    await expect(turns(page)).toHaveText('8');
+    await expect(status(page)).toHaveText(ioText('PermissionDenied'));
+    await expect(status(page)).toHaveClass(/live-connect-error/);
+    await expect(spinner(page)).toBeHidden();
+    await pressRegenerate(page);
+    await expect(status(page)).toHaveText(FINISHED);
+    await expect(status(page)).not.toHaveClass(/live-connect-error/);
+  });
+
+  // Mutation: keep the run's failure held when the refresh fails, so the next pick shows it.
+  test('a failed refresh after a failed run says only its own reason', async ({ page }) => {
+    await openDuringRun(page, FIRST, FIRST, {
+      usage_extent: [{ store: FIRST }, ioFailure('TimedOut')],
+      usage_regenerate: { ...ioFailure('PermissionDenied'), hold: true },
+    });
+    await expect(turns(page)).toHaveText('5');
+    await releaseUsage(page, 0);
+    await expect(status(page)).toHaveText(readIoText('TimedOut'));
+    await expect(status(page)).toHaveClass(/live-connect-error/);
+    await expect(turns(page)).toHaveText('5');
+    await pickUsageRange(page, '7d');
+    await expect(turns(page)).toHaveText('3');
+    await expect(status(page)).not.toHaveClass(/live-connect-error/);
+  });
+
+  // existing behaviour
+  // Mutation: refresh after every run.
+  test('a launch that read nothing refreshes nothing', async ({ page }) => {
+    await openDuringRun(page, FIRST, FIRST, { usage_regenerate: { err: { kind: 'recording-paused' }, hold: true } });
+    await expect(status(page)).toHaveText(REFRESHING);
+    await releaseUsage(page, 0);
+    await expect(status(page)).toHaveText('');
+    await expect(spinner(page)).toBeHidden();
+    await expect(turns(page)).toHaveText('5');
+    expect(await callCount(page, 'usage_extent')).toBe(1);
+  });
+
   // Mutation: commit the refresh's reply whatever the view now selects.
   test('a filter or tool picked during a refresh lands on the new figures', async ({ page }) => {
     const heldSummary: UsageScript = { usage_summary: [{ hold: true }, { repeat: true }] };
@@ -329,6 +387,40 @@ test.describe('Refreshing over shown figures (desktop)', () => {
     await expect(branchMoreStatus(page)).not.toHaveClass(/live-connect-error/);
     await expect(branchOptions(page)).toHaveText(['All branches', ...branchNames(1, 100)]);
     await expect(status(page)).not.toHaveClass(/live-connect-error/);
+  });
+
+  // Mutation: leave the earlier figures' lists registered while the new ones paint.
+  test('Show more clicked inside the repaint leaves the new list alone', async ({ page }) => {
+    await loadOnPageClock(page, {
+      usage_extent: { store: DAY_FIRST },
+      usage_regenerate: { ok: RAN, store: DAY_SECOND, hold: true },
+      usage_page: { hold: true },
+    });
+    await showUsageTab(page);
+    await expect(turns(page)).toHaveText('120');
+    await sectionsPainted(page);
+    await page.locator('#usageCostData > summary').click();
+    await page.locator('#usagePeriodTable').getByRole('button', { name: 'View sessions on Sat, Sep 12, 2026', exact: true }).click();
+    await expect(dayMoreStatus(page)).toHaveText('Showing 100 of 120 sessions.');
+    await expect(topSessionTokens(page)).toHaveText('120,000');
+    await sectionsPainted(page);
+    await page.clock.pauseAt(new Date(TODAY.getTime() + 60 * 60 * 1000));
+    await releaseUsage(page, 0);
+    await expect(turns(page)).toHaveText('121');
+    await expect(view(page)).toHaveAttribute('aria-busy', 'true');
+    await expect(dayMoreStatus(page)).toHaveText('Showing 100 of 120 sessions.');
+    await dayMore(page).getByRole('button', { name: 'Show 20 more', exact: true }).click();
+    await finishRepaint(page);
+    // Any page that click asked for lands on the repainted list.
+    await page.evaluate(() => (window as unknown as { __usageRelease: () => void }).__usageRelease());
+    await framesPainted(page);
+    await expect(dayMoreStatus(page)).toHaveText('Showing 100 of 121 sessions.');
+    await expect(sessionRows(page)).toHaveCount(100);
+    await expect(topSessionTokens(page)).toHaveText('200,000');
+    await rescript(page, { usage_page: {} });
+    await dayMore(page).getByRole('button', { name: 'Show 21 more', exact: true }).click();
+    await expect(dayMoreStatus(page)).toHaveText('All 121 sessions shown.');
+    await expect(sessionRows(page)).toHaveCount(121);
   });
 
   // Mutation: skip the check that Usage is still open when the refresh's extent answers.
@@ -417,6 +509,23 @@ test.describe('Refreshing over shown figures (desktop)', () => {
     await expect(status(page)).toHaveText(FINISHED);
   });
 
+  // Mutation: note a run that ends during the opening read only when it answered with a status.
+  test('a run that saved and then failed while Usage is opening refreshes the figures once they show', async ({ page }) => {
+    await load(page, {
+      usage_extent: { store: FIRST },
+      usage_regenerate: { ...ioFailure('PermissionDenied'), store: SECOND, hold: true },
+      usage_summary: [{ hold: true }, { repeat: true }],
+    });
+    await showUsageTab(page);
+    // The opening summary is worked out over FIRST before the run saves, so it answers FIRST's figures when released.
+    await expect.poll(() => callCount(page, 'usage_summary')).toBe(1);
+    await releaseUsage(page, 0);
+    await releaseUsage(page, 1);
+    await expect(turns(page)).toHaveText('8');
+    await expect(status(page)).toHaveText(ioText('PermissionDenied'));
+    await expect(status(page)).toHaveClass(/live-connect-error/);
+  });
+
   // Mutation: treat `usage-changed` as a read failure.
   test('an opening read whose store changed is read again from the extent', async ({ page }) => {
     await loadOnPageClock(page, {
@@ -454,12 +563,48 @@ test.describe('Refreshing over shown figures (desktop)', () => {
     await expectUsageScope(page, { range: '7d' });
   });
 
+  // Mutation: send the export without the revision of the figures, or show its refusal as a failure.
+  test('a filtered export of figures the store has moved past is refused and refreshes them', async ({ page }) => {
+    await load(page, {
+      usage_extent: [{ store: FIRST }, { store: SECOND }],
+      usage_export_turns: [CHANGED, { ok: '/home/test/turns.csv' }],
+    });
+    await showUsageTab(page);
+    await expect(turns(page)).toHaveText('5');
+    await openPricing(page, '#usageExportTurns');
+    const exportTurns = page.getByRole('button', { name: 'Export filtered Turns (CSV)', exact: true });
+    const dataStatus = page.locator('#usageDataStatus');
+    await exportTurns.click();
+    await expect(dataStatus).toHaveText('The figures are still updating. Export once they show the current filters.');
+    await expect(dataStatus).not.toHaveClass(/live-connect-error/);
+    await expect(turns(page)).toHaveText('8');
+    await exportTurns.click();
+    await expect(dataStatus).toHaveText('Saved the filtered Turns as CSV to /home/test/turns.csv.');
+    // The first store is revision 1, and the one the refusal's refresh read is revision 2.
+    expect(await usageCallsOf(page, 'usage_export_turns')).toEqual([{ query: expect.any(Object), revision: 1 }, { query: expect.any(Object), revision: 2 }]);
+  });
+
   // Mutation: show the empty notice while the run is under way.
   test('an empty store during a run waits and then shows the first figures', async ({ page }) => {
     await load(page, { usage_extent: { store: NO_TURNS }, usage_regenerate: { ok: RAN, store: FIRST, hold: true } });
     await showUsageTab(page);
     await expect(status(page)).toHaveText(WAITING);
     await releaseUsage(page, 0);
+    await expect(turns(page)).toHaveText('5');
+  });
+
+  // Mutation: show the empty notice though a run ended while the extent was on its way.
+  test('an empty store read before the run finished is read again', async ({ page }) => {
+    await load(page, {
+      usage_extent: [{ store: NO_TURNS, hold: true }, { store: FIRST }],
+      usage_regenerate: { ok: RAN, store: FIRST, hold: true },
+    });
+    await showUsageTab(page);
+    // The opening extent is worked out before the run saves, so it answers an empty store when released.
+    await expect.poll(() => callCount(page, 'usage_extent')).toBe(1);
+    await releaseUsage(page, 0);
+    await expect.poll(() => page.evaluate(() => state.usage.regenerating), 'the launch run has settled').toBe(false);
+    await releaseUsage(page, 1);
     await expect(turns(page)).toHaveText('5');
   });
 

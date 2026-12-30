@@ -173,7 +173,8 @@ export async function injectUsageReferenceEngine(page: Page) {
 //
 // The store's revision rises each time its text changes. usage_extent answers it, and usage_summary and usage_page refuse
 // another revision `usage-changed`. A `{ store: text }` on usage_regenerate sets the store when that answer is delivered,
-// so a held run commits at its release; a repeated usage_extent entry then answers the store as it stands.
+// so a held run commits at its release, and an `err` beside it is thrown after the commit, as by a run that saved and then
+// failed; a repeated usage_extent entry then answers the store as it stands.
 export type UsageAnswer = DesktopStep & { text?: string; store?: string };
 export type UsageScript = Record<string, UsageAnswer | UsageAnswer[]>;
 
@@ -200,9 +201,13 @@ export const usageAnswers = (settings: Record<string, string>): DesktopAnswers<U
   return {
     once: ['usage_summary'],
     reply: ({ cmd, args, step }) => {
-      if (cmd === 'usage_regenerate' && step?.store !== undefined && step.err === undefined) {
-        const { ok, store: saved } = step;
-        return () => { commit(saved); return structuredClone(ok); };
+      if (cmd === 'usage_regenerate' && step?.store !== undefined) {
+        const { ok, err, store: saved } = step;
+        return () => {
+          commit(saved);
+          if (err !== undefined) throw err;
+          return structuredClone(ok);
+        };
       }
       const reads = cmd === 'usage_summary' || cmd === 'usage_page';
       if (!reads && cmd !== 'usage_extent') return undefined;

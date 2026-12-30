@@ -4,7 +4,7 @@ use crate::usage::database::{open_store, STORE_FILE};
 use crate::usage::store::USAGE_FILE;
 use crate::usage::summary::{usage_summary, UsageQuery};
 use crate::usage::test_support::{
-    fixture_home, path_text, pause_recording, regenerate_into, store_text,
+    fixture_home, path_text, pause_recording, regenerate_into, store_text, stored_revision,
 };
 use rusqlite::Connection;
 use serde_json::{json, Value};
@@ -601,6 +601,34 @@ fn turns_export_refuses_a_damaged_selected_turn_before_asking_for_a_target() {
         )),
         Err(json!({ "kind": "usage-store-corrupt" }))
     );
+}
+
+// The view exports the figures it shows, so a store past their revision writes nothing. A migrated
+// store has recorded no revision, which reads as 0, so 1 is another one. Mutation: ignore `revision`.
+#[test]
+fn turns_export_for_an_earlier_revision_answers_usage_changed() {
+    let tmp = TempDir::new("turns-export-changed");
+    let data = data_holding_turns(&tmp);
+    let usage_file = data.join(USAGE_FILE);
+    drop(open_store(&data).unwrap().expect("the history migrates"));
+    let stored = stored_revision(&usage_file);
+    let other = 1;
+    assert_ne!(stored, other);
+    let locks = UsageLocks::default();
+    assert_eq!(
+        wire(export_turns(&locks, &usage_file, &q1(), other, || panic!(
+            "no dialog for another revision"
+        ))),
+        Err(json!({ "kind": "usage-changed" }))
+    );
+    let target = tmp.0.join(TURNS_EXPORT_FILE_NAME);
+    assert_eq!(
+        wire(export_turns(&locks, &usage_file, &q1(), stored, || Some(
+            target.clone()
+        ))),
+        Ok(path_text(&target))
+    );
+    assert!(target.exists());
 }
 
 #[test]
