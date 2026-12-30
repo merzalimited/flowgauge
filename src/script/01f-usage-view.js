@@ -58,7 +58,11 @@ function usageSettleViewStatus(done = '') {
 // only the last.
 function usagePaintSpinner(reading = state.usage.summary?.key !== state.usage.summaryKey) {
   const { status } = state.usage.pullRequests;
-  /** @type {HTMLElement} */ (document.getElementById('usageSpinner')).hidden = !reading && !usageRefreshStatus() && status !== 'loading' && status !== 'updating';
+  const waiting = reading || status === 'loading' || status === 'updating';
+  const behind = usageRefreshStatus() !== '';
+  const ring = /** @type {HTMLElement} */ (document.getElementById('usageSpinner'));
+  ring.hidden = !waiting && !behind;
+  ring.classList.toggle('usage-spinner-settles', !waiting && behind);
 }
 
 /** @param {boolean} busy */

@@ -17,6 +17,8 @@
   @keyframes usageSpin { to { transform: rotate(1turn); } }
   @media (prefers-reduced-motion: no-preference) {
     #usageSpinner { animation: usageSpin var(--dur-sweep) var(--ease) infinite; }
+    /* Four turns are 4.4 seconds, under the five that WCAG 2.2.2 allows beside usable content. */
+    #usageSpinner.usage-spinner-settles { animation-iteration-count: 4; }
   }
   .usage-view-head h2 { margin: 0; font-family: var(--font-display); font-size: var(--fs-2xl); }
   .usage-view-sub, .usage-view-source, .usage-view-empty { font-size: var(--fs-sm); color: var(--text-dim); }
