@@ -1,7 +1,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
-import { expectUsageScope, INDEX_HTML, installUsageStub, leaveUsageTab, pickUsageRange, pickUsageTool, releaseUsage, showUsageTab, usageCallsOf, type UsageScript } from './_helpers';
-import { handFile, load, openPricing, sectionsPainted, status, tile, TODAY, view } from './_usage-view';
+import { expectUsageScope, INDEX_HTML, installUsageStub, leaveUsageTab, pickUsageRange, pickUsageRepo, pickUsageSubview, pickUsageTool, releaseUsage, showUsageTab, usageCallsOf, type UsageScript } from './_helpers';
+import { handFile, load, openPricing, sectionsPainted, status, subviewButton, tile, TODAY, view } from './_usage-view';
 
 // REFRESHING OVER SHOWN FIGURES, desktop only: a run that reads new usage while the Usage view holds figures leaves them
 // usable, then replaces them in place (src/script/01c-usage-file.js, 01f-usage-view.js and 01g-usage-results.js). A held
@@ -14,14 +14,18 @@ import { handFile, load, openPricing, sectionsPainted, status, tile, TODAY, view
 //           30 days: 3 + 2 = 5. 7 days: 2 + 1 = 3.
 //   SECOND  FIRST, then Claude Code 09-13; Codex 08-26, 09-13.
 //           30 days: 4 + 4 = 8, Codex alone 4.
+//           7 days, both tools: Claude Code 09-10, 09-12, 09-13 = 3, Codex 09-11, 09-13 = 2, and 3 + 2 = 5.
 //   THIRD   SECOND, then Codex 09-12, 09-13, 09-14.
 //           30 days: 4 + 7 = 11. 7 days, Codex alone: 09-11, 09-13, 09-12, 09-13, 09-14 = 5.
 //           7 days, both tools: Claude Code 09-10, 09-12, 09-13 = 3, and 3 + 5 = 8.
 //   NO_CODEX  Claude Code 08-20, 09-10, 09-12, 09-13. 30 days: 4.
+//   PR_FIRST  feature/seven 09-10; main 09-11. 30 days: 2, of which feature/seven, the head of pull request 7, 1.
+//   PR_SECOND PR_FIRST, then feature/seven 09-12. 30 days: 3, of which feature/seven 2.
 
 const REFRESHING = 'Reading new usage in the background. These figures update when it finishes.';
 const FINISHED = 'The usage file finished updating.';
 const WAITING = 'The usage file is still updating. The figures will load here by themselves when it finishes. You can switch to another tab and come back.';
+const NO_USAGE_FILE = 'There is no usage file. Regenerate it to read the Claude Code, Codex and Antigravity logs on this computer.';
 const KEPT_CHANGING = 'The usage file kept changing while Usage was reading it. Try again.';
 const CHANGED = { err: { kind: 'usage-changed' } };
 const ioFailure = (error: string) => ({ err: { kind: 'io', error } });
@@ -43,6 +47,17 @@ const NO_CODEX = storeOf([claude('08-20'), claude('09-10'), claude('09-12'), cla
 const NO_TURNS = storeOf([]);
 const THIRD = storeOf([...SECOND_TURNS, codex('09-12'), codex('09-13'), codex('09-14')]);
 
+// The pull requests of the shared Turn's repository, github.com/acme/app: number 7, merged 09-13 from feature/seven.
+const PR_FIRST_TURNS = [{ day: '09-10', branch: 'feature/seven' }, { day: '09-11', branch: 'main' }];
+const PR_FIRST = storeOf(PR_FIRST_TURNS);
+const PR_SECOND = storeOf([...PR_FIRST_TURNS, { day: '09-12', branch: 'feature/seven' }]);
+const ACME_APP = { id: 'R_app', installationId: 101, nameWithOwner: 'acme/app', isPrivate: true, isArchived: false, hasIssues: true };
+const PULL_REQUESTS = {
+  repository: ACME_APP, defaultBranch: 'main', readAt: '2026-09-14T18:00:00Z',
+  pullRequests: [{ id: 'PR_seven', number: 7, title: 'Add the seventh view', state: 'MERGED', isDraft: false, createdAt: '2026-09-10T12:00:00Z',
+    closedAt: '2026-09-13T20:00:00Z', mergedAt: '2026-09-13T20:00:00Z', headRefName: 'feature/seven', headRepository: { id: 'R_app', nameWithOwner: 'acme/app' } }],
+};
+
 // The branch list pages by 100. The earlier file holds branch-011 to branch-130, and the refresh adds branch-001 to
 // branch-010 before them, so its second page starts 10 names earlier than the earlier file's.
 const branchNames = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, i) => `branch-${String(from + i).padStart(3, '0')}`);
@@ -59,6 +74,9 @@ const branchMore = (page: Page) => page.locator('#usageBranchPanel .usage-more')
 const branchMoreStatus = (page: Page) => branchMore(page).locator('.usage-view-sub');
 const callCount = async (page: Page, cmd: string) => (await usageCallsOf(page, cmd)).length;
 const rescript = (page: Page, updates: UsageScript) => page.evaluate((updates) => (window as unknown as { __desktop: { script: (u: unknown) => void } }).__desktop.script(updates), updates);
+
+// Two frames, by which time an answer already released has reached the page.
+const framesPainted = (page: Page) => page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
 
 // Opens Usage over `store` with the launch run held at index 0; its release saves `next`.
 async function openDuringRun(page: Page, store: string, next: string, script: UsageScript = {}, errors: string[] = []) {
@@ -197,7 +215,7 @@ test.describe('Refreshing over shown figures (desktop)', () => {
     await expect.poll(() => callCount(page, 'usage_extent'), 'the finished run asks for the new extent').toBe(2);
     await leaveUsageTab(page);
     await releaseUsage(page, 1);
-    await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    await framesPainted(page);
     // Leaving empties the status line, and a dropped refresh writes nothing to it.
     await expect(status(page)).toHaveText('');
     await showUsageTab(page);
@@ -340,5 +358,126 @@ test.describe('Refreshing over shown figures (desktop)', () => {
     await expect(turns(page)).toHaveText('8');
     // One summary for each opening and one for the range, and none for the late extent.
     expect(await callCount(page, 'usage_summary')).toBe(3);
+  });
+
+  // existing behaviour
+  // Mutation: judge the refresh only by its own sequence and Usage being open, not by the read it started under.
+  test('a delete during a refresh is not undone by its late answer', async ({ page }) => {
+    const errors: string[] = [];
+    await openDuringRun(page, FIRST, SECOND, {
+      usage_extent: [{ store: FIRST }, { store: SECOND }, { err: { kind: 'no-usage-file' } }],
+      usage_summary: [{}, { hold: true }],
+      usage_delete: { ok: { removed: ['usage.sqlite3'], backup: { state: 'missing' } } },
+    }, errors);
+    await expect(turns(page)).toHaveText('5');
+    await releaseUsage(page, 0);
+    await expect.poll(() => callCount(page, 'usage_summary'), 'the finished run asks for the new figures').toBe(2);
+    await openPricing(page, '#usageDeleteOpen');
+    await page.locator('#usageDeleteOpen').click();
+    await page.locator('#usageDeleteConfirm').click();
+    await expect(page.locator('#usageDeleteStatus')).toHaveText('Deleted usage.sqlite3. There was no usage.jsonl backup to keep.');
+    await expect(status(page)).toHaveText(NO_USAGE_FILE);
+    await expect(view(page).locator('#usageViewFigures')).toHaveCount(0);
+    await releaseUsage(page, 1);
+    await framesPainted(page);
+    await expect(status(page)).toHaveText(NO_USAGE_FILE);
+    await expect(spinner(page)).toBeHidden();
+    await expect(view(page).locator('#usageViewFigures')).toHaveCount(0);
+    expect(await callCount(page, 'usage_summary')).toBe(2);
+    expect(errors).toEqual([]);
+  });
+
+  // existing behaviour
+  // Mutation: drop the sequence check, so an older refresh commits after a newer one.
+  test('a newer refresh wins over an older one still on its way', async ({ page }) => {
+    await openDuringRun(page, FIRST, SECOND, {
+      usage_regenerate: [{ ok: RAN, store: SECOND, hold: true }, { ok: RAN, store: THIRD }],
+      usage_summary: [{}, { hold: true }, { repeat: true }],
+    });
+    await expect(turns(page)).toHaveText('5');
+    await releaseUsage(page, 0);
+    await expect.poll(() => callCount(page, 'usage_summary'), 'the finished run asks for the new figures').toBe(2);
+    await pressRegenerate(page);
+    await expect(turns(page)).toHaveText('11');
+    await expect(status(page)).toHaveText(FINISHED);
+    await releaseUsage(page, 1);
+    await framesPainted(page);
+    await expect(turns(page)).toHaveText('11');
+    await pickUsageRange(page, '7d');
+    await expect(turns(page)).toHaveText('8');
+    // The opening, the two refreshes and the range. The range asked at the older revision would be refused and asked again.
+    expect(await callCount(page, 'usage_summary')).toBe(4);
+  });
+
+  // existing behaviour
+  // Mutation: start the refresh with usageBeginRead, which interrupts the pull request read.
+  test('a pull request read in flight survives a refresh', async ({ page }) => {
+    await openDuringRun(page, PR_FIRST, PR_SECOND, {
+      github_session_status: { ok: { connected: true, login: 'octocat', expiresInS: 7200, expired: false } },
+      github_repositories: { ok: [ACME_APP] },
+      github_usage_pull_requests: { ok: PULL_REQUESTS, hold: true },
+    });
+    await pickUsageRepo(page, 'github.com/acme/app');
+    await pickUsageSubview(page, 'Delivery & PRs');
+    await expect(turns(page)).toHaveText('2');
+    await page.locator('#usagePrLoad').click();
+    await expect.poll(() => callCount(page, 'github_usage_pull_requests'), 'the pull requests are being read').toBe(1);
+    await releaseUsage(page, 0);
+    await expect(turns(page)).toHaveText('3');
+    await expect(status(page)).toHaveText(FINISHED);
+    await expect(page.locator('#usagePrStatus')).toHaveText('Reading pull requests…');
+    await releaseUsage(page, 1);
+    await expect(page.locator('#usagePrFreshness')).toHaveText('1 PR synced');
+    const row = page.locator('#usagePullRequestTable tr[data-usage-pr-row]');
+    await expect(row).toHaveCount(1);
+    await expect(row.getByRole('rowheader')).toContainText('Add the seventh view');
+    // The Turns column, after Merged, Tools and Cycle time.
+    await expect(row.locator('td').nth(3)).toHaveText('2');
+    expect(await callCount(page, 'github_usage_pull_requests')).toBe(1);
+  });
+
+  // existing behaviour
+  // Mutation: read again from the extent without counting the pauses.
+  test('a store that keeps changing under a refresh keeps the figures and says why', async ({ page }) => {
+    await loadOnPageClock(page, {
+      usage_extent: { store: FIRST },
+      usage_regenerate: { ok: RAN, store: SECOND, hold: true },
+      usage_summary: [{}, { ...CHANGED, repeat: true }],
+    });
+    await showUsageTab(page);
+    await expect(turns(page)).toHaveText('5');
+    await releaseUsage(page, 0);
+    await expect.poll(() => callCount(page, 'usage_summary'), 'the finished run asks for the new figures').toBeGreaterThan(1);
+    await expect(status(page)).toHaveText(REFRESHING);
+    await expect(status(page)).not.toHaveClass(/live-connect-error/);
+    // The whole budget: 150 pauses of 2 seconds.
+    await page.clock.runFor(300_000);
+    await expect(status(page)).toHaveText(KEPT_CHANGING);
+    await expect(status(page)).toHaveClass(/live-connect-error/);
+    await expect(spinner(page)).toBeHidden();
+    await expect(turns(page)).toHaveText('5');
+  });
+
+  // existing behaviour
+  // Mutation: set the Activity & Details sub-view on every press.
+  test('Regenerate over shown figures keeps the sub-view the reader is on', async ({ page }) => {
+    await load(page, { usage_extent: { store: FIRST }, usage_regenerate: [{ ok: RAN, store: FIRST }, { ok: RAN, store: SECOND }] });
+    const expectDelivery = async () => {
+      await expect(subviewButton(page, 'Delivery & PRs')).toHaveAttribute('aria-pressed', 'true');
+      await expect(subviewButton(page, 'Activity & Details')).toHaveAttribute('aria-pressed', 'false');
+      await expect(page.locator('#usagePrCostCard')).toBeVisible();
+      await expect(page.locator('#usageSessionCard')).toBeHidden();
+    };
+    await showUsageTab(page);
+    await expect(turns(page)).toHaveText('5');
+    await pickUsageSubview(page, 'Delivery & PRs');
+    await pressRegenerate(page);
+    await expect(turns(page)).toHaveText('8');
+    await expectDelivery();
+    // A refresh in place does not mount the sub-views again, so the one the press left kept shows on the next opening.
+    await leaveUsageTab(page);
+    await showUsageTab(page);
+    await expect(turns(page)).toHaveText('8');
+    await expectDelivery();
   });
 });
