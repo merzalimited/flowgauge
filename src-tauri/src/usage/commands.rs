@@ -241,6 +241,7 @@ fn usage_export_to<R: tauri::Runtime>(
 fn usage_export_turns_to<R: tauri::Runtime>(
     app: &AppHandle<R>,
     query: &UsageQuery,
+    revision: u64,
     ask: impl FnOnce(&str) -> Option<FilePath>,
 ) -> Result<String, UsageFailure> {
     let store = app
@@ -248,9 +249,13 @@ fn usage_export_turns_to<R: tauri::Runtime>(
         .app_data_dir()
         .map_err(tauri_error)?
         .join(USAGE_FILE);
-    export_turns(&app.state::<UsageState>().locks, &store, query, || {
-        chosen_target(ask(TURNS_EXPORT_FILE_NAME))
-    })
+    export_turns(
+        &app.state::<UsageState>().locks,
+        &store,
+        query,
+        revision,
+        || chosen_target(ask(TURNS_EXPORT_FILE_NAME)),
+    )
 }
 
 // The save dialog is opened from Rust, so no capability grants the webview the dialog plugin's
@@ -266,11 +271,16 @@ pub async fn usage_export(app: AppHandle) -> Result<String, UsageFailure> {
     .map_err(tauri_error)?
 }
 
-// The Turns the view's figures count for `query`, as CSV, through the same save dialog.
+// The Turns the view's figures count for `query`, as CSV, through the same save dialog, while the
+// store is still at `revision`, the one those figures were read at.
 #[tauri::command]
-pub async fn usage_export_turns(app: AppHandle, query: UsageQuery) -> Result<String, UsageFailure> {
+pub async fn usage_export_turns(
+    app: AppHandle,
+    query: UsageQuery,
+    revision: u64,
+) -> Result<String, UsageFailure> {
     tauri::async_runtime::spawn_blocking(move || {
-        usage_export_turns_to(&app, &query, |name| {
+        usage_export_turns_to(&app, &query, revision, |name| {
             app.dialog().file().set_file_name(name).blocking_save_file()
         })
     })

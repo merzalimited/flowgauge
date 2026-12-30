@@ -1,6 +1,6 @@
 use super::database::{
-    camel_case, open_store_excluding_reads, write_usage_jsonl, DELETED_FILE, DELETE_ENDED_FILE,
-    MARKER_FILE, STORE_FILE, TURN_COLUMNS,
+    camel_case, open_store_excluding_reads, stored_revision, write_usage_jsonl, DELETED_FILE,
+    DELETE_ENDED_FILE, MARKER_FILE, STORE_FILE, TURN_COLUMNS,
 };
 use super::failure::UsageFailure;
 use super::store::{INDEX_FILE, USAGE_FILE};
@@ -39,18 +39,23 @@ pub(super) fn export(
     export_content(locks, usage_file, |_| Ok(Content::UsageFile), choose_target)
 }
 
-// Writes the Turns the view's figures count for `query` as CSV to the path the chooser returns; an
-// empty selection is refused before the chooser is asked.
+// Writes the Turns the view's figures count for `query` as CSV to the path the chooser returns. A
+// store no longer at `revision`, the one those figures were read at, and an empty selection are each
+// refused before the chooser is asked.
 pub(super) fn export_turns(
     locks: &UsageLocks,
     usage_file: &Path,
     query: &UsageQuery,
+    revision: u64,
     choose_target: impl FnOnce() -> Option<PathBuf>,
 ) -> Result<String, UsageFailure> {
     export_content(
         locks,
         usage_file,
         |conn| {
+            if stored_revision(conn)? != revision {
+                return Err(UsageFailure::UsageChanged);
+            }
             let rows = selected_rows(conn, query)?;
             if rows.is_empty() {
                 return Err(UsageFailure::NothingSelected);

@@ -404,7 +404,7 @@ pub(super) fn stored_recording(conn: &Connection) -> Result<RecordingState, Usag
 
 // How many saves changed a figure, 0 in a store that has not recorded one. Any value but plain digits
 // within the page's exact integers was not written by this app.
-fn stored_revision(conn: &Connection) -> Result<u64, UsageFailure> {
+pub(super) fn stored_revision(conn: &Connection) -> Result<u64, UsageFailure> {
     let Some(value) = meta(conn, "revision")? else {
         return Ok(0);
     };

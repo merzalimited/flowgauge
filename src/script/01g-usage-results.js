@@ -375,6 +375,11 @@ async function usageReadAndMount(id, timing) {
       timing.outcome = 'empty';
       return waiting();
     }
+    // A run that ended after this extent was read may have saved the first Turns.
+    if (state.usage.refreshDue) {
+      state.usage.refreshDue = false;
+      return usageReadAndMount(id, timing);
+    }
     const { refreshFailure } = state.usage;
     state.usage.refreshFailure = null;
     if (refreshFailure) return usageShowFailure(refreshFailure.failure, true);
@@ -451,8 +456,8 @@ async function usageFirstRead(id, timing) {
 // Counts the refreshes, so a newer one drops those before it.
 let usageRefreshSeq = 0;
 
-// Reads the shown figures again behind them, after a run saved or the store answered `usage-changed`. They keep their extent,
-// filters and pages until the new summary answers, then all of it is replaced together; an unchanged store changes nothing.
+// Reads the shown figures again behind them, after a run read the logs or the store answered `usage-changed`. They keep their
+// extent, filters and pages until the new summary answers, then all of it is replaced together; an unchanged store changes nothing.
 // A store that changes again, or a selection changed meanwhile, starts over from the extent, the first after a pause of the
 // same budget a busy store has. A newer refresh, a new read (a delete ends in one), figures gone or a close drops it.
 // Resolves to the id of the read whose figures it settled, or null.
@@ -504,10 +509,11 @@ async function usageRefreshFigures() {
   }
 }
 
-// A refresh that failed leaves the figures and says why in the status line, unless they do not answer the selection.
+// A refresh that failed leaves the figures and says why in the status line, or in their place when they do not answer the
+// selection. Its own reason is the only one shown, so the failure of the run before it is dropped.
 /** @param {unknown} failure @returns {null} */
 function usageRefreshFailed(failure) {
-  state.usage.refreshing = false;
+  Object.assign(state.usage, { refreshing: false, refreshFailure: null });
   if (usageSelectionAnswered()) {
     usageSetViewStatus(usageFailureText(failure, false), true);
     usagePaintSpinner(false);
@@ -3659,6 +3665,8 @@ function usagePaintSummary() {
   if (usagePlace) usageNotePlace();
   const waterfall = usageWaterfallSnapshot();
   const comparison = usagePrepareComparison(summary);
+  // Each section registers its own list as it paints, so until then an earlier list's Show more asks nothing.
+  usageMoreLists.clear();
   usageFillBranches(summary.branches);
   const total = usage.total;
   // The narrowest active filter is named: branch, then repository, then tool.

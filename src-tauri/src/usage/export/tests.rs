@@ -416,7 +416,7 @@ fn turns_export_writes_exactly_the_turns_the_view_selects() {
     fs::create_dir_all(&chosen).unwrap();
     let target = chosen.join(TURNS_EXPORT_FILE_NAME);
     let export_to_target = |query: &UsageQuery| {
-        wire(export_turns(&locks, &usage_file, query, || {
+        wire(export_turns(&locks, &usage_file, query, 0, || {
             Some(target.clone())
         }))
     };
@@ -506,6 +506,7 @@ fn turns_export_neutralises_formula_cells() {
             &UsageLocks::default(),
             &data.join(USAGE_FILE),
             &q4,
+            0,
             || Some(target.clone())
         )),
         Ok(path_text(&target))
@@ -568,6 +569,7 @@ fn turns_export_with_nothing_selected_writes_nothing_and_never_asks_for_a_target
             &UsageLocks::default(),
             &data.join(USAGE_FILE),
             &acme_app_by("antigravity"),
+            0,
             || panic!("no dialog for an empty selection")
         )),
         Err(json!({ "kind": "nothing-selected" }))
@@ -597,6 +599,7 @@ fn turns_export_refuses_a_damaged_selected_turn_before_asking_for_a_target() {
             &UsageLocks::default(),
             &data.join(USAGE_FILE),
             &q1(),
+            0,
             || panic!("no dialog for a damaged selection")
         )),
         Err(json!({ "kind": "usage-store-corrupt" }))
@@ -641,6 +644,7 @@ fn turns_export_refuses_an_app_owned_target() {
             &UsageLocks::default(),
             &data.join(USAGE_FILE),
             &q1(),
+            0,
             || Some(reserved.clone())
         )),
         Err(json!({ "kind": "export-target-reserved" }))

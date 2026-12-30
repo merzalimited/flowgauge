@@ -2202,7 +2202,7 @@ fn a_cancelled_full_export_writes_nothing() {
 fn a_cancelled_turns_export_writes_nothing() {
     let (_tmp, data, chosen, app) = export_app();
     let asked = std::cell::Cell::new(false);
-    let result = usage_export_turns_to(app.handle(), &legacy_turns_query(), |_| {
+    let result = usage_export_turns_to(app.handle(), &legacy_turns_query(), 0, |_| {
         asked.set(true);
         None
     });
@@ -2242,7 +2242,7 @@ fn the_turns_export_writes_only_to_the_picked_path() {
     let (_tmp, data, chosen, app) = export_app();
     let picked = chosen.join("picked.csv");
     let asked_name = std::cell::RefCell::new(String::new());
-    let result = usage_export_turns_to(app.handle(), &legacy_turns_query(), |name| {
+    let result = usage_export_turns_to(app.handle(), &legacy_turns_query(), 0, |name| {
         *asked_name.borrow_mut() = name.to_string();
         Some(FilePath::Path(picked.clone()))
     });

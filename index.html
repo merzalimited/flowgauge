@@ -16017,9 +16017,9 @@ async function usageExportOutcome(ask) {
 
 const usageExport = () => usageExportOutcome(() => /** @type {TauriInvoke} */ (tauriInvoke())('usage_export'));
 
-// The Turns the Usage view's query selects, saved as CSV.
-/** @param {unknown} query */
-const usageExportTurns = (query) => usageExportOutcome(() => /** @type {TauriInvoke} */ (tauriInvoke())('usage_export_turns', { query }));
+// The Turns the Usage view's query selects, saved as CSV while the store is still at the figures' `revision`.
+/** @param {unknown} query @param {number} revision */
+const usageExportTurns = (query, revision) => usageExportOutcome(() => /** @type {TauriInvoke} */ (tauriInvoke())('usage_export_turns', { query, revision }));
 
 // ── Delete usage data: Pricing & data, a confirm step, then usage_delete once ──
 let usageDeleteRunning = false;
@@ -17232,6 +17232,7 @@ const USAGE_WAITING = 'The usage file is still updating. The figures will load h
 const USAGE_WAIT_DONE = 'The usage file finished updating.';
 const USAGE_REFRESHING = 'Reading new usage in the background. These figures update when it finishes.';
 const USAGE_WAIT_TOO_LONG = 'The usage file is still updating after 5 minutes. Try again to keep waiting, or switch to another tab and come back later.';
+const USAGE_EXPORT_UPDATING = 'The figures are still updating. Export once they show the current filters.';
 const USAGE_WAIT_POLL_MS = 2000;
 const USAGE_WAIT_POLLS = 150;
 const USAGE_PR_AUTO_KEY = 'flowDash.usagePrAutoRefresh';
@@ -17567,25 +17568,30 @@ async function usageViewRegenerate() {
   usageNoteAllowanceSkipped(await usageLoad(), outcome.status);
 }
 
-// What a run that no opening waits for means to the view as it now stands: shown figures are read again in place, or keep
-// their place under the failure; an empty file that waited for the run is read again; and an opening read still on its way
-// may have read the file before the run saved, so its figures are read again once they show. Resolves to the id of the
-// read whose figures it settled, or null.
+// The kinds that refuse a run before it reads any log, so it saved nothing.
+const USAGE_UNREAD_RUN_KINDS = /** @type {ReadonlySet<unknown>} */ (new Set(['not-started', 'delete-in-force', 'recording-paused', 'busy']));
+
+// What a run that no opening waits for means to the view as it now stands. A run that read the logs may have saved even
+// where it then failed, so shown figures are read again in place, and its failure shows once they are; a run refused
+// before reading leaves them and only settles the status. An empty file that waited for the run is read again. An opening
+// read still on its way may have read the file before the run saved, so the file is read again once that read answers.
+// Resolves to the id of the read whose figures it settled, or null.
 /** @param {Awaited<ReturnType<typeof usageRegenerate>>} outcome @returns {Promise<number|null>} */
 async function usageRunEnded(outcome) {
   const { open, extent } = state.usage;
   if (!open) return null;
-  const saved = 'status' in outcome;
+  const error = 'error' in outcome ? /** @type {LiveFailure|null|undefined} */ (outcome.error) : null;
+  const readLogs = !USAGE_UNREAD_RUN_KINDS.has(error?.kind);
   const waited = !usageFiguresShown();
   if (waited && !(extent && usageExtentEmpty(extent))) {
-    if (saved) state.usage.refreshDue = true;
+    if (readLogs) state.usage.refreshDue = true;
     return null;
   }
   // usageRegenerate leaves these two out of refreshFailure, because a read still polling must not end on them.
   if ('unavailable' in outcome) state.usage.refreshFailure = { failure: { kind: 'unavailable' } };
-  else if ('error' in outcome && /** @type {LiveFailure|null|undefined} */ (outcome.error)?.kind === 'busy') state.usage.refreshFailure = { failure: outcome.error };
+  else if (error?.kind === 'busy') state.usage.refreshFailure = { failure: error };
   if (waited) return usageLoad();
-  if (saved) return usageRefreshFigures();
+  if (readLogs) return usageRefreshFigures();
   usageSettleViewStatus();
   return null;
 }
@@ -18608,10 +18614,17 @@ function usageViewSection() {
   /** @type {HTMLElement} */ (section.querySelector('#usageExportTurns')).addEventListener('click', async () => {
     const held = state.usage.summary;
     if (!held || held.key !== state.usage.summaryKey) {
-      reportAction('The figures are still updating. Export once they show the current filters.', false);
+      reportAction(USAGE_EXPORT_UPDATING, false);
       return;
     }
-    reportAction(...usageExportMessage(await usageExportTurns(held.query), 'the filtered Turns as CSV'));
+    const outcome = await usageExportTurns(held.query, held.revision);
+    if (!usageStoreChanged(outcome.error)) {
+      reportAction(...usageExportMessage(outcome, 'the filtered Turns as CSV'));
+      return;
+    }
+    // The store has moved past the figures, so nothing was written and they are read again, unless they are gone.
+    reportAction(USAGE_EXPORT_UPDATING, false);
+    if (usageFiguresShown()) usageRefreshFigures();
   });
   /** @type {HTMLElement} */ (section.querySelector('#usageTelemetrySnippet')).textContent = USAGE_TELEMETRY_SNIPPET;
   /** @type {HTMLButtonElement} */ (section.querySelector('#usageTelemetryCopyBtn')).addEventListener('click', () => usageCopyTelemetrySnippet());
@@ -19175,6 +19188,11 @@ async function usageReadAndMount(id, timing) {
       timing.outcome = 'empty';
       return waiting();
     }
+    // A run that ended after this extent was read may have saved the first Turns.
+    if (state.usage.refreshDue) {
+      state.usage.refreshDue = false;
+      return usageReadAndMount(id, timing);
+    }
     const { refreshFailure } = state.usage;
     state.usage.refreshFailure = null;
     if (refreshFailure) return usageShowFailure(refreshFailure.failure, true);
@@ -19251,8 +19269,8 @@ async function usageFirstRead(id, timing) {
 // Counts the refreshes, so a newer one drops those before it.
 let usageRefreshSeq = 0;
 
-// Reads the shown figures again behind them, after a run saved or the store answered `usage-changed`. They keep their extent,
-// filters and pages until the new summary answers, then all of it is replaced together; an unchanged store changes nothing.
+// Reads the shown figures again behind them, after a run read the logs or the store answered `usage-changed`. They keep their
+// extent, filters and pages until the new summary answers, then all of it is replaced together; an unchanged store changes nothing.
 // A store that changes again, or a selection changed meanwhile, starts over from the extent, the first after a pause of the
 // same budget a busy store has. A newer refresh, a new read (a delete ends in one), figures gone or a close drops it.
 // Resolves to the id of the read whose figures it settled, or null.
@@ -19304,10 +19322,11 @@ async function usageRefreshFigures() {
   }
 }
 
-// A refresh that failed leaves the figures and says why in the status line, unless they do not answer the selection.
+// A refresh that failed leaves the figures and says why in the status line, or in their place when they do not answer the
+// selection. Its own reason is the only one shown, so the failure of the run before it is dropped.
 /** @param {unknown} failure @returns {null} */
 function usageRefreshFailed(failure) {
-  state.usage.refreshing = false;
+  Object.assign(state.usage, { refreshing: false, refreshFailure: null });
   if (usageSelectionAnswered()) {
     usageSetViewStatus(usageFailureText(failure, false), true);
     usagePaintSpinner(false);
@@ -22459,6 +22478,8 @@ function usagePaintSummary() {
   if (usagePlace) usageNotePlace();
   const waterfall = usageWaterfallSnapshot();
   const comparison = usagePrepareComparison(summary);
+  // Each section registers its own list as it paints, so until then an earlier list's Show more asks nothing.
+  usageMoreLists.clear();
   usageFillBranches(summary.branches);
   const total = usage.total;
   // The narrowest active filter is named: branch, then repository, then tool.

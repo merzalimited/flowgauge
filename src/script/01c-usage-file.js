@@ -278,9 +278,9 @@ async function usageExportOutcome(ask) {
 
 const usageExport = () => usageExportOutcome(() => /** @type {TauriInvoke} */ (tauriInvoke())('usage_export'));
 
-// The Turns the Usage view's query selects, saved as CSV.
-/** @param {unknown} query */
-const usageExportTurns = (query) => usageExportOutcome(() => /** @type {TauriInvoke} */ (tauriInvoke())('usage_export_turns', { query }));
+// The Turns the Usage view's query selects, saved as CSV while the store is still at the figures' `revision`.
+/** @param {unknown} query @param {number} revision */
+const usageExportTurns = (query, revision) => usageExportOutcome(() => /** @type {TauriInvoke} */ (tauriInvoke())('usage_export_turns', { query, revision }));
 
 // ── Delete usage data: Pricing & data, a confirm step, then usage_delete once ──
 let usageDeleteRunning = false;
