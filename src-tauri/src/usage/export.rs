@@ -1,17 +1,16 @@
 use super::database::{
-    camel_case, open_store, write_usage_jsonl, DELETED_FILE, DELETE_ENDED_FILE, MARKER_FILE,
-    STORE_FILE, TURN_COLUMNS,
+    camel_case, open_store_excluding_reads, stored_revision, write_usage_jsonl, DELETED_FILE,
+    DELETE_ENDED_FILE, MARKER_FILE, STORE_FILE, TURN_COLUMNS,
 };
 use super::failure::UsageFailure;
 use super::store::{INDEX_FILE, USAGE_FILE};
 use super::summary::{selected_rows, UsageQuery};
-use super::{io_error, single_flight, UsageRow};
+use super::{io_error, single_flight, UsageLocks, UsageRow};
 
 use std::ffi::OsStr;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, BufWriter, Write};
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
 
 use crate::telemetry::SPOOL_FILE;
 use rusqlite::Connection;
@@ -33,25 +32,30 @@ enum Content {
 
 // Writes the store in the usage file's format to the path the chooser returns.
 pub(super) fn export(
-    lock: &Mutex<()>,
+    locks: &UsageLocks,
     usage_file: &Path,
     choose_target: impl FnOnce() -> Option<PathBuf>,
 ) -> Result<String, UsageFailure> {
-    export_content(lock, usage_file, |_| Ok(Content::UsageFile), choose_target)
+    export_content(locks, usage_file, |_| Ok(Content::UsageFile), choose_target)
 }
 
-// Writes the Turns the view's figures count for `query` as CSV to the path the chooser returns; an
-// empty selection is refused before the chooser is asked.
+// Writes the Turns the view's figures count for `query` as CSV to the path the chooser returns. A
+// store no longer at `revision`, the one those figures were read at, and an empty selection are each
+// refused before the chooser is asked.
 pub(super) fn export_turns(
-    lock: &Mutex<()>,
+    locks: &UsageLocks,
     usage_file: &Path,
     query: &UsageQuery,
+    revision: u64,
     choose_target: impl FnOnce() -> Option<PathBuf>,
 ) -> Result<String, UsageFailure> {
     export_content(
-        lock,
+        locks,
         usage_file,
         |conn| {
+            if stored_revision(conn)? != revision {
+                return Err(UsageFailure::UsageChanged);
+            }
             let rows = selected_rows(conn, query)?;
             if rows.is_empty() {
                 return Err(UsageFailure::NothingSelected);
@@ -64,20 +68,21 @@ pub(super) fn export_turns(
 
 // Writes `content` to the path the chooser returns; the chooser is not asked when there is no store
 // or `content` fails. The store is the one in the usage file's folder, migrated first if its
-// history is pending. It shares regenerate's single-flight lock, so it never exports the store a
-// running regenerate is changing. A target among the app data folder's own files is refused, and
-// the export reaches the target only whole, so a failed export leaves it as it was.
+// history is pending. It holds the writer, so it never exports the store a running regenerate is
+// changing. A target among the app data folder's own files is refused, and the export reaches the
+// target only whole, so a failed export leaves it as it was.
 fn export_content(
-    lock: &Mutex<()>,
+    locks: &UsageLocks,
     usage_file: &Path,
     content: impl FnOnce(&Connection) -> Result<Content, UsageFailure>,
     choose_target: impl FnOnce() -> Option<PathBuf>,
 ) -> Result<String, UsageFailure> {
-    single_flight(lock, || {
+    single_flight(&locks.writer, || {
         let data_dir = usage_file
             .parent()
             .expect("the usage file sits in the data folder");
-        let store = open_store(data_dir)?.ok_or(UsageFailure::NoUsageFile)?;
+        let store = open_store_excluding_reads(&locks.access, data_dir, false)?
+            .ok_or(UsageFailure::NoUsageFile)?;
         let content = content(&store.conn)?;
         let target = choose_target().ok_or(UsageFailure::Cancelled)?;
         let (Some(folder), Some(name)) = (target.parent(), target.file_name()) else {

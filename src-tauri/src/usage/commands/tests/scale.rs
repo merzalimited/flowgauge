@@ -10,8 +10,10 @@ use crate::usage::database::{create_store, save, StoreUpdate};
 use crate::usage::repositories::RepositoryRule;
 use crate::usage::store::USAGE_FILE;
 use crate::usage::summary::UsageQuery;
+use crate::usage::test_support::stored_revision;
 use crate::usage::{
-    AllowanceKind, AllowanceRuntime, OutputSource, RowKind, Thread, UsageRow, WeeklyAllowance,
+    AllowanceKind, AllowanceRuntime, OutputSource, RowKind, Thread, UsageLocks, UsageRow,
+    WeeklyAllowance,
 };
 use serde_json::{json, Value};
 
@@ -163,11 +165,12 @@ fn query_of(json: Value) -> UsageQuery {
 #[ignore = "1.2M-Turn scale test: slow, run it explicitly"]
 fn a_store_of_1_2_million_turns_opens_under_one_megabyte_with_exact_figures_and_pages() {
     let (_tmp, file) = scale_store();
-    let lock = Mutex::new(());
+    let locks = UsageLocks::default();
     let last_read = Mutex::new(None);
-    let extent = extent_measured(&lock, &file, 1, &last_read).unwrap();
+    let revision = stored_revision(&file);
+    let extent = extent_measured(&locks, &file, Some(1), &last_read).unwrap();
     let query = query_of(scale_query_json());
-    let summary = summary_measured(&lock, &file, &query, Some(1), &last_read).unwrap();
+    let summary = summary_measured(&locks, &file, &query, revision, Some(1), &last_read).unwrap();
     assert!(
         extent.len() + summary.len() < 1_000_000,
         "the open answered {} + {} bytes",
@@ -178,11 +181,13 @@ fn a_store_of_1_2_million_turns_opens_under_one_megabyte_with_exact_figures_and_
 
     // Day 0 is 2026-12-01 = 1,796,083,200 s (20,788 days after the epoch); the last Turn is day 399
     // (2028-01-04) at (2,999 * 28) s = 83,972 s into it, so 1,796,083,200 + 399 * 86,400 + 83,972.
-    // The first reading is day 0 at noon, 43,200 s in; the last is day 399 at noon.
+    // The first reading is day 0 at noon, 43,200 s in; the last is day 399 at noon. The store is
+    // saved in 1,200,000 / 120,000 = 10 chunks of new Turns, a revision each.
     let extent: Value = serde_json::from_str(&extent).unwrap();
     assert_eq!(
         extent,
         json!({
+            "revision": 10,
             "displayName": null,
             "turns": 1_200_000,
             "allowanceByRuntime": [["codex", 400]],
@@ -244,7 +249,7 @@ fn a_store_of_1_2_million_turns_opens_under_one_megabyte_with_exact_figures_and_
     assert_eq!(summary["branches"]["pickedHasUsage"], Value::Null);
 
     let page = |query: &UsageQuery, list: Value, offset: u32| {
-        page_answer(&lock, &file, query, list, offset).unwrap()
+        page_answer(&locks, &file, query, list, offset, revision).unwrap()
     };
     let branches_page = |search: &str, offset: u32| {
         page(

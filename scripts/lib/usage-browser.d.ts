@@ -9,6 +9,8 @@ interface UsageState {
   unreadable: unknown;
   firstRead: 'idle'|'wanted'|'asked';
   regenerating: boolean;
+  refreshing: boolean;
+  refreshDue: boolean;
   run: {fileLine: string; folderLines: string[]; message: string; isError: boolean};
   refreshFailure: { failure: unknown }|null;
   range: UsageRange;
@@ -41,9 +43,9 @@ interface UsageState {
       cancel: Promise<unknown>|null; outstanding: boolean}|null;
   };
 }
-// The decoded usage_summary answer the figures paint from, under the key of the query it answers and with the inventory
-// that query named.
-type UsageSummary = ReturnType<typeof usageReceiveSummary> & {key: string; query: UsageSummaryQuery; inventory: UsageSummaryInventory};
+// The decoded usage_summary answer the figures paint from, under the key of the query it answers, with the inventory that
+// query named and the store revision it was answered at.
+type UsageSummary = ReturnType<typeof usageReceiveSummary> & {key: string; query: UsageSummaryQuery; inventory: UsageSummaryInventory; revision: number};
 interface UsageChartItem {
   dataIndex: number;
   datasetIndex: number;
@@ -51,11 +53,13 @@ interface UsageChartItem {
   parsed: {x: number; y: number};
 }
 // What usage_extent answers of the whole store (src-tauri/src/usage/summary.rs): its Turn count and first and last instants,
-// its allowance readings per runtime and their instants, and the names its filters list.
+// its allowance readings per runtime and their instants, the names its filters list, and the revision that rises when a save
+// changes a figure.
 interface UsageExtent {
   displayName: string|null; turns: number; allowanceByRuntime: [string, number][];
   firstMs: number|null; lastMs: number|null; allowanceFirstMs: number|null; allowanceLastMs: number|null;
   runtimes: string[]; repositories: string[]; unattributedRepository: boolean;
+  revision: number;
 }
 // The selection usage_summary adds up (src-tauri/src/usage/summary.rs). Dates are local YYYY-MM-DD; `zone` holds the local
 // offset from each instant on, and pull requests and work items are the page's own lists, which the answer names by index.

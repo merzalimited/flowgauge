@@ -323,7 +323,7 @@ test('a wrong or missing argument name is reported by command and name', () => {
     assert.match(misnamed[0], name);
   }
   // An optional parameter may be left out, and the app handle is the desktop app's own to supply.
-  for (const call of ["invoke('jira_boards', { site })", "invoke('usage_summary', { open, query })"]) {
+  for (const call of ["invoke('jira_boards', { site })", "invoke('usage_summary', { open, query, revision })"]) {
     const { compared, misnamed } = scan(call);
     assert.equal(compared, 1, `${call}: its argument names were not compared`);
     assert.deepEqual(misnamed, [], call);

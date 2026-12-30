@@ -6,13 +6,13 @@
 
 use super::database::{DELETED_FILE, MARKER_FILE, STORE_FILE};
 use super::failure::UsageFailure;
-use super::single_flight;
 use super::store::USAGE_FILE;
+use super::{held_or_busy, single_flight, UsageLocks};
 
 use std::fs;
 use std::io;
 use std::path::Path;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
 use crate::jira_credentials::establish_restore_block;
 use crate::telemetry::{TelemetryListener, SPOOL_FILE};
@@ -35,26 +35,28 @@ pub enum Backup {
 }
 
 pub(crate) fn delete_usage_data(
-    lock: &Mutex<()>,
+    locks: &UsageLocks,
     data_dir: &Path,
     telemetry: &Arc<TelemetryListener>,
 ) -> Result<UsageDeleted, UsageFailure> {
-    delete_usage_data_with(lock, data_dir, telemetry, |path| fs::remove_file(path))
+    delete_usage_data_with(locks, data_dir, telemetry, |path| fs::remove_file(path))
 }
 
-// `remove` removes one regular file, a test seam. A backup path with no regular
+// `remove` removes one regular file, a test seam. A running scan or read refuses the delete as busy
+// before anything changes, and none starts until it ends. A backup path with no regular
 // `usage-migrated.json` refuses before anything changes, since a missing store would let the next
 // Regenerate migrate `usage.jsonl` again, and so does a `usage-deleted` that cannot be written and
 // synced, since the delete would then go unrecorded. The listener is closed before any removal and
 // left closed after it, success or failure: only a successful Press of Regenerate starts it again, so
 // nothing appends to the spool path this run examined.
 pub(crate) fn delete_usage_data_with(
-    lock: &Mutex<()>,
+    locks: &UsageLocks,
     data_dir: &Path,
     telemetry: &Arc<TelemetryListener>,
     remove: impl Fn(&Path) -> io::Result<()>,
 ) -> Result<UsageDeleted, UsageFailure> {
-    single_flight(lock, || {
+    single_flight(&locks.writer, || {
+        let _excluding_reads = held_or_busy(locks.access.try_write())?;
         let backup = backup(&data_dir.join(USAGE_FILE));
         let marked = fs::symlink_metadata(data_dir.join(MARKER_FILE))
             .is_ok_and(|metadata| metadata.is_file());

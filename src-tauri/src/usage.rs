@@ -125,7 +125,7 @@ pub(crate) use delete::{delete_usage_data, delete_usage_data_with};
 pub(crate) use test_support::ready_store;
 pub(crate) use view_readable::MAX_VIEW_COUNT;
 
-use std::sync::{Mutex, TryLockError};
+use std::sync::{Mutex, RwLock, TryLockError, TryLockResult};
 use std::{cmp::Ordering, io};
 
 use failure::UsageFailure;
@@ -406,17 +406,31 @@ fn jsonl_lines(bytes: &[u8]) -> impl Iterator<Item = &[u8]> {
         .filter(|line| !line.trim_ascii().is_empty())
 }
 
+// The store's locks. `writer` is held for the whole of a regenerate, export, Recording command or
+// delete, so only one of them runs. A read shares `access`, which a delete and a migration hold
+// exclusively, so a read answers beside a scan and never beside either of those. `writer` is always
+// taken before `access`: a read releases `access` before it tries `writer`.
+#[derive(Default)]
+pub(crate) struct UsageLocks {
+    writer: Mutex<()>,
+    access: RwLock<()>,
+}
+
 fn single_flight<T>(
     lock: &Mutex<()>,
     run: impl FnOnce() -> Result<T, UsageFailure>,
 ) -> Result<T, UsageFailure> {
-    let _running = match lock.try_lock() {
-        Ok(guard) => guard,
-        Err(TryLockError::WouldBlock) => return Err(UsageFailure::Busy),
-        // A run that panicked holds nothing a later run depends on.
-        Err(TryLockError::Poisoned(poisoned)) => poisoned.into_inner(),
-    };
+    let _running = held_or_busy(lock.try_lock())?;
     run()
+}
+
+fn held_or_busy<G>(attempt: TryLockResult<G>) -> Result<G, UsageFailure> {
+    match attempt {
+        Ok(guard) => Ok(guard),
+        Err(TryLockError::WouldBlock) => Err(UsageFailure::Busy),
+        // A run that panicked holds nothing a later run depends on.
+        Err(TryLockError::Poisoned(poisoned)) => Ok(poisoned.into_inner()),
+    }
 }
 
 fn io_error(error: io::Error) -> UsageFailure {

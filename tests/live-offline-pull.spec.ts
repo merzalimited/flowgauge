@@ -548,7 +548,7 @@ async function installUsageStore(page: Page, store: string) {
     const invoke = w.__TAURI__.core.invoke;
     const engine = () => (w.__usageEngine ??= w.usageReferenceEngine());
     w.__TAURI__.core.invoke = (cmd: string, args: any) => {
-      if (cmd === 'usage_extent') return invoke(cmd, args).then(() => engine().extent(store));
+      if (cmd === 'usage_extent') return invoke(cmd, args).then(() => ({ ...engine().extent(store), revision: 0 }));
       if (cmd === 'usage_summary') return invoke(cmd, args).then(() => engine().wire(engine().summary(args.query, store), args.query, store));
       return invoke(cmd, args);
     };

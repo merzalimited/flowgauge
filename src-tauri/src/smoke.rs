@@ -85,10 +85,11 @@ const SMOKE_PROBE_JS: &str = concat!(
   // hides the results above. Only types, counts and state names are recorded, never store text.
   // usage_extent's rejections are named kinds (no-usage-file, busy, usage-file-corrupt, io) and carry
   // no path; a rejection that is not one is recorded by its text.
-  // The startup regenerate holds the lock usage_extent shares, and its length follows the history, so
-  // the probe never waits it out: it records whether one is running. usageRegenerate
-  // (src/script/01c-usage-file.js) sets state.usage.regenerating for exactly the life of a run, and
-  // nothing in this smoke starts one, so a run under way here is the startup regenerate.
+  // usage_extent answers busy while the startup regenerate migrates history or scans with no store yet,
+  // and its length follows the history, so the probe never waits it out: it records whether one is
+  // running. usageRegenerate (src/script/01c-usage-file.js) sets state.usage.regenerating for exactly
+  // the life of a run, and nothing in this smoke starts one, so a run under way here is the startup
+  // regenerate.
   const regenerateRunning = state.usage.regenerating;
   progress('usage-read-start');
   try {

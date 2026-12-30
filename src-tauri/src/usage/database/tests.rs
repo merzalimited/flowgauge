@@ -15,11 +15,17 @@ use crate::usage::test_support::{
 use rusqlite::{Connection, OpenFlags};
 use serde_json::{json, Value};
 
-use super::{insert_turn, migrate, open_store, recording, save, store_ready};
+use super::{
+    insert_turn, migrate, open_store, read_snapshot, recording, save, store_ready, StoreUpdate,
+};
 use crate::usage::prices::{price_turn, CalendarDate, TurnPrice, TurnTokens};
-use crate::usage::test_support::ready_store;
-use crate::usage::UsageRow;
+use crate::usage::store::TranscriptCursor;
+use crate::usage::test_support::{ready_store, view_row, UNSAFE_COUNT};
+use crate::usage::{
+    AllowanceKind, AllowanceRuntime, TranscriptRead, UsageLocks, UsageRow, WeeklyAllowance,
+};
 use rusqlite::Transaction;
+use std::collections::{BTreeMap, BTreeSet};
 
 const LEGACY: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
@@ -907,4 +913,239 @@ fn migration_prices_a_turn_as_the_usage_view_does() {
         );
         assert_refused_untouched(&data, &legacy());
     }
+}
+
+// Turn `id` with `input` input tokens.
+fn turn(id: &str, input: u64) -> UsageRow {
+    UsageRow {
+        turn_id: id.to_owned(),
+        input_tokens: input,
+        ..view_row("2026-05-01T09:00:00.000Z")
+    }
+}
+
+// Saves `rows` and nothing else a figure is read from.
+fn save_turns(conn: &mut Connection, rows: &[UsageRow]) -> Result<(), UsageFailure> {
+    save(
+        conn,
+        &StoreUpdate {
+            display_name: None,
+            rows,
+            allowance: &BTreeSet::new(),
+            transcripts: &BTreeMap::new(),
+            last_run: 0,
+        },
+    )
+}
+
+fn turn_ids(conn: &Connection) -> Vec<String> {
+    conn.prepare("SELECT turn_id FROM turns ORDER BY turn_id")
+        .unwrap()
+        .query_map([], |row| row.get(0))
+        .unwrap()
+        .collect::<rusqlite::Result<_>>()
+        .unwrap()
+}
+
+fn read_revision(data: &Path) -> Result<u64, UsageFailure> {
+    read_snapshot(&UsageLocks::default(), data, false, None, |_, revision| {
+        Ok(revision)
+    })
+}
+
+// An answer is built from several SELECTs, which a commit between them would split across two
+// stores. Mutation: drop the transaction.
+#[test]
+fn a_read_keeps_its_snapshot_when_a_save_commits_inside_it() {
+    let tmp = TempDir::new("read-snapshot");
+    let data = &tmp.0;
+    ready_store(data);
+    let mut writer = Connection::open(data.join(STORE_FILE)).unwrap();
+    save_turns(&mut writer, &[turn("req-1", 10)]).unwrap();
+
+    let counted = read_snapshot(&UsageLocks::default(), data, true, None, |conn, _| {
+        let before = turn_ids(conn).len();
+        save_turns(&mut writer, &[turn("req-2", 20)])?;
+        Ok((before, turn_ids(conn).len()))
+    });
+
+    assert_eq!(counted, Ok((1, 1)));
+    assert_eq!(turn_count(data), 2, "the save committed");
+}
+
+// The page reads its figures again only when the revision moved. Mutation: always add 1.
+#[test]
+fn the_revision_rises_only_when_a_save_changes_figures() {
+    let tmp = TempDir::new("store-revision");
+    let data = &tmp.0;
+    let mut conn = super::create_store(data).unwrap();
+    let none = BTreeSet::new();
+    let reading = BTreeSet::from([WeeklyAllowance {
+        kind: AllowanceKind::WeeklyAllowance,
+        runtime: AllowanceRuntime::Codex,
+        timestamp: "2026-05-01T12:00:00Z".to_owned(),
+        used_percent: 40.0,
+        resets_at_seconds: None,
+    }]);
+    let cursors = BTreeMap::from([(
+        "/logs/a.jsonl".to_owned(),
+        TranscriptCursor {
+            size: 1,
+            mtime_ms: 1,
+            read: TranscriptRead::default(),
+        },
+    )]);
+    let no_cursors = BTreeMap::new();
+    // The last case's second Turn holds a count SQLite cannot store, so its first is rolled back.
+    let cases = [
+        (
+            "a new Turn",
+            None,
+            vec![turn("req-1", 10)],
+            &none,
+            &no_cursors,
+            1,
+        ),
+        (
+            "the same save",
+            None,
+            vec![turn("req-1", 10)],
+            &none,
+            &no_cursors,
+            1,
+        ),
+        ("a cursor and a later run", None, vec![], &none, &cursors, 2),
+        (
+            "a changed Turn",
+            None,
+            vec![turn("req-1", 11)],
+            &none,
+            &cursors,
+            2,
+        ),
+        ("a new reading", None, vec![], &reading, &cursors, 2),
+        ("a new name", Some("Ada"), vec![], &reading, &cursors, 2),
+        (
+            "a failed save",
+            Some("Ada"),
+            vec![turn("req-1", 12), turn("req-2", u64::MAX)],
+            &reading,
+            &cursors,
+            2,
+        ),
+    ];
+    let seen = cases.map(
+        |(case, display_name, rows, allowance, transcripts, last_run)| {
+            let saved = save(
+                &mut conn,
+                &StoreUpdate {
+                    display_name,
+                    rows: &rows,
+                    allowance,
+                    transcripts,
+                    last_run,
+                },
+            );
+            assert_eq!(saved.is_err(), case == "a failed save", "{case}");
+            (case, read_revision(data))
+        },
+    );
+
+    assert_eq!(
+        seen,
+        [
+            ("a new Turn", Ok(1)),
+            ("the same save", Ok(1)),
+            ("a cursor and a later run", Ok(1)),
+            ("a changed Turn", Ok(2)),
+            ("a new reading", Ok(3)),
+            ("a new name", Ok(4)),
+            ("a failed save", Ok(4)),
+        ]
+    );
+}
+
+// Mutation: default a bad value to 0.
+#[test]
+fn a_damaged_revision_answers_store_corrupt() {
+    let tmp = TempDir::new("store-revision-damaged");
+    let data = &tmp.0;
+    ready_store(data);
+    let conn = Connection::open(data.join(STORE_FILE)).unwrap();
+    conn.execute("DELETE FROM meta WHERE key = 'revision'", [])
+        .unwrap();
+    assert_eq!(read_revision(data), Ok(0), "a store that records none");
+
+    let unsafe_count = UNSAFE_COUNT.to_string();
+    let damaged = ["-1", "+1", "1.5", "x", "", unsafe_count.as_str()];
+    let answers = damaged.map(|value| {
+        conn.execute(
+            "INSERT OR REPLACE INTO meta VALUES ('revision', ?1)",
+            [value],
+        )
+        .unwrap();
+        (value, wire(read_revision(data)))
+    });
+    assert_eq!(
+        answers,
+        damaged.map(|value| (value, json!({ "kind": "usage-store-corrupt" })))
+    );
+}
+
+// One more than the limit is a number the page cannot hold exactly, so the save is refused whole.
+// Mutation: let the increment pass the limit.
+#[test]
+fn a_revision_at_its_limit_refuses_a_save_that_changes_figures() {
+    const LIMIT: &str = "9007199254740991";
+    let tmp = TempDir::new("store-revision-limit");
+    let data = &tmp.0;
+    ready_store(data);
+    let mut conn = Connection::open(data.join(STORE_FILE)).unwrap();
+    save_turns(&mut conn, &[turn("req-1", 10)]).unwrap();
+    conn.execute(
+        "INSERT OR REPLACE INTO meta VALUES ('revision', ?1)",
+        [LIMIT],
+    )
+    .unwrap();
+    let stored = |conn: &Connection| {
+        let revision: String = conn
+            .query_row("SELECT value FROM meta WHERE key = 'revision'", [], |row| {
+                row.get(0)
+            })
+            .unwrap();
+        (turn_ids(conn), revision)
+    };
+    let unchanged = (vec!["req-1".to_owned()], LIMIT.to_owned());
+
+    assert_eq!(
+        wire(save_turns(&mut conn, &[turn("req-2", 20)])),
+        json!({ "kind": "usage-store-corrupt" })
+    );
+    assert_eq!(stored(&conn), unchanged);
+
+    assert_eq!(save_turns(&mut conn, &[turn("req-1", 10)]), Ok(()));
+    assert_eq!(stored(&conn), unchanged);
+}
+
+// existing behaviour: rows a crash left in the `-wal` file are part of the store.
+// Mutation: open the store with `immutable=1`.
+#[test]
+fn a_store_with_an_unmerged_wal_is_read_in_full() {
+    let tmp = TempDir::new("store-unmerged-wal");
+    let data = &tmp.0;
+    ready_store(data);
+    // Held open with checkpoints off, so the committed Turns stay in the -wal file alone.
+    let mut held = Connection::open(data.join(STORE_FILE)).unwrap();
+    held.query_row("PRAGMA wal_autocheckpoint = 0", [], |_| Ok(()))
+        .unwrap();
+    save_turns(&mut held, &[turn("req-1", 10), turn("req-2", 20)]).unwrap();
+    let wal = data.join(format!("{STORE_FILE}-wal"));
+    assert!(fs::metadata(wal).unwrap().len() > 0);
+
+    assert_eq!(
+        read_snapshot(&UsageLocks::default(), data, true, None, |conn, _| Ok(
+            turn_ids(conn)
+        )),
+        Ok(vec!["req-1".to_owned(), "req-2".to_owned()])
+    );
 }

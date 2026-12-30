@@ -1,7 +1,8 @@
 // The usage engine the Usage view ran in the page before it asked Rust: price every Turn, group a selection and answer
 // what the Rust `usage_extent` and `usage_summary` commands answer, from a usage file's text. It is a copy for tests:
 // the browser stub (tests/_helpers.ts installUsageStub) answers both commands from it, in the browser's own time zone,
-// and the parity corpus (scripts/lib/usage-summary-parity.test.mjs) keeps its sources equal to Rust's answers.
+// and adds to the extent the `revision` it counts itself. The parity corpus (scripts/lib/usage-summary-parity.test.mjs)
+// keeps this copy's sources equal to Rust's answers.
 //
 // Everything is built inside usageReferenceEngine() so that none of it names a page global: the page keeps the price
 // catalogue (USAGE_PRICE_CATALOGUE, USAGE_CODEX_ALIASES) and the date, repository and statistics helpers the

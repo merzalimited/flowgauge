@@ -1,10 +1,10 @@
 use super::*;
 use crate::test_support::TempDir;
-use crate::usage::database::STORE_FILE;
+use crate::usage::database::{open_store, STORE_FILE};
 use crate::usage::store::USAGE_FILE;
 use crate::usage::summary::{usage_summary, UsageQuery};
 use crate::usage::test_support::{
-    fixture_home, path_text, pause_recording, regenerate_into, store_text,
+    fixture_home, path_text, pause_recording, regenerate_into, store_text, stored_revision,
 };
 use rusqlite::Connection;
 use serde_json::{json, Value};
@@ -50,9 +50,11 @@ fn export_streams_the_existing_format_from_the_store() {
     fs::create_dir_all(&chosen).unwrap();
     let target = chosen.join(EXPORT_FILE_NAME);
     assert_eq!(
-        wire(export(&Mutex::new(()), &data.join(USAGE_FILE), || {
-            Some(target.clone())
-        })),
+        wire(export(
+            &UsageLocks::default(),
+            &data.join(USAGE_FILE),
+            || { Some(target.clone()) }
+        )),
         Ok(path_text(&target))
     );
     assert_eq!(
@@ -74,13 +76,15 @@ fn export_refuses_an_app_owned_target() {
     let data = data_holding_legacy(&tmp);
     let backup = data.join(USAGE_FILE);
     assert_eq!(
-        wire(export(&Mutex::new(()), &backup, || Some(backup.clone()))),
+        wire(export(&UsageLocks::default(), &backup, || Some(
+            backup.clone()
+        ))),
         Err(json!({ "kind": "export-target-reserved" }))
     );
     assert_eq!(fs::read(&backup).unwrap(), fs::read(LEGACY).unwrap());
     let deletion_marker = data.join("usage-deleted");
     assert_eq!(
-        wire(export(&Mutex::new(()), &backup, || {
+        wire(export(&UsageLocks::default(), &backup, || {
             Some(deletion_marker.clone())
         })),
         Err(json!({ "kind": "export-target-reserved" }))
@@ -88,7 +92,7 @@ fn export_refuses_an_app_owned_target() {
     assert!(!deletion_marker.exists());
     let ended_marker = data.join("usage-delete-ended");
     assert_eq!(
-        wire(export(&Mutex::new(()), &backup, || {
+        wire(export(&UsageLocks::default(), &backup, || {
             Some(ended_marker.clone())
         })),
         Err(json!({ "kind": "export-target-reserved" })),
@@ -103,18 +107,18 @@ fn paused_store_still_exports() {
     let tmp = TempDir::new("export-paused");
     let data = data_holding_legacy(&tmp);
     let usage_file = data.join(USAGE_FILE);
-    let lock = Mutex::new(());
+    let locks = UsageLocks::default();
     let chosen = tmp.0.join("chosen");
     fs::create_dir_all(&chosen).unwrap();
     let first = chosen.join("first.jsonl");
     assert_eq!(
-        wire(export(&lock, &usage_file, || Some(first.clone()))),
+        wire(export(&locks, &usage_file, || Some(first.clone()))),
         Ok(path_text(&first))
     );
     pause_recording(&data);
     let target = chosen.join(EXPORT_FILE_NAME);
     assert_eq!(
-        wire(export(&lock, &usage_file, || Some(target.clone()))),
+        wire(export(&locks, &usage_file, || Some(target.clone()))),
         Ok(path_text(&target))
     );
     assert_eq!(
@@ -130,12 +134,12 @@ fn export_stream_failure_keeps_the_existing_target() {
     let tmp = TempDir::new("export-stream-failure");
     let data = data_holding_legacy(&tmp);
     let usage_file = data.join(USAGE_FILE);
-    let lock = Mutex::new(());
+    let locks = UsageLocks::default();
     let chosen = tmp.0.join("chosen");
     fs::create_dir_all(&chosen).unwrap();
     let target = chosen.join(EXPORT_FILE_NAME);
     assert_eq!(
-        wire(export(&lock, &usage_file, || Some(target.clone()))),
+        wire(export(&locks, &usage_file, || Some(target.clone()))),
         Ok(path_text(&target))
     );
     // Sorts after both July and August Turns, so the stream fails part-way.
@@ -152,7 +156,7 @@ fn export_stream_failure_keeps_the_existing_target() {
     fs::write(&target, "an earlier export\n").unwrap();
 
     assert_eq!(
-        wire(export(&lock, &usage_file, || Some(target.clone()))),
+        wire(export(&locks, &usage_file, || Some(target.clone()))),
         Err(json!({ "kind": "usage-store-corrupt" }))
     );
     assert_eq!(fs::read_to_string(&target).unwrap(), "an earlier export\n");
@@ -164,10 +168,10 @@ fn export_copies_store_bytes() {
     let (tmp, home) = fixture_home();
     let data = tmp.0.join("data");
     let store = data.join(USAGE_FILE);
-    let lock = Mutex::new(());
+    let locks = UsageLocks::default();
     assert_eq!(
         serde_json::to_value(
-            export(&lock, &store, || panic!("no dialog without a store")).unwrap_err()
+            export(&locks, &store, || panic!("no dialog without a store")).unwrap_err()
         )
         .unwrap(),
         json!({ "kind": "no-usage-file" })
@@ -176,13 +180,13 @@ fn export_copies_store_bytes() {
     regenerate_into(&home.join(".claude"), &home, &data, Some("Ada"));
     let target = tmp.0.join("chosen/flowgauge-usage.jsonl");
     assert_eq!(
-        serde_json::to_value(export(&lock, &store, || None).unwrap_err()).unwrap(),
+        serde_json::to_value(export(&locks, &store, || None).unwrap_err()).unwrap(),
         json!({ "kind": "cancelled" })
     );
     assert!(!target.exists());
     fs::create_dir_all(target.parent().unwrap()).unwrap();
     assert_eq!(
-        export(&lock, &store, || Some(target.clone())),
+        export(&locks, &store, || Some(target.clone())),
         Ok(path_text(&target))
     );
     assert_eq!(fs::read_to_string(&target).unwrap(), store_text(&data));
@@ -196,16 +200,16 @@ fn export_while_regenerate_runs_is_busy() {
     let store = data.join(USAGE_FILE);
     regenerate_into(&home.join(".claude"), &home, &data, None);
     let target = tmp.0.join("chosen.jsonl");
-    let lock = Mutex::new(());
-    let running = lock.lock().unwrap();
+    let locks = UsageLocks::default();
+    let running = locks.writer.lock().unwrap();
     assert_eq!(
-        serde_json::to_value(export(&lock, &store, || Some(target.clone())).unwrap_err()).unwrap(),
+        serde_json::to_value(export(&locks, &store, || Some(target.clone())).unwrap_err()).unwrap(),
         json!({ "kind": "busy" })
     );
     assert!(!target.exists());
     drop(running);
     assert_eq!(
-        export(&lock, &store, || Some(target.clone())),
+        export(&locks, &store, || Some(target.clone())),
         Ok(path_text(&target))
     );
     assert_eq!(fs::read_to_string(&target).unwrap(), store_text(&data));
@@ -407,12 +411,12 @@ fn turns_export_writes_exactly_the_turns_the_view_selects() {
     let tmp = TempDir::new("turns-export");
     let data = data_holding_turns(&tmp);
     let usage_file = data.join(USAGE_FILE);
-    let lock = Mutex::new(());
+    let locks = UsageLocks::default();
     let chosen = tmp.0.join("chosen");
     fs::create_dir_all(&chosen).unwrap();
     let target = chosen.join(TURNS_EXPORT_FILE_NAME);
     let export_to_target = |query: &UsageQuery| {
-        wire(export_turns(&lock, &usage_file, query, || {
+        wire(export_turns(&locks, &usage_file, query, 0, || {
             Some(target.clone())
         }))
     };
@@ -499,9 +503,10 @@ fn turns_export_neutralises_formula_cells() {
     );
     assert_eq!(
         wire(export_turns(
-            &Mutex::new(()),
+            &UsageLocks::default(),
             &data.join(USAGE_FILE),
             &q4,
+            0,
             || Some(target.clone())
         )),
         Ok(path_text(&target))
@@ -561,9 +566,10 @@ fn turns_export_with_nothing_selected_writes_nothing_and_never_asks_for_a_target
     fs::create_dir_all(&chosen).unwrap();
     assert_eq!(
         wire(export_turns(
-            &Mutex::new(()),
+            &UsageLocks::default(),
             &data.join(USAGE_FILE),
             &acme_app_by("antigravity"),
+            0,
             || panic!("no dialog for an empty selection")
         )),
         Err(json!({ "kind": "nothing-selected" }))
@@ -590,13 +596,42 @@ fn turns_export_refuses_a_damaged_selected_turn_before_asking_for_a_target() {
     drop(store);
     assert_eq!(
         wire(export_turns(
-            &Mutex::new(()),
+            &UsageLocks::default(),
             &data.join(USAGE_FILE),
             &q1(),
+            0,
             || panic!("no dialog for a damaged selection")
         )),
         Err(json!({ "kind": "usage-store-corrupt" }))
     );
+}
+
+// The view exports the figures it shows, so a store past their revision writes nothing. A migrated
+// store has recorded no revision, which reads as 0, so 1 is another one. Mutation: ignore `revision`.
+#[test]
+fn turns_export_for_an_earlier_revision_answers_usage_changed() {
+    let tmp = TempDir::new("turns-export-changed");
+    let data = data_holding_turns(&tmp);
+    let usage_file = data.join(USAGE_FILE);
+    drop(open_store(&data).unwrap().expect("the history migrates"));
+    let stored = stored_revision(&usage_file);
+    let other = 1;
+    assert_ne!(stored, other);
+    let locks = UsageLocks::default();
+    assert_eq!(
+        wire(export_turns(&locks, &usage_file, &q1(), other, || panic!(
+            "no dialog for another revision"
+        ))),
+        Err(json!({ "kind": "usage-changed" }))
+    );
+    let target = tmp.0.join(TURNS_EXPORT_FILE_NAME);
+    assert_eq!(
+        wire(export_turns(&locks, &usage_file, &q1(), stored, || Some(
+            target.clone()
+        ))),
+        Ok(path_text(&target))
+    );
+    assert!(target.exists());
 }
 
 #[test]
@@ -606,9 +641,10 @@ fn turns_export_refuses_an_app_owned_target() {
     let reserved = data.join(STORE_FILE);
     assert_eq!(
         wire(export_turns(
-            &Mutex::new(()),
+            &UsageLocks::default(),
             &data.join(USAGE_FILE),
             &q1(),
+            0,
             || Some(reserved.clone())
         )),
         Err(json!({ "kind": "export-target-reserved" }))
