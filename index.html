@@ -17304,6 +17304,109 @@ function usageDropPendingSections() {
   /** @type {HTMLElement} */ (document.getElementById('usageView')).removeAttribute('aria-busy');
 }
 
+// ── the reader's place: a refresh repaints figures the reader did not ask to repaint, so it notes the focused control, the
+// open disclosures and the scroll position, and the paint hands them back once its last section shows ──
+
+/** @typedef {{element: Element, area: string, name: string, at: number}} UsageHeldControl */
+// `seenY` is where the last paint step left the page: a position that differs by the next step is the reader's own scroll.
+/** @type {{control: UsageHeldControl|null, open: {details: HTMLDetailsElement, summary: UsageHeldControl}[], scrollY: number, seenY: number}|null} */
+let usagePlace = null;
+// The selection last painted. A paint of another one is a repaint the reader asked for, which keeps no place.
+let usagePaintedSelection = '';
+
+function usageSelection() {
+  const { range, compare, costDay, session, runtime, repo, branch } = state.usage;
+  return JSON.stringify([range, compare, costDay, session, ...[runtime, repo, branch].map((filter) => filter === USAGE_FILTER_ALL ? [] : [filter])]);
+}
+
+/** @param {Element} element */
+function usageCanHoldFocus(element) {
+  return element.isConnected && element.checkVisibility() && !element.matches(':disabled');
+}
+
+// Whether nothing holds focus, or only a control a paint has just hidden or disabled, which the browser is about to blur.
+function usageFocusLost() {
+  const active = document.activeElement;
+  return !active || active === document.body || !usageCanHoldFocus(active);
+}
+
+/** @param {Element} area @param {string} tag @param {string} name */
+function usageNamesakes(area, tag, name) {
+  return [...area.querySelectorAll(tag)].filter((element) => usageControlName(element) === name);
+}
+
+/** @param {Element} element */
+function usageControlName(element) {
+  return element.getAttribute('aria-label') ?? element.textContent.trim();
+}
+
+// A control in the view as its nearest area with an id, its name there, and its position among the area's controls of that name.
+/** @param {Element} element @returns {UsageHeldControl} */
+function usageHoldControl(element) {
+  const area = /** @type {Element} */ (/** @type {Element} */ (element.parentElement).closest('[id]'));
+  const name = usageControlName(element);
+  return { element, area: area.id, name, at: usageNamesakes(area, element.localName, name).indexOf(element) };
+}
+
+// The control itself, or the one of the same name that replaced it.
+/** @param {UsageHeldControl} control @returns {HTMLElement|undefined} */
+function usageFindControl({ element, area, name, at }) {
+  if (element.isConnected) return /** @type {HTMLElement} */ (element);
+  const host = document.getElementById(area);
+  if (!host) return undefined;
+  // A new table wrapper gets its name and its Tab stop from the resize observer, a frame from now.
+  usageTableWraps(host).forEach(usageSyncScrollStop);
+  const found = /** @type {HTMLElement[]} */ (usageNamesakes(host, element.localName, name));
+  return found[Math.min(at, found.length - 1)];
+}
+
+// Hands focus that painting lost back to the control of the same name, or to the view's title once that is gone.
+/** @param {UsageHeldControl} control */
+function usageHandBackFocus(control) {
+  if (!usageFocusLost()) return;
+  const target = usageFindControl(control);
+  // A card's popover shows only while its card holds focus, so the card's More button opens it first.
+  const more = /** @type {HTMLElement|null|undefined} */ (target?.closest('.usage-kpi-pop')?.parentElement?.querySelector('.usage-kpi-more'));
+  more?.focus({ preventScroll: true });
+  target?.focus({ preventScroll: true });
+  if (usageFocusLost()) /** @type {HTMLElement} */ (document.getElementById('usageViewTitle')).focus({ preventScroll: true });
+}
+
+// Notes the reader's place before a paint step. Over a place already held, what the reader has done since replaces it, and
+// what painting took from them and has yet to hand back stays.
+function usageNotePlace() {
+  const view = /** @type {HTMLElement} */ (document.getElementById('usageView'));
+  const held = usagePlace;
+  const active = document.activeElement;
+  /** @type {UsageHeldControl|null} */
+  let control = null;
+  if (!usageFocusLost()) control = active && view.contains(active) ? usageHoldControl(active) : null;
+  else if (held?.control && !usageCanHoldFocus(held.control.element)) control = held.control;
+  const open = [...view.querySelectorAll('details')].filter((details) => details.open)
+    .map((details) => ({ details, summary: usageHoldControl(/** @type {HTMLElement} */ (details.querySelector('summary'))) }));
+  const { scrollY } = window;
+  usagePlace = {
+    control,
+    open: [...(held?.open.filter(({ details }) => !details.isConnected) ?? []), ...open],
+    scrollY: held && scrollY === held.seenY ? held.scrollY : scrollY,
+    seenY: scrollY,
+  };
+}
+
+// Disclosures open first, as a control inside a closed one takes no focus and a closed one shortens the page.
+function usageRestorePlace() {
+  if (!usagePlace) return;
+  const { control, open, scrollY } = usagePlace;
+  usagePlace = null;
+  for (const { details, summary } of open) {
+    // A disclosure with an id may word its summary from the figures, so it is found by the id.
+    const found = details.id ? document.getElementById(details.id) : usageFindControl(summary)?.parentElement;
+    if (found instanceof HTMLDetailsElement) found.open = true;
+  }
+  if (control) usageHandBackFocus(control);
+  if (window.scrollY !== scrollY) window.scrollTo(window.scrollX, scrollY);
+}
+
 // Shows one sub-view: the pick is `data-subview` on `#usageView`, which the stylesheet reads to hide the other sub-views'
 // sections, and it is kept in state. Nothing repaints and nothing is requested.
 /** @param {UsageState['subview']} name */
@@ -17329,10 +17432,11 @@ function usagePickTool(runtime) {
   return renderUsageView();
 }
 
-// Drops every figure the view mounted, its charts and any section still waiting to paint, and hides Export with its
-// status. Pricing stays mounted for recovery even when the file cannot be read.
+// Drops every figure the view mounted, its charts, any section still waiting to paint and the reader's place in them, and
+// hides Export with its status. Pricing stays mounted for recovery even when the file cannot be read.
 function usageClearFigures() {
   usageDropPendingSections();
+  usagePlace = null;
   state.usage.branchSearch = '';
   state.usage.costDay = null;
   usageDestroyCharts();
@@ -17668,12 +17772,15 @@ function usageSyncRange() {
   if (from) input.value = usageLocalDate(from);
 }
 
-// The custom period's two dates, shown only for Custom period in a file with Turns.
+// Compare is off limits in a file without Turns. The custom period's two dates show only for Custom period in a file with them.
 function usageSyncCompare() {
   const { extent, range, compare, compare: { mode, from, to } } = state.usage;
   const bounds = usageFiguresBounds(range, new Date());
   const previous = usageComparisonPeriod(range.preset, bounds, { ...compare, mode: 'previous' });
   const select = /** @type {HTMLSelectElement} */ (document.getElementById('usageCompare'));
+  const { turns } = /** @type {UsageExtent} */ (extent);
+  select.disabled = !turns;
+  select.options[0].textContent = turns ? 'Off' : 'Unavailable until Turns are recorded';
   /** @param {Date} start @param {Date} end */
   const dates = (start, end) => {
     const year = start.getFullYear() !== new Date().getFullYear() || start.getFullYear() !== end.getFullYear();
@@ -17689,7 +17796,7 @@ function usageSyncCompare() {
   /** @type {HTMLElement} */ (document.getElementById('usageCompareValue')).textContent = select.selectedOptions[0].text;
   for (const [id, day] of /** @type {[string, Date|null][]} */ ([['usageCompareStart', from], ['usageCompareEnd', to]])) {
     const input = /** @type {HTMLInputElement} */ (document.getElementById(id));
-    /** @type {HTMLElement} */ (document.getElementById(`${id}Field`)).hidden = !(/** @type {UsageExtent} */ (extent)).turns || mode !== 'between';
+    /** @type {HTMLElement} */ (document.getElementById(`${id}Field`)).hidden = !turns || mode !== 'between';
     input.min = USAGE_FIRST_DATE;
     input.max = usageLocalDate(new Date());
     if (day) input.value = usageLocalDate(day);
@@ -17703,15 +17810,44 @@ function usageInputDay(input) {
   return usageLocalDay(year, month - 1, day);
 }
 
-// The controls and the frame of the figures, built once per read so a control keeps its focus
-// while renderUsageView repaints the figures under it. usageKeepFilters already fitted the picks to the extent.
-function usageMountFigures() {
+// The Tool pills: All tools, then each name of the extent. A tool name is file text and may equal another pill's label, so a
+// pill is read by position.
+function usagePaintToolPills() {
+  const { extent, runtime } = state.usage;
+  const names = usageRuntimeNames(/** @type {UsageExtent} */ (extent));
+  const labels = ['All tools', ...names.map((name) => USAGE_RUNTIME_LABELS.get(name) ?? name)];
+  setHtml(/** @type {HTMLElement} */ (document.getElementById('usageToolPills')), html`${labels.map((label, index) => html`<button type="button" data-usage-option="${index}" aria-pressed="false">${label}</button>`)}`);
+  usageSyncSwitch('usageToolPills', String(runtime === USAGE_FILTER_ALL ? 0 : names.indexOf(runtime) + 1), true);
+}
+
+// The line naming whose usage file this is, for a file that says.
+function usagePaintOwner() {
+  const { displayName } = /** @type {UsageExtent} */ (state.usage.extent);
+  const content = /** @type {HTMLElement} */ (document.getElementById('usageViewContent'));
+  content.querySelector(':scope > .usage-view-sub')?.remove();
+  if (displayName !== null) insertHtml(content, 'afterbegin', html`<p class="usage-view-sub">Usage file for ${displayName}</p>`);
+}
+
+// Fits the mounted controls to the extent a refresh brought in place of `previous`. The pills and the repository rows are
+// rebuilt only for changed names, and one that held focus hands it to its namesake at once, so the keyboard stays in the group.
+/** @param {UsageExtent} previous */
+function usageSyncExtent(previous) {
   const extent = /** @type {UsageExtent} */ (state.usage.extent);
-  const runtimes = usageRuntimeNames(extent);
-  const tools = ['All tools', ...runtimes.map((name) => USAGE_RUNTIME_LABELS.get(name) ?? name)];
+  /** @param {(extent: UsageExtent) => UsageFilter[]} names */
+  const changed = (names) => JSON.stringify(names(previous)) !== JSON.stringify(names(extent));
+  usagePaintOwner();
+  usageSyncCompare();
+  if (changed(usageRuntimeNames)) usagePaintToolPills();
+  if (changed(usageRepositoryNames)) usagePaintRepoPicker();
+  const control = usagePlace?.control;
+  if (control && ['usageToolPills', 'usageRepoPanel'].includes(control.area)) usageHandBackFocus(control);
+}
+
+// The controls and the frame of the figures, built once per read so a control keeps its focus while renderUsageView
+// repaints the figures under it; usageSyncExtent fits them to a refresh. usageKeepFilters already fitted the picks to the extent.
+function usageMountFigures() {
   const content = /** @type {HTMLElement} */ (document.getElementById('usageViewContent'));
   setHtml(content, html`
-    ${extent.displayName === null ? '' : html`<p class="usage-view-sub">Usage file for ${extent.displayName}</p>`}
     <div class="usage-view-controls" id="usageViewControls">
       <div class="usage-scope-group usage-scope-fields">
         <div class="mc-input usage-repo-field"><label id="usageRepoLabel" for="usageRepo">Repository</label>
@@ -17727,7 +17863,7 @@ function usageMountFigures() {
         </div>
         <div class="mc-input"><label for="usageCompare">Compare</label>
           <div class="usage-compare-field"><select id="usageCompare">
-            <option value="off">${extent.turns ? 'Off' : 'Unavailable until Turns are recorded'}</option><option value="previous">Previous period</option><option value="between">Custom period</option>
+            <option value="off"></option><option value="previous">Previous period</option><option value="between">Custom period</option>
           </select><span aria-hidden="true" id="usageCompareValue"></span></div>
         </div>
         <div class="mc-input" id="usageCompareStartField"><label for="usageCompareStart">Compare start</label><input id="usageCompareStart" type="date"></div>
@@ -17739,7 +17875,7 @@ function usageMountFigures() {
           <option value="">Other ranges</option><option value="all">All time</option><option value="from">From a date</option>
         </select></div>
         <div class="mc-input" id="usageFromField"><label for="usageFrom">From</label><input id="usageFrom" type="date"></div>
-        <div class="period-toggle usage-switch" id="usageToolPills" role="group" aria-label="Tool">${tools.map((label, index) => html`<button type="button" data-usage-option="${index}" aria-pressed="false">${label}</button>`)}</div>
+        <div class="period-toggle usage-switch" id="usageToolPills" role="group" aria-label="Tool"></div>
       </div>
     </div>
     `);
@@ -17789,9 +17925,9 @@ function usageMountFigures() {
   const repoPanel = /** @type {HTMLElement} */ (document.getElementById('usageRepoPanel'));
   const compare = /** @type {HTMLSelectElement} */ (document.getElementById('usageCompare'));
   usageBindBranch();
-  compare.disabled = !extent.turns;
   compare.value = state.usage.compare.mode;
-  usageSyncSwitch('usageToolPills', String(state.usage.runtime === USAGE_FILTER_ALL ? 0 : runtimes.indexOf(state.usage.runtime) + 1), true);
+  usagePaintOwner();
+  usagePaintToolPills();
   usagePaintRepoPicker();
   usageSyncRange();
   usageSyncCompare();
@@ -17838,12 +17974,11 @@ function usageMountFigures() {
       renderUsageView();
     });
   }
-  // A tool name is file text and may equal another pill's label, so a pill is read by position.
   /** @type {HTMLElement} */ (document.getElementById('usageToolPills')).addEventListener('click', (event) => {
     const option = /** @type {Element} */ (event.target).closest('button')?.dataset.usageOption;
     if (option === undefined) return;
     const index = Number(option);
-    const picked = index === 0 ? USAGE_FILTER_ALL : runtimes[index - 1];
+    const picked = index === 0 ? USAGE_FILTER_ALL : usageRuntimeNames(/** @type {UsageExtent} */ (state.usage.extent))[index - 1];
     if (picked !== state.usage.runtime) usagePickTool(picked);
   });
   repo.addEventListener('click', () => (repoPanel.hidden ? usageRepoPanelOpen() : usageRepoPanelClose()));
@@ -17852,7 +17987,7 @@ function usageMountFigures() {
     if (!row) return;
     const index = Number(row.dataset.index);
     usageRepoPanelClose();
-    usageSelectRepository(index === 0 ? USAGE_FILTER_ALL : usageRepositoryNames(extent)[index - 1]);
+    usageSelectRepository(index === 0 ? USAGE_FILTER_ALL : usageRepositoryNames(/** @type {UsageExtent} */ (state.usage.extent))[index - 1]);
   });
   // The arrows move between rows; Tab closes without a change, so focus goes back to the trigger.
   repoPanel.addEventListener('keydown', (event) => {
@@ -19150,8 +19285,10 @@ async function usageRefreshFigures() {
     usageResetPages();
     // A selection still being read was asked for under the old extent, so its reply is dropped.
     state.usage.summarySeq++;
+    usageNotePlace();
+    const previous = /** @type {UsageExtent} */ (state.usage.extent);
     Object.assign(state.usage, { extent, summary: usageReceiveToolSummaries(reply.answer, request), summaryKey: request.key, refreshing: false });
-    usageSyncCompare();
+    usageSyncExtent(previous);
     usageSettleViewStatus(USAGE_WAIT_DONE);
     usageSetBusy(false);
     renderUsageView();
@@ -22303,6 +22440,10 @@ function usagePaintSummary() {
   const summary = /** @type {UsageSummary} */ (state.usage.summary);
   const usage = summary.figures;
   const figures = /** @type {HTMLElement} */ (document.getElementById('usageViewFigures'));
+  const selection = usageSelection();
+  if (selection !== usagePaintedSelection) usagePlace = null;
+  usagePaintedSelection = selection;
+  if (usagePlace) usageNotePlace();
   const waterfall = usageWaterfallSnapshot();
   const comparison = usagePrepareComparison(summary);
   usageFillBranches(summary.branches);
@@ -22344,19 +22485,25 @@ function usagePaintSummary() {
 
 // Paints each section in its own task, in order, so the figures above them show and input is answered between sections;
 // `#usageView` is busy until the last has painted. Resolves true then, or false once a newer paint or a clear dropped
-// the sections still waiting.
+// the sections still waiting. A place held for the reader is noted again before each section and handed back after the last;
+// a paint dropped before then leaves it to the one that replaced it.
 /** @param {(() => void)[]} sections @returns {Promise<boolean>} */
 function usagePaintSections(sections) {
   const seq = ++usagePaintSeq;
   const view = /** @type {HTMLElement} */ (document.getElementById('usageView'));
+  const seePlace = () => { if (usagePlace) usagePlace.seenY = window.scrollY; };
   view.setAttribute('aria-busy', 'true');
+  seePlace();
   return new Promise((resolve) => {
     /** @param {number} index */
     const paint = (index) => setTimeout(() => {
       if (seq !== usagePaintSeq) return resolve(false);
+      if (usagePlace) usageNotePlace();
       sections[index]();
+      seePlace();
       if (index + 1 < sections.length) return paint(index + 1);
       view.removeAttribute('aria-busy');
+      usageRestorePlace();
       resolve(true);
     }, 0);
     paint(0);

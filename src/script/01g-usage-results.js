@@ -493,8 +493,10 @@ async function usageRefreshFigures() {
     usageResetPages();
     // A selection still being read was asked for under the old extent, so its reply is dropped.
     state.usage.summarySeq++;
+    usageNotePlace();
+    const previous = /** @type {UsageExtent} */ (state.usage.extent);
     Object.assign(state.usage, { extent, summary: usageReceiveToolSummaries(reply.answer, request), summaryKey: request.key, refreshing: false });
-    usageSyncCompare();
+    usageSyncExtent(previous);
     usageSettleViewStatus(USAGE_WAIT_DONE);
     usageSetBusy(false);
     renderUsageView();
@@ -3646,6 +3648,10 @@ function usagePaintSummary() {
   const summary = /** @type {UsageSummary} */ (state.usage.summary);
   const usage = summary.figures;
   const figures = /** @type {HTMLElement} */ (document.getElementById('usageViewFigures'));
+  const selection = usageSelection();
+  if (selection !== usagePaintedSelection) usagePlace = null;
+  usagePaintedSelection = selection;
+  if (usagePlace) usageNotePlace();
   const waterfall = usageWaterfallSnapshot();
   const comparison = usagePrepareComparison(summary);
   usageFillBranches(summary.branches);
@@ -3687,19 +3693,25 @@ function usagePaintSummary() {
 
 // Paints each section in its own task, in order, so the figures above them show and input is answered between sections;
 // `#usageView` is busy until the last has painted. Resolves true then, or false once a newer paint or a clear dropped
-// the sections still waiting.
+// the sections still waiting. A place held for the reader is noted again before each section and handed back after the last;
+// a paint dropped before then leaves it to the one that replaced it.
 /** @param {(() => void)[]} sections @returns {Promise<boolean>} */
 function usagePaintSections(sections) {
   const seq = ++usagePaintSeq;
   const view = /** @type {HTMLElement} */ (document.getElementById('usageView'));
+  const seePlace = () => { if (usagePlace) usagePlace.seenY = window.scrollY; };
   view.setAttribute('aria-busy', 'true');
+  seePlace();
   return new Promise((resolve) => {
     /** @param {number} index */
     const paint = (index) => setTimeout(() => {
       if (seq !== usagePaintSeq) return resolve(false);
+      if (usagePlace) usageNotePlace();
       sections[index]();
+      seePlace();
       if (index + 1 < sections.length) return paint(index + 1);
       view.removeAttribute('aria-busy');
+      usageRestorePlace();
       resolve(true);
     }, 0);
     paint(0);
