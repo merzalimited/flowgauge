@@ -90,7 +90,7 @@ function usageDropPendingSections() {
 
 /** @typedef {{element: Element, area: string, name: string, at: number}} UsageHeldControl */
 // `seenY` is where the last paint step left the page: a position that differs by the next step is the reader's own scroll.
-/** @type {{control: UsageHeldControl|null, open: {details: HTMLDetailsElement, summary: UsageHeldControl}[], scrollY: number, seenY: number}|null} */
+/** @type {{control: UsageHeldControl|null, open: UsageHeldControl[], scrollY: number, seenY: number}|null} */
 let usagePlace = null;
 // The selection last painted. A paint of another one is a repaint the reader asked for, which keeps no place.
 let usagePaintedSelection = '';
@@ -116,9 +116,12 @@ function usageNamesakes(area, tag, name) {
   return [...area.querySelectorAll(tag)].filter((element) => usageControlName(element) === name);
 }
 
+// What a refresh finds a control by. A control named from a figure carries `data-usage-place`, which says what it is rather
+// than what it reads, and a table row goes by its header, as its other cells are figures.
 /** @param {Element} element */
 function usageControlName(element) {
-  return element.getAttribute('aria-label') ?? element.textContent.trim();
+  const named = element.querySelector(':scope > th[scope="row"]') ?? element;
+  return named.getAttribute('data-usage-place') ?? named.getAttribute('aria-label') ?? named.textContent.trim();
 }
 
 // A control in the view as its nearest area with an id, its name there, and its position among the area's controls of that name.
@@ -164,11 +167,11 @@ function usageNotePlace() {
   if (!usageFocusLost()) control = active && view.contains(active) ? usageHoldControl(active) : null;
   else if (held?.control && !usageCanHoldFocus(held.control.element)) control = held.control;
   const open = [...view.querySelectorAll('details')].filter((details) => details.open)
-    .map((details) => ({ details, summary: usageHoldControl(/** @type {HTMLElement} */ (details.querySelector('summary'))) }));
+    .map((details) => usageHoldControl(/** @type {HTMLElement} */ (details.querySelector('summary'))));
   const { scrollY } = window;
   usagePlace = {
     control,
-    open: [...(held?.open.filter(({ details }) => !details.isConnected) ?? []), ...open],
+    open: [...(held?.open.filter(({ element }) => !element.isConnected) ?? []), ...open],
     scrollY: held && scrollY === held.seenY ? held.scrollY : scrollY,
     seenY: scrollY,
   };
@@ -179,9 +182,8 @@ function usageRestorePlace() {
   if (!usagePlace) return;
   const { control, open, scrollY } = usagePlace;
   usagePlace = null;
-  for (const { details, summary } of open) {
-    // A disclosure with an id may word its summary from the figures, so it is found by the id.
-    const found = details.id ? document.getElementById(details.id) : usageFindControl(summary)?.parentElement;
+  for (const summary of open) {
+    const found = usageFindControl(summary)?.parentElement;
     if (found instanceof HTMLDetailsElement) found.open = true;
   }
   if (control) usageHandBackFocus(control);

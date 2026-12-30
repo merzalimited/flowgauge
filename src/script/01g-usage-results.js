@@ -729,20 +729,20 @@ function usageCompactText(value, exact, style, lowerBound = false) {
 }
 
 // A figure as written below USAGE_COMPACT_FROM; from there a button reading the rounded value, whose tip and accessible
-// name carry the exact one. A lower bound says "at least".
-/** @param {number} value @param {string} exact @param {'cost'|'count'} style @param {boolean} [lowerBound] */
-function usageCompactFigure(value, exact, style, lowerBound = false) {
+// name carry the exact one. A lower bound says "at least". `measures` says what the figure is, so a refresh finds its button.
+/** @param {number} value @param {string} exact @param {'cost'|'count'} style @param {string} measures @param {boolean} [lowerBound] */
+function usageCompactFigure(value, exact, style, measures, lowerBound = false) {
   if (value < USAGE_COMPACT_FROM) return exact;
   const compact = usageCompactText(value, exact, style, lowerBound);
-  return html`<button type="button" class="linklike usage-exact" data-tip="${lowerBound ? 'At least ' : ''}${exact}" aria-label="${compact}, ${lowerBound ? 'at least' : 'exactly'} ${exact}">${compact}</button>`;
+  return html`<button type="button" class="linklike usage-exact" data-usage-place="${measures}" data-tip="${lowerBound ? 'At least ' : ''}${exact}" aria-label="${compact}, ${lowerBound ? 'at least' : 'exactly'} ${exact}">${compact}</button>`;
 }
 
-// A cost amount, behind the lower-bound marker when it is one, rounded when `compact`; "Unpriced" is never marked.
-/** @param {number} usd @param {UsageCostSummary} tally @param {boolean} [pricedMean] @param {boolean} [compact] */
-function usageCostAmount(usd, tally, pricedMean = false, compact = false) {
+// A cost amount, behind the lower-bound marker when it is one, rounded when `measures` names it; "Unpriced" is never marked.
+/** @param {number} usd @param {UsageCostSummary} tally @param {boolean} [pricedMean] @param {string} [measures] */
+function usageCostAmount(usd, tally, pricedMean = false, measures = '') {
   const text = usageCostText(usd, tally);
   const marked = text !== 'Unpriced' && usageLowerBoundReasons(tally, pricedMean).length !== 0;
-  return usageCostLine(compact ? usageCompactFigure(usd, text, 'cost', marked) : text, marked);
+  return usageCostLine(measures ? usageCompactFigure(usd, text, 'cost', measures, marked) : text, marked);
 }
 
 /** @param {string|SafeHtml} amount @param {boolean} lowerBound */
@@ -854,7 +854,7 @@ function usageQualitySummary(tally) {
   const line = usageQualityLine(tally);
   const explanations = [usageUnpricedDisclosure(tally), usageOutputDisclosure(tally), usageCacheDisclosure(tally), usageUnloggedDisclosure(tally)].filter(Boolean);
   return explanations.length
-    ? html`<details class="usage-quality" id="usageQuality"><summary>${line}</summary>${explanations}</details>`
+    ? html`<details class="usage-quality" id="usageQuality"><summary data-usage-place="usageQuality">${line}</summary>${explanations}</details>`
     : html`<p class="usage-quality" id="usageQuality">${line}</p>`;
 }
 
@@ -2204,7 +2204,7 @@ function usageRenderTokenFlow(summary, message, read) {
     : { flows: [], labels: new Map() };
   const active = document.activeElement;
   const held = active instanceof HTMLElement && host.contains(active) ? active : null;
-  const heldName = held?.getAttribute('aria-label');
+  const heldName = held && usageControlName(held);
 
   // The plot grows so each destination keeps a labelled slot of at least --space-7.
   host.style.removeProperty('--usage-flow-height');
@@ -2233,7 +2233,7 @@ function usageRenderTokenFlow(summary, message, read) {
     // The name already says "at least", so the visible mark is the ≥ alone: a hidden "At least" would clip in the list.
     const lowerBound = usageTokensLowerBound(flow);
     const name = `${route}, ${lowerBound ? 'at least ' : ''}${count} recorded tokens. Filter to ${usageFlowTool(flow.runtime)}`;
-    return html`<li><button type="button" class="btn btn-ghost usage-flow-button" data-usage-flow="${index}" data-outcome="${flow.outcome}" aria-label="${name}" aria-description="Share of source: ${layout?.shares[index]}" aria-pressed="${flow.runtime === runtime}"${layout?.edges[index].clip ? html` style="clip-path: url('#usageTokenFlowClip${index}');"` : ''}>
+    return html`<li><button type="button" class="btn btn-ghost usage-flow-button" data-usage-flow="${index}" data-usage-place="${route}" data-outcome="${flow.outcome}" aria-label="${name}" aria-description="Share of source: ${layout?.shares[index]}" aria-pressed="${flow.runtime === runtime}"${layout?.edges[index].clip ? html` style="clip-path: url('#usageTokenFlowClip${index}');"` : ''}>
       <span class="usage-flow-swatch" aria-hidden="true"></span><span class="usage-flow-name">${route}</span><span class="usage-flow-count">${lowerBound ? html`<span class="usage-lower-bound" aria-hidden="true">≥</span>` : ''}<span>${count}</span></span>
       <progress class="usage-flow-track" aria-hidden="true" max="${recordedTokens}" value="${flow.tokens}"></progress>
     </button></li>`;
@@ -2274,8 +2274,9 @@ function usageRenderTokenFlow(summary, message, read) {
   });
   const plot = /** @type {HTMLElement|null} */ (host.querySelector('.usage-flow-plot'));
   if (plot && layout) usageBindFlowPlot(plot, controls, layout);
+  // The title takes focus from a control that is gone, except in a refresh, whose held place sends it to the view's title.
   usageTokenFlowRefocused = held && ((held.id ? document.getElementById(held.id)
-    : [...host.querySelectorAll('button')].find(button => button.getAttribute('aria-label') === heldName)) ?? title);
+    : [...host.querySelectorAll('button')].find(button => usageControlName(button) === heldName)) ?? (usagePlace ? null : title));
   usageTokenFlowRefocused?.focus();
 }
 
@@ -3618,13 +3619,13 @@ function usageTopFigures(summary, comparison, kpi) {
   const cacheRead = classes[2];
   return html`
     <div class="usage-tiles">
-      ${usageKpiCard(0, { label: 'Equivalent cost', chip: html`<span class="usage-chip">API-equiv.</span>`, value: usageCostAmount(total.cost, total, false, true), context: USAGE_COST_LABEL,
-        under: html`<div class="usage-average-cost">Average cost per day: ${usageCostAmount(/** @type {number} */ (usage.averageCostPerDay), total, false, true)}. Over ${usage.dayCount.toLocaleString()} calendar ${usage.dayCount === 1 ? 'day' : 'days'}; a day without usage counts as zero.</div>`,
+      ${usageKpiCard(0, { label: 'Equivalent cost', chip: html`<span class="usage-chip">API-equiv.</span>`, value: usageCostAmount(total.cost, total, false, 'Equivalent cost'), context: USAGE_COST_LABEL,
+        under: html`<div class="usage-average-cost">Average cost per day: ${usageCostAmount(/** @type {number} */ (usage.averageCostPerDay), total, false, 'Average cost per day')}. Over ${usage.dayCount.toLocaleString()} calendar ${usage.dayCount === 1 ? 'day' : 'days'}; a day without usage counts as zero.</div>`,
         trend: usageTrend(usage, 'equivalent cost', (tally) => usageAllUnpriced(tally) ? null : tally.cost, usageFormatCost, usageAllUnpriced(total) ? 'No daily trend: every Turn in this range is unpriced. Pricing & data says how to price them.' : undefined),
         change: change.cost, pop: usageCostPop(summary) })}
-      ${usageKpiCard(1, { label: 'Turns & sessions', value: usageCompactFigure(total.turns, total.turns.toLocaleString(), 'count'), context: html`${plural(total.sessions, 'session')}<span id="usageTurnsPerPr">${kpi.turnsPerPr}</span>`,
+      ${usageKpiCard(1, { label: 'Turns & sessions', value: usageCompactFigure(total.turns, total.turns.toLocaleString(), 'count', 'Turns'), context: html`${plural(total.sessions, 'session')}<span id="usageTurnsPerPr">${kpi.turnsPerPr}</span>`,
         trend: usageTrend(usage, 'Turns', (tally) => tally.turns, (n) => n.toLocaleString()), change: change.turns, pop: usageTurnsPop(summary, kpi) })}
-      ${usageKpiCard(2, { label: 'Recorded tokens', value: usageTokenAmount(usageCompactFigure(usage.tokensProcessed, usage.tokensProcessed.toLocaleString(), 'count', usageTokensLowerBound(total)), total),
+      ${usageKpiCard(2, { label: 'Recorded tokens', value: usageTokenAmount(usageCompactFigure(usage.tokensProcessed, usage.tokensProcessed.toLocaleString(), 'count', 'Recorded tokens', usageTokensLowerBound(total)), total),
         context: 'Input, cache read, cache write and output tokens',
         under: html`${processed ? html`<div class="usage-token-bar">${classes.map(({ key, count }) => html`<span data-token-class="${key}" style="flex-grow: ${count}"></span>`)}</div>` : ''}<div class="usage-cache-share" id="usageCacheReadShare">${processed ? `${cacheRead.share} cache reads` : USAGE_NO_TOKENS_SHARE}</div>`,
         trend: usageTrend(usage, 'tokens processed', (tally) => usageTokensProcessed(tally.tokens), (n) => n.toLocaleString()), change: change.tokens, pop: usageTokensPop(classes) })}
