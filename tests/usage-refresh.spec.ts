@@ -118,6 +118,9 @@ test.use({ locale: 'en-US', timezoneId: 'America/Los_Angeles' });
 
 const turns = (page: Page) => tile(page, 'Turns').locator('.kpi-value');
 const spinner = (page: Page) => page.locator('#usageSpinner');
+// The ring's animations as the browser times them. `endTime` is in milliseconds, Infinity when the turning never ends.
+const ringAnimations = (page: Page) => spinner(page).evaluate((el) => el.getAnimations().map((animation) =>
+  ({ name: (animation as CSSAnimation).animationName, playState: animation.playState, endTime: Number(animation.effect!.getComputedTiming().endTime) })));
 const branchOptions = (page: Page) => page.locator('#usageBranchList').getByRole('option', { includeHidden: true });
 const branchMore = (page: Page) => page.locator('#usageBranchPanel .usage-more');
 const branchMoreStatus = (page: Page) => branchMore(page).locator('.usage-view-sub');
@@ -170,6 +173,19 @@ async function loadOnPageClock(page: Page, script: UsageScript) {
   await installUsageStub(page, script);
   await page.clock.install({ time: TODAY });
   await page.goto(INDEX_HTML, { waitUntil: 'load' });
+}
+
+// Opens Usage with no usage file and the first scan held at index 0, then leaves and reopens it, so it waits on that scan.
+async function openOnNewMachine(page: Page) {
+  await loadOnPageClock(page, {
+    usage_regenerate: [{ err: { kind: 'not-started' } }, { ok: RAN, store: FIRST, hold: true }],
+    usage_extent: [{ err: { kind: 'no-usage-file' } }, { err: { kind: 'busy' } }],
+  });
+  await showUsageTab(page);
+  await expect(status(page)).toHaveText('Regenerating the usage file…');
+  await leaveUsageTab(page);
+  await showUsageTab(page);
+  await expect(status(page)).toHaveText(WAITING);
 }
 
 async function openDataQuality(page: Page) {
@@ -338,15 +354,7 @@ test.describe('Refreshing over shown figures (desktop)', () => {
   // existing behaviour: with no usage file yet, a read answers `busy` for as long as the first scan runs.
   // Mutation: show the no-file notice on `busy`.
   test('a new machine keeps its loading state until the first scan commits', async ({ page }) => {
-    await loadOnPageClock(page, {
-      usage_regenerate: [{ err: { kind: 'not-started' } }, { ok: RAN, store: FIRST, hold: true }],
-      usage_extent: [{ err: { kind: 'no-usage-file' } }, { err: { kind: 'busy' } }],
-    });
-    await showUsageTab(page);
-    await expect(status(page)).toHaveText('Regenerating the usage file…');
-    await leaveUsageTab(page);
-    await showUsageTab(page);
-    await expect(status(page)).toHaveText(WAITING);
+    await openOnNewMachine(page);
     await expect(spinner(page)).toBeVisible();
     await expect(view(page).locator('#usageViewFigures .kpi')).toHaveCount(0);
     await rescript(page, { usage_extent: { store: FIRST } });
@@ -366,6 +374,31 @@ test.describe('Refreshing over shown figures (desktop)', () => {
     await expect(spinner(page)).toHaveCSS('animation-name', 'usageSpin');
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await expect(spinner(page)).toHaveCSS('animation-name', 'none');
+  });
+
+  // Mutation: turn without end behind figures.
+  test('the ring stops turning within five seconds behind shown figures', async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
+    await openDuringRun(page, FIRST, SECOND);
+    await expect(turns(page)).toHaveText('5');
+    await expect(spinner(page)).toBeVisible();
+    const turning = await ringAnimations(page);
+    expect(turning.map(({ name }) => name)).toEqual(['usageSpin']);
+    // WCAG 2.2.2: motion beside other content for more than five seconds needs a way to stop it.
+    expect(turning[0].endTime).toBeLessThanOrEqual(5000);
+    await spinner(page).evaluate((el) => el.getAnimations().forEach((animation) => animation.finish()));
+    await expect(spinner(page)).toBeVisible();
+    await expect(status(page)).toHaveText(REFRESHING);
+    expect((await ringAnimations(page)).filter(({ playState }) => playState === 'running')).toEqual([]);
+  });
+
+  // existing behaviour
+  // Mutation: stop the ring while the view has no figures.
+  test('the ring keeps turning while there are no figures yet', async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
+    await openOnNewMachine(page);
+    await expect(spinner(page)).toBeVisible();
+    expect(await ringAnimations(page)).toEqual([expect.objectContaining({ name: 'usageSpin', endTime: Infinity })]);
   });
 
   // Mutation: ignore a run that ends during the opening read.
