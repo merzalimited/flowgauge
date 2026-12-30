@@ -25,6 +25,7 @@ import { allowanceHeader, allowanceReading, handFile, load, openPricing, section
 //   PR_SECOND PR_FIRST, then feature/seven 09-12. 30 days: 3, of which feature/seven 2.
 //   PR_ROUTES PR_FIRST, then main 09-12 and Codex on main 09-12. 100 tokens a Turn: Codex to main 100, and Claude Code to the
 //             merged pull request 100 and to main 200, where PR_FIRST's Claude Code to main is 100. Codex is drawn first.
+//   PR_NO_MAIN  feature/seven 09-10, 09-11, 09-12. 30 days: 3, so Claude Code to the merged pull request is the one flow left.
 //   ONE_NAME  Codex in acme/app 09-10, 09-11. 30 days: 2.
 //   MORE_NAMES  ONE_NAME, then Codex in acme/app 09-12; Claude Code in acme/app 09-12; Codex in acme/api 09-11, 09-12, 09-13.
 //             Claude Code sorts before Codex, and acme/api before acme/app. 30 days: 3 + 1 + 3 = 7.
@@ -36,6 +37,10 @@ import { allowanceHeader, allowanceReading, handFile, load, openPricing, section
 //   BILLIONS_FIRST   MILLIONS_FIRST's days, each of 3,000,000,000 input tokens. 30 days: 9,000,000,000 tokens, $45,000, and
 //             $45,000 / 30 = $1,500 a day.
 //   BILLIONS_SECOND  BILLIONS_FIRST, then the same on 09-13. 30 days: $60,000, and $60,000 / 30 = $2,000 a day.
+//   APP_FIRST Claude Code, each Turn 1,000,000 input tokens at claude-opus-5's $5 per million. Last 7 days against the 7 days
+//             before, 09-01..09-07: acme/app 09-01 $5, then 09-10, 09-11, 09-12 $15, so +$10; acme/api 09-01 $5, then 09-10,
+//             09-11 $10, so +$5. The comparison steps run from the largest increase down: acme/app, acme/api.
+//   API_FIRST APP_FIRST, then acme/api 09-12, 09-13: $5, then $20, so +$15 against acme/app's +$10: acme/api, acme/app.
 //   Saturday 09-12 alone: FIRST 1 Turn, THIRD Claude Code 1 + Codex 1 = 2.
 
 const REFRESHING = 'Reading new usage in the background. These figures update when it finishes.';
@@ -78,6 +83,12 @@ const ONE_NAME_TURNS = [codex('09-10'), codex('09-11')];
 const ONE_NAME = storeOf(ONE_NAME_TURNS);
 const MORE_NAMES = storeOf([...ONE_NAME_TURNS, codex('09-12'), claude('09-12'), ...['09-11', '09-12', '09-13'].map((day) => ({ ...codex(day), repository: API }))]);
 
+// The refresh raises acme/api's cost change past acme/app's, so the two comparison steps trade places.
+const pricedTurns = (repository: string, days: string[]) => days.map((day) => ({ ...claude(day), repository, inputTokens: 1_000_000 }));
+const APP_FIRST_TURNS = [...pricedTurns(APP, ['09-01', '09-10', '09-11', '09-12']), ...pricedTurns(API, ['09-01', '09-10', '09-11'])];
+const APP_FIRST = storeOf(APP_FIRST_TURNS);
+const API_FIRST = storeOf([...APP_FIRST_TURNS, ...pricedTurns(API, ['09-12', '09-13'])]);
+
 const namedStore = (displayName: string | null) => storeOf(FIRST_TURNS, JSON.stringify({ ...JSON.parse(HEADER), displayName }));
 const READING = JSON.stringify(allowanceReading('2026-09-10T12:00:00-07:00', 40, null));
 const READING_ONLY = storeOf([], `${allowanceHeader}\n${READING}`);
@@ -88,6 +99,7 @@ const PR_FIRST_TURNS = [{ day: '09-10', branch: 'feature/seven' }, { day: '09-11
 const PR_FIRST = storeOf(PR_FIRST_TURNS);
 const PR_SECOND = storeOf([...PR_FIRST_TURNS, { day: '09-12', branch: 'feature/seven' }]);
 const PR_ROUTES = storeOf([...PR_FIRST_TURNS, { day: '09-12', branch: 'main' }, { ...codex('09-12'), branch: 'main' }]);
+const PR_NO_MAIN = storeOf(['09-10', '09-11', '09-12'].map((day) => ({ day, branch: 'feature/seven' })));
 const ACME_APP = { id: 'R_app', installationId: 101, nameWithOwner: 'acme/app', isPrivate: true, isArchived: false, hasIssues: true };
 const PULL_REQUESTS = {
   repository: ACME_APP, defaultBranch: 'main', readAt: '2026-09-14T18:00:00Z',
@@ -114,6 +126,10 @@ const dataQuality = (page: Page) => page.locator('#usageQuality');
 const costReasons = (page: Page) => page.locator('#usageCostReasons > details > summary');
 const toolPills = (page: Page) => page.locator('#usageToolPills button');
 const repoRows = (page: Page) => page.locator('#usageRepoPanel button');
+const comparisonSteps = (page: Page) => page.locator('#usageCostWaterfall .usage-waterfall-step');
+const comparisonStep = (page: Page, repository: string) => comparisonSteps(page).filter({ hasText: repository });
+const comparisonOrder = (page: Page) => comparisonSteps(page).locator('.usage-waterfall-name');
+const openComparisonSteps = (page: Page) => page.locator('#usageCostWaterfall .usage-waterfall-step[open] .usage-waterfall-name');
 const scrollY = (page: Page) => page.evaluate(() => window.scrollY);
 const callCount = async (page: Page, cmd: string) => (await usageCallsOf(page, cmd)).length;
 const rescript = (page: Page, updates: UsageScript) => page.evaluate((updates) => (window as unknown as { __desktop: { script: (u: unknown) => void } }).__desktop.script(updates), updates);
@@ -125,6 +141,27 @@ const framesPainted = (page: Page) => page.evaluate(() => new Promise((resolve) 
 async function openDuringRun(page: Page, store: string, next: string, script: UsageScript = {}, errors: string[] = []) {
   await load(page, { usage_extent: { store }, usage_regenerate: { ok: RAN, store: next, hold: true }, ...script }, errors);
   await showUsageTab(page);
+  await sectionsPainted(page);
+}
+
+// Opens Usage over APP_FIRST with last 7 days compared with the 7 before, and the run that saves API_FIRST held.
+async function openComparison(page: Page) {
+  await openDuringRun(page, APP_FIRST, API_FIRST);
+  await pickUsageRange(page, '7d');
+  await page.locator('#usageCompare').selectOption('previous');
+  await expect(comparisonOrder(page)).toHaveText([APP, API]);
+  await expect(comparisonStep(page, API).locator('.usage-waterfall-delta')).toHaveText('+$5.00');
+  await sectionsPainted(page);
+}
+
+// The refresh keeps the chart's `data-scope`, its read, dates and filters, so what differs is the order of the steps.
+async function refreshComparison(page: Page) {
+  const scope = await page.locator('#usageCostWaterfall').getAttribute('data-scope');
+  expect(scope, 'the chart names its scope').toBeTruthy();
+  await releaseUsage(page, 0);
+  await expect(comparisonOrder(page)).toHaveText([API, APP]);
+  await expect(comparisonStep(page, API).locator('.usage-waterfall-delta')).toHaveText('+$15.00');
+  await expect(page.locator('#usageCostWaterfall')).toHaveAttribute('data-scope', scope!);
   await sectionsPainted(page);
 }
 
@@ -819,6 +856,60 @@ test.describe('Refreshing over shown figures (desktop)', () => {
     await expect(flow('Claude Code to Main / coordinator, 200 recorded tokens. Filter to Claude Code')).toBeVisible();
     await sectionsPainted(page);
     await expect(flow('Claude Code to Main / coordinator, 200 recorded tokens. Filter to Claude Code')).toBeFocused();
+  });
+
+  // existing behaviour
+  // Mutation: fall back to the Token flow title.
+  test('a refresh that drops the focused Token flow moves focus to the view title', async ({ page }) => {
+    await openDuringRun(page, PR_FIRST, PR_NO_MAIN, {
+      github_session_status: { ok: { connected: true, login: 'octocat', expiresInS: 7200, expired: false } },
+      github_repositories: { ok: [ACME_APP] },
+      github_usage_pull_requests: { ok: PULL_REQUESTS },
+    });
+    await pickUsageRepo(page, APP);
+    await pickUsageSubview(page, 'Delivery & PRs');
+    await page.locator('#usagePrLoad').click();
+    await expect(page.locator('#usagePrFreshness')).toHaveText('1 PR synced');
+    await pickUsageSubview(page, 'Overview');
+    await sectionsPainted(page);
+    const flows = page.locator('#usageTokenFlow .usage-flow-button');
+    const toMain = page.locator('#usageTokenFlow').getByRole('button', { name: 'Claude Code to Main / coordinator, 100 recorded tokens. Filter to Claude Code', exact: true });
+    await expect(flows).toHaveCount(2);
+    await toMain.focus();
+    await expect(toMain).toBeFocused();
+    await releaseUsage(page, 0);
+    await expect(turns(page)).toHaveText('3');
+    await sectionsPainted(page);
+    await expect(flows).toHaveCount(1);
+    await expect(toMain).toHaveCount(0);
+    await expect(page.locator('#usageTokenFlowTitle')).toBeVisible();
+    await expect(page.locator('#usageViewTitle')).toBeFocused();
+  });
+
+  // Mutation: restore the open steps by position.
+  test('an opened comparison step stays with its repository when a refresh reorders the steps', async ({ page }) => {
+    await openComparison(page);
+    const step = comparisonStep(page, API);
+    const period = (name: string) => step.getByRole('group', { name, exact: true });
+    await step.locator('> summary').click();
+    await expect(openComparisonSteps(page)).toHaveText([API]);
+    await expect(period('Comparison period')).toHaveText('Comparison period $5.00');
+    await expect(period('Selected period')).toHaveText('Selected period $10.00');
+    await refreshComparison(page);
+    await expect(openComparisonSteps(page)).toHaveText([API]);
+    await expect(period('Comparison period')).toHaveText('Comparison period $5.00');
+    await expect(period('Selected period')).toHaveText('Selected period $20.00');
+  });
+
+  // Mutation: restore focus by position.
+  test('focus stays on a comparison step when a refresh reorders the steps', async ({ page }) => {
+    await openComparison(page);
+    const summary = comparisonStep(page, API).locator('> summary');
+    await summary.focus();
+    await expect(summary).toBeFocused();
+    await refreshComparison(page);
+    await expect(summary).toBeFocused();
+    await expect(openComparisonSteps(page)).toHaveCount(0);
   });
 
   // Mutation: match the row by its whole text.
