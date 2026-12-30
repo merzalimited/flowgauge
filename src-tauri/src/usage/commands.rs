@@ -1,4 +1,4 @@
-use super::database::{self, read_snapshot, recording, save, RecordingState};
+use super::database::{self, read_snapshot, recording, save, RecordingState, StoreUpdate};
 use super::delete::{delete_usage_data, UsageDeleted};
 use super::discovery::source_root;
 use super::export::{export, export_turns, EXPORT_FILE_NAME, TURNS_EXPORT_FILE_NAME};
@@ -9,12 +9,13 @@ use super::summary::{self, PageList, UsageExtent, UsageQuery};
 use super::{single_flight, tauri_error, UsageLocks};
 
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, RwLock};
+use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 use crate::diagnostics::event_line;
 use crate::sync::lock_field;
 use crate::telemetry::{TelemetryListener, TelemetryStatus};
+use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager};
 use tauri_plugin_dialog::{DialogExt, FilePath};
@@ -147,11 +148,12 @@ pub(super) fn page_measured(
     )
 }
 
-// The body of `usage_regenerate` once the folders are resolved, with the listener's start passed
-// in, so a test can stand one in. Only an accepted run reaches `listen`.
-#[allow(clippy::too_many_arguments)] // regenerate_on_request's inputs passed through, plus `listen`
-fn regenerate_then_listen(
-    access: &RwLock<()>,
+// The body of `usage_regenerate` once the folders are resolved, holding the writer from before the
+// run until its listener has started, with the store's write and the listener's start passed in, so
+// a test can stand them in. A held writer answers `busy`, and only an accepted run reaches `listen`.
+#[allow(clippy::too_many_arguments)] // regenerate_on_request's inputs passed through, the writer's lock beside its own, plus `listen`
+pub(super) fn regenerate_then_listen(
+    locks: &UsageLocks,
     claude_root: &Path,
     codex_root: &Path,
     home: &Path,
@@ -159,22 +161,25 @@ fn regenerate_then_listen(
     display_name: Option<&str>,
     trigger: RegenerateTrigger,
     telemetry: &TelemetryListener,
+    save: impl FnOnce(&mut Connection, &StoreUpdate<'_>) -> Result<(), UsageFailure>,
     listen: impl FnOnce(&Path),
 ) -> Result<UsageStatus, UsageFailure> {
-    let status = regenerate_on_request(
-        access,
-        claude_root,
-        codex_root,
-        home,
-        data_dir,
-        display_name,
-        trigger,
-        telemetry,
-        write_atomically,
-        save,
-    )?;
-    listen(data_dir);
-    Ok(status)
+    single_flight(&locks.writer, || {
+        let status = regenerate_on_request(
+            &locks.access,
+            claude_root,
+            codex_root,
+            home,
+            data_dir,
+            display_name,
+            trigger,
+            telemetry,
+            write_atomically,
+            save,
+        )?;
+        listen(data_dir);
+        Ok(status)
+    })
 }
 
 #[tauri::command]
@@ -187,31 +192,29 @@ pub async fn usage_regenerate<R: tauri::Runtime>(
 ) -> Result<UsageStatus, UsageFailure> {
     tauri::async_runtime::spawn_blocking(move || {
         let usage = app.state::<UsageState>();
-        single_flight(&usage.locks.writer, || {
-            let home = app.path().home_dir().map_err(tauri_error)?;
-            let data_dir = app.path().app_data_dir().map_err(tauri_error)?;
-            let config_dir = std::env::var("CLAUDE_CONFIG_DIR").ok();
-            let codex_home = std::env::var("CODEX_HOME").ok();
-            let claude_root = source_root(
-                claude_dir.as_deref(),
-                config_dir.as_deref(),
-                &home,
-                ".claude",
-            );
-            let codex_root =
-                source_root(codex_dir.as_deref(), codex_home.as_deref(), &home, ".codex");
-            regenerate_then_listen(
-                &usage.locks.access,
-                &claude_root,
-                &codex_root,
-                &home,
-                &data_dir,
-                display_name.as_deref(),
-                trigger,
-                &usage.telemetry,
-                |data_dir| usage.telemetry.ensure_started(data_dir),
-            )
-        })
+        let home = app.path().home_dir().map_err(tauri_error)?;
+        let data_dir = app.path().app_data_dir().map_err(tauri_error)?;
+        let config_dir = std::env::var("CLAUDE_CONFIG_DIR").ok();
+        let codex_home = std::env::var("CODEX_HOME").ok();
+        let claude_root = source_root(
+            claude_dir.as_deref(),
+            config_dir.as_deref(),
+            &home,
+            ".claude",
+        );
+        let codex_root = source_root(codex_dir.as_deref(), codex_home.as_deref(), &home, ".codex");
+        regenerate_then_listen(
+            &usage.locks,
+            &claude_root,
+            &codex_root,
+            &home,
+            &data_dir,
+            display_name.as_deref(),
+            trigger,
+            &usage.telemetry,
+            save,
+            |data_dir| usage.telemetry.ensure_started(data_dir),
+        )
     })
     .await
     .map_err(tauri_error)?

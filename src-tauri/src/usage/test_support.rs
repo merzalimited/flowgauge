@@ -5,13 +5,15 @@ use std::path::{Path, PathBuf};
 
 use crate::telemetry::TelemetryListener;
 use crate::test_support::TempDir;
-use crate::usage::commands::{extent_measured, page_measured, summary_measured};
+use crate::usage::commands::{
+    extent_measured, page_measured, regenerate_then_listen, summary_measured,
+};
 use crate::usage::database::{
     create_store, meta, save, write_usage_jsonl, StoreUpdate, STORE_FILE,
 };
 use crate::usage::discovery::{codex_rollout_paths, transcript_paths};
 use crate::usage::merge::{merge_turns, read_transcripts, TurnCopies};
-use crate::usage::regenerate::{regenerate, regenerate_on_request, RegenerateTrigger, UsageStatus};
+use crate::usage::regenerate::{regenerate, RegenerateTrigger, UsageStatus};
 use crate::usage::store::write_atomically;
 use rusqlite::{Connection, OpenFlags};
 use serde_json::{json, Value};
@@ -488,29 +490,26 @@ pub(super) fn add_transcript(home: &Path, transcript: &str, request_id: &str) {
     );
 }
 
-// `usage_regenerate`'s body over the home's Claude Code folder, holding the writer as the command
-// does, with `save` the store's write.
+// `usage_regenerate`'s body over the home's Claude Code folder at launch, with no listener started
+// and `save` the store's write.
 pub(super) fn regenerate_with_writer(
     locks: &UsageLocks,
     home: &Path,
     data_dir: &Path,
-    trigger: RegenerateTrigger,
     save: impl FnOnce(&mut Connection, &StoreUpdate<'_>) -> Result<(), UsageFailure>,
 ) -> Result<UsageStatus, UsageFailure> {
-    single_flight(&locks.writer, || {
-        regenerate_on_request(
-            &locks.access,
-            &home.join(".claude"),
-            &no_codex(home),
-            home,
-            data_dir,
-            None,
-            trigger,
-            &TelemetryListener::default(),
-            write_atomically,
-            save,
-        )
-    })
+    regenerate_then_listen(
+        locks,
+        &home.join(".claude"),
+        &no_codex(home),
+        home,
+        data_dir,
+        None,
+        RegenerateTrigger::Launch,
+        &TelemetryListener::default(),
+        save,
+        |_| {},
+    )
 }
 
 // The revision the store beside `usage_file` records, or 0 when it records none.

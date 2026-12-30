@@ -254,16 +254,25 @@ test.describe('Refreshing over shown figures (desktop)', () => {
     await expect(spinner(page)).toBeVisible();
   });
 
-  // Mutation: reload the view with usageLoad when the run finishes, which builds the controls again.
+  // Mutations: reload the view with usageLoad when the run finishes, which builds the controls again; rebuild the pills and
+  // the rows on every refresh.
   test('a finished refresh replaces the figures in place', async ({ page }) => {
     await openDuringRun(page, FIRST, SECOND);
     await expect(turns(page)).toHaveText('5');
+    await expect(toolPills(page)).toHaveText(['All tools', 'Claude Code', 'Codex']);
+    await expect(repoRows(page)).toHaveText(['All repositories', APP]);
+    const options = await page.evaluateHandle(() => [...document.querySelectorAll('#usageToolPills button, #usageRepoPanel button')]);
     const control = await page.locator('#usageRangePills').elementHandle();
     await releaseUsage(page, 0);
     await expect(turns(page)).toHaveText('8');
     await expect(status(page)).toHaveText(FINISHED);
     await expect(spinner(page)).toBeHidden();
     expect(await control!.evaluate((el) => el === document.getElementById('usageRangePills')), 'the range control is the same element').toBe(true);
+    await sectionsPainted(page);
+    expect(await options.evaluate((before) => {
+      const now = [...document.querySelectorAll('#usageToolPills button, #usageRepoPanel button')];
+      return before.map((option, i) => option === now[i]);
+    }), 'each option is the same element').toEqual([true, true, true, true, true]);
   });
 
   // Mutation: drop the revision check, so every finished run asks for a summary.
@@ -444,10 +453,12 @@ test.describe('Refreshing over shown figures (desktop)', () => {
   });
 
   // existing behaviour: with no usage file yet, a read answers `busy` for as long as the first scan runs.
-  // Mutation: show the no-file notice on `busy`.
+  // Mutations: show the no-file notice on `busy`; stop the ring while the view has no figures.
   test('a new machine keeps its loading state until the first scan commits', async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
     await openOnNewMachine(page);
     await expect(spinner(page)).toBeVisible();
+    expect(await ringAnimations(page)).toEqual([expect.objectContaining({ name: 'usageSpin', endTime: Infinity })]);
     await expect(view(page).locator('#usageViewFigures .kpi')).toHaveCount(0);
     await rescript(page, { usage_extent: { store: FIRST } });
     await releaseUsage(page, 0);
@@ -482,15 +493,6 @@ test.describe('Refreshing over shown figures (desktop)', () => {
     await expect(spinner(page)).toBeVisible();
     await expect(status(page)).toHaveText(REFRESHING);
     expect((await ringAnimations(page)).filter(({ playState }) => playState === 'running')).toEqual([]);
-  });
-
-  // existing behaviour
-  // Mutation: stop the ring while the view has no figures.
-  test('the ring keeps turning while there are no figures yet', async ({ page }) => {
-    await page.emulateMedia({ reducedMotion: 'no-preference' });
-    await openOnNewMachine(page);
-    await expect(spinner(page)).toBeVisible();
-    expect(await ringAnimations(page)).toEqual([expect.objectContaining({ name: 'usageSpin', endTime: Infinity })]);
   });
 
   // Mutation: ignore a run that ends during the opening read.
@@ -962,22 +964,6 @@ test.describe('Refreshing over shown figures (desktop)', () => {
     await expect(compare).toBeEnabled();
     await expect(compare.locator('option').first()).toHaveText('Off');
     await expect(page.locator('#usageCompareValue')).toHaveText('Off');
-  });
-
-  // existing behaviour
-  // Mutation: rebuild the pills and the rows on every refresh.
-  test('a refresh that adds no name keeps the same option controls', async ({ page }) => {
-    await openDuringRun(page, FIRST, SECOND);
-    await expect(toolPills(page)).toHaveText(['All tools', 'Claude Code', 'Codex']);
-    await expect(repoRows(page)).toHaveText(['All repositories', APP]);
-    const options = await page.evaluateHandle(() => [...document.querySelectorAll('#usageToolPills button, #usageRepoPanel button')]);
-    await releaseUsage(page, 0);
-    await expect(turns(page)).toHaveText('8');
-    await sectionsPainted(page);
-    expect(await options.evaluate((before) => {
-      const now = [...document.querySelectorAll('#usageToolPills button, #usageRepoPanel button')];
-      return before.map((option, i) => option === now[i]);
-    }), 'each option is the same element').toEqual([true, true, true, true, true]);
   });
 
   // The Equivalent cost tile, the first, holds such a button too.

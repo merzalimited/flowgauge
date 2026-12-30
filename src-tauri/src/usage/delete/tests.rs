@@ -10,7 +10,6 @@ use crate::telemetry::TelemetryListener;
 use crate::test_support::TempDir;
 use crate::usage::database::{read_snapshot, save};
 use crate::usage::failure::UsageFailure;
-use crate::usage::regenerate::RegenerateTrigger;
 use crate::usage::test_support::{
     add_transcript, path_text, reads, ready_store, regenerate_into, regenerate_with_writer,
     stored_revision, turns_read,
@@ -484,20 +483,14 @@ fn a_delete_during_a_scan_answers_busy_and_the_save_survives() {
     add_transcript(&home, "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb2", "req-2");
 
     let mut answer = None;
-    regenerate_with_writer(
-        &locks,
-        &home,
-        &data,
-        RegenerateTrigger::Launch,
-        |conn, update| {
-            answer = Some(delete_usage_data(
-                &locks,
-                &data,
-                &Arc::new(TelemetryListener::default()),
-            ));
-            save(conn, update)
-        },
-    )
+    regenerate_with_writer(&locks, &home, &data, |conn, update| {
+        answer = Some(delete_usage_data(
+            &locks,
+            &data,
+            &Arc::new(TelemetryListener::default()),
+        ));
+        save(conn, update)
+    })
     .expect("the regenerate succeeds");
 
     assert_eq!(

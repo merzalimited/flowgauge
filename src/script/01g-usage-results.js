@@ -133,15 +133,15 @@ async function usagePauseWhileBusy(timing, since) {
 // Asks `cmd` until it answers anything but `busy`. A busy answer means a delete, a migration or a first scan with no
 // usage file yet keeps reads out, so the call is asked again every USAGE_WAIT_POLL_MS until it answers, a run is seen
 // to have failed since the call was first asked, or USAGE_WAIT_POLLS pauses have passed; `waiting` runs on the first
-// pause. A failure goes to `fail`, with whether it is the run's; by default the view shows it in place of the figures.
+// pause. A failure goes to `fail`, with whether it is the run's.
 // Answers the reply with its last attempt's time, or null once a failure is handed on or `current` no longer holds.
 /**
  * @template {'usage_extent'|'usage_summary'|'usage_page'} C
  * @param {C} cmd @param {object} args @param {{busyWaitMs: number, busyPolls: number}} timing @param {() => boolean} current @param {() => void} waiting
- * @param {(failure: unknown, refresh: boolean) => void} [fail]
+ * @param {(failure: unknown, refresh: boolean) => void} fail
  * @returns {Promise<{answer: DesktopAnswers[C], ms: number}|null>}
  */
-async function usageAskWhileBusy(cmd, args, timing, current, waiting, fail = (failure, refresh) => usageShowFailure(failure, refresh)) {
+async function usageAskWhileBusy(cmd, args, timing, current, waiting, fail) {
   const firstAttempt = performance.now() - timing.busyWaitMs;
   const known = state.usage.refreshFailure;
   for (let paused = false; ; paused = true) {

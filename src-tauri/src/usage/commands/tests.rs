@@ -1393,7 +1393,7 @@ fn a_refused_regenerate_never_listens() {
     let listens = std::cell::Cell::new(0);
     let refusal = |trigger| {
         let Err(error) = regenerate_then_listen(
-            &RwLock::new(()),
+            &UsageLocks::default(),
             &home.join(".claude"),
             &no_codex(&home),
             &home,
@@ -1401,6 +1401,7 @@ fn a_refused_regenerate_never_listens() {
             None,
             trigger,
             &telemetry,
+            save,
             |_| listens.set(listens.get() + 1),
         ) else {
             panic!("the run is refused");
@@ -1444,7 +1445,7 @@ fn run_counted(
     listens: &std::cell::Cell<u32>,
 ) -> Result<(), serde_json::Value> {
     regenerate_then_listen(
-        &RwLock::new(()),
+        &UsageLocks::default(),
         &home.join(".claude"),
         &no_codex(home),
         home,
@@ -1452,6 +1453,7 @@ fn run_counted(
         None,
         trigger,
         telemetry,
+        save,
         |_| listens.set(listens.get() + 1),
     )
     .map(|_| ())
@@ -1468,7 +1470,7 @@ fn the_first_open_reads_the_logs_and_then_listens_once() {
     // The store as it stood at each start of the listener.
     let mut listened = Vec::new();
     regenerate_then_listen(
-        &RwLock::new(()),
+        &UsageLocks::default(),
         &home.join(".claude"),
         &no_codex(&home),
         &home,
@@ -1476,6 +1478,7 @@ fn the_first_open_reads_the_logs_and_then_listens_once() {
         None,
         open_trigger(),
         &TelemetryListener::default(),
+        save,
         |data_dir| listened.push(store_text(data_dir)),
     )
     .expect("the first open reads");
@@ -1486,7 +1489,7 @@ fn the_first_open_reads_the_logs_and_then_listens_once() {
     write(&data.join("usage-delete-ended"), "an earlier export");
     let mut listened = Vec::new();
     regenerate_then_listen(
-        &RwLock::new(()),
+        &UsageLocks::default(),
         &home.join(".claude"),
         &no_codex(&home),
         &home,
@@ -1494,6 +1497,7 @@ fn the_first_open_reads_the_logs_and_then_listens_once() {
         None,
         open_trigger(),
         &TelemetryListener::default(),
+        save,
         |data_dir| listened.push(store_text(data_dir)),
     )
     .expect("the first open reads beside a non-empty usage-delete-ended");
@@ -2347,16 +2351,10 @@ fn reads_answer_the_last_commit_while_a_regenerate_is_saving() {
 
     add_transcript(&home, "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb2", "req-2");
     let mut during = None;
-    regenerate_with_writer(
-        &locks,
-        &home,
-        &data,
-        RegenerateTrigger::Launch,
-        |conn, update| {
-            during = Some(reads(&locks, &data, revision));
-            save(conn, update)
-        },
-    )
+    regenerate_with_writer(&locks, &home, &data, |conn, update| {
+        during = Some(reads(&locks, &data, revision));
+        save(conn, update)
+    })
     .expect("the regenerate succeeds");
 
     let during = during.expect("the regenerate reached its save");
@@ -2472,10 +2470,9 @@ fn a_migration_waits_for_a_running_read_and_refuses_new_ones() {
 
         let (finish, finished) = channel();
         threads.spawn(move || {
-            let outcome =
-                regenerate_with_writer(locks, home, data, RegenerateTrigger::Launch, save)
-                    .map(|status| status.rows)
-                    .map_err(|failure| serde_json::to_value(failure).unwrap());
+            let outcome = regenerate_with_writer(locks, home, data, save)
+                .map(|status| status.rows)
+                .map_err(|failure| serde_json::to_value(failure).unwrap());
             let _ = finish.send(outcome);
         });
         // The migration either answers beside the read or waits for it, and std's RwLock refuses a
