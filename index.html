@@ -20998,7 +20998,7 @@ function usageRenderTokenFlow(summary, message, read) {
     : { flows: [], labels: new Map() };
   const active = document.activeElement;
   const held = active instanceof HTMLElement && host.contains(active) ? active : null;
-  const heldName = held && usageControlName(held);
+  const heldName = held?.getAttribute('aria-label');
 
   // The plot grows so each destination keeps a labelled slot of at least --space-7.
   host.style.removeProperty('--usage-flow-height');
@@ -21070,7 +21070,7 @@ function usageRenderTokenFlow(summary, message, read) {
   if (plot && layout) usageBindFlowPlot(plot, controls, layout);
   // The title takes focus from a control that is gone, except in a refresh, whose held place sends it to the view's title.
   usageTokenFlowRefocused = held && ((held.id ? document.getElementById(held.id)
-    : [...host.querySelectorAll('button')].find(button => usageControlName(button) === heldName)) ?? (usagePlace ? null : title));
+    : [...host.querySelectorAll('button')].find(button => button.getAttribute('aria-label') === heldName)) ?? (usagePlace ? null : title));
   usageTokenFlowRefocused?.focus();
 }
 
@@ -22059,13 +22059,15 @@ function usageWaterfallScope(before, after, zone) {
     ...[runtime, repo, branch].map((filter) => filter === USAGE_FILTER_ALL ? [] : [filter])]);
 }
 
+// What the reader opened and focused in the chart, by name: a repaint sorts the steps again, so a position may be another
+// repository's.
 function usageWaterfallSnapshot() {
   const chart = document.getElementById('usageCostWaterfall');
   const viewport = chart?.querySelector('.flow-bar-viewport');
   if (!chart || !viewport) return null;
   const active = document.activeElement;
-  const opened = [...chart.querySelectorAll('details')].flatMap((detail, index) => detail.open ? [index] : []);
-  const summary = [...chart.querySelectorAll('summary')].findIndex((element) => element === active);
+  const opened = [...chart.querySelectorAll('details[open] > summary')].map(usageControlName);
+  const summary = active?.matches('summary') ? usageControlName(active) : null;
   return { scope: chart.dataset.scope, opened, summary, focused: chart.contains(active), scrollLeft: viewport.scrollLeft };
 }
 
@@ -22075,10 +22077,12 @@ function usageRestoreWaterfall(snapshot) {
   const chart = document.getElementById('usageCostWaterfall');
   if (!chart || chart.dataset.scope !== snapshot.scope) return;
   const viewport = /** @type {HTMLElement} */ (chart.querySelector('.flow-bar-viewport'));
-  const details = chart.querySelectorAll('details');
-  for (const index of snapshot.opened) if (details[index]) details[index].open = true;
+  const summaries = [...chart.querySelectorAll('summary')];
+  for (const summary of summaries) {
+    if (snapshot.opened.includes(usageControlName(summary))) /** @type {HTMLDetailsElement} */ (summary.parentElement).open = true;
+  }
   if (snapshot.focused) {
-    const target = chart.querySelectorAll('summary')[snapshot.summary] ?? viewport;
+    const target = summaries.find((summary) => usageControlName(summary) === snapshot.summary) ?? viewport;
     target.focus({ preventScroll: true });
   }
   viewport.scrollLeft = snapshot.scrollLeft;
@@ -22174,7 +22178,7 @@ function usageWaterfall(before, after) {
   const repository = ({ key, delta, unpriced, incoming, outgoing }) => {
     const signed = unpriced ? 'Unpriced' : delta === 0n ? 'No change'
       : `${delta > 0n ? '+' : '−'}${usageFormatCost(usageWaterfallDollars(delta > 0n ? delta : -delta))}`;
-    return html`<details class="usage-waterfall-step"><summary>
+    return html`<details class="usage-waterfall-step"><summary data-usage-place="${key}">
       ${mark(incoming, outgoing, true)}
       <span class="usage-waterfall-label"><span class="usage-waterfall-name">${icon('chevron-right', 'sm')}<span>${usageGroupLabel(key)}${key === USAGE_UNATTRIBUTED_LABEL ? ' (repository name)' : ''}</span></span>
         <span class="usage-waterfall-delta">${signed}</span>
