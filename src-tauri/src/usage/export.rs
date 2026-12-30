@@ -1,6 +1,6 @@
 use super::database::{
-    camel_case, open_store, write_usage_jsonl, DELETED_FILE, DELETE_ENDED_FILE, MARKER_FILE,
-    STORE_FILE, TURN_COLUMNS,
+    camel_case, open_store_excluding_reads, write_usage_jsonl, DELETED_FILE, DELETE_ENDED_FILE,
+    MARKER_FILE, STORE_FILE, TURN_COLUMNS,
 };
 use super::failure::UsageFailure;
 use super::store::{INDEX_FILE, USAGE_FILE};
@@ -63,9 +63,9 @@ pub(super) fn export_turns(
 
 // Writes `content` to the path the chooser returns; the chooser is not asked when there is no store
 // or `content` fails. The store is the one in the usage file's folder, migrated first if its
-// history is pending. It shares regenerate's single-flight lock, so it never exports the store a
-// running regenerate is changing. A target among the app data folder's own files is refused, and
-// the export reaches the target only whole, so a failed export leaves it as it was.
+// history is pending. It holds the writer, so it never exports the store a running regenerate is
+// changing. A target among the app data folder's own files is refused, and the export reaches the
+// target only whole, so a failed export leaves it as it was.
 fn export_content(
     locks: &UsageLocks,
     usage_file: &Path,
@@ -76,7 +76,8 @@ fn export_content(
         let data_dir = usage_file
             .parent()
             .expect("the usage file sits in the data folder");
-        let store = open_store(data_dir)?.ok_or(UsageFailure::NoUsageFile)?;
+        let store = open_store_excluding_reads(&locks.access, data_dir, false)?
+            .ok_or(UsageFailure::NoUsageFile)?;
         let content = content(&store.conn)?;
         let target = choose_target().ok_or(UsageFailure::Cancelled)?;
         let (Some(folder), Some(name)) = (target.parent(), target.file_name()) else {

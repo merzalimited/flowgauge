@@ -41,6 +41,7 @@ pub(crate) enum UsageFailure {
     },
     UsageMigrationPending,
     NothingSelected,
+    UsageChanged,
 }
 
 // The comparison between `usage.jsonl` and the store it was migrated into that failed first.

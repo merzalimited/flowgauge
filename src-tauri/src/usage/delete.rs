@@ -7,7 +7,7 @@
 use super::database::{DELETED_FILE, MARKER_FILE, STORE_FILE};
 use super::failure::UsageFailure;
 use super::store::USAGE_FILE;
-use super::{single_flight, UsageLocks};
+use super::{held_or_busy, single_flight, UsageLocks};
 
 use std::fs;
 use std::io;
@@ -42,7 +42,8 @@ pub(crate) fn delete_usage_data(
     delete_usage_data_with(locks, data_dir, telemetry, |path| fs::remove_file(path))
 }
 
-// `remove` removes one regular file, a test seam. A backup path with no regular
+// `remove` removes one regular file, a test seam. A running scan or read refuses the delete as busy
+// before anything changes, and none starts until it ends. A backup path with no regular
 // `usage-migrated.json` refuses before anything changes, since a missing store would let the next
 // Regenerate migrate `usage.jsonl` again, and so does a `usage-deleted` that cannot be written and
 // synced, since the delete would then go unrecorded. The listener is closed before any removal and
@@ -55,6 +56,7 @@ pub(crate) fn delete_usage_data_with(
     remove: impl Fn(&Path) -> io::Result<()>,
 ) -> Result<UsageDeleted, UsageFailure> {
     single_flight(&locks.writer, || {
+        let _excluding_reads = held_or_busy(locks.access.try_write())?;
         let backup = backup(&data_dir.join(USAGE_FILE));
         let marked = fs::symlink_metadata(data_dir.join(MARKER_FILE))
             .is_ok_and(|metadata| metadata.is_file());

@@ -12,12 +12,16 @@ use super::store::{
     parse_store_header, parse_store_line, usage_header, StoreLine, TranscriptCursor, UsageStore,
     INDEX_FILE, INDEX_READER, USAGE_FILE, USAGE_LINE_MAX_BYTES,
 };
-use super::{io_error, single_flight, TranscriptRead, UsageLocks, UsageRow, WeeklyAllowance};
+use super::view_readable::MAX_VIEW_COUNT;
+use super::{
+    held_or_busy, io_error, single_flight, TranscriptRead, UsageLocks, UsageRow, WeeklyAllowance,
+};
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::path::Path;
+use std::sync::{PoisonError, RwLock, RwLockReadGuard};
 
 use crate::json_lines::json_line;
 use rusqlite::types::Value as SqlValue;
@@ -241,9 +245,21 @@ pub(super) fn open_store(data_dir: &Path) -> Result<Option<Store>, UsageFailure>
     open_or_migrate(data_dir, migration_pending(data_dir))
 }
 
-// Press's opening, which also migrates history restored after a delete.
-pub(super) fn open_store_on_press(data_dir: &Path) -> Result<Option<Store>, UsageFailure> {
-    open_or_migrate(data_dir, unmigrated(data_dir))
+// `open_store` for a caller holding the writer. Only an open with a migration to run, or its marker
+// to write, holds `access` exclusively: it waits for the running reads and refuses new ones, while
+// any other open leaves them alone. A `press` also migrates history restored after a delete.
+pub(super) fn open_store_excluding_reads(
+    access: &RwLock<()>,
+    data_dir: &Path,
+    press: bool,
+) -> Result<Option<Store>, UsageFailure> {
+    let pending = if press {
+        unmigrated(data_dir)
+    } else {
+        migration_pending(data_dir)
+    };
+    let _excluding_reads = pending.then(|| access.write().unwrap_or_else(PoisonError::into_inner));
+    open_or_migrate(data_dir, pending)
 }
 
 // A store file that is not a regular file, or that SQLite does not read as this schema's exact
@@ -272,11 +288,13 @@ fn open_or_migrate(data_dir: &Path, pending: bool) -> Result<Option<Store>, Usag
 
 // Whether the store file exists. A store path, or its `-wal` or `-shm`, that is not a regular file
 // is refused, and so is a `-wal` or `-shm` without the store, which a store created beside it
-// would read as its own.
+// would read as its own. The store is looked for last: a first scan creates it before its `-wal`, so
+// a read looking for it first could miss it, then find that `-wal` and take a new store for a
+// corrupt one.
 fn store_exists(path: &Path) -> Result<bool, UsageFailure> {
     let mut exists = false;
     let mut sidecar = false;
-    for suffix in ["", "-wal", "-shm"] {
+    for suffix in ["-wal", "-shm", ""] {
         let mut file = path.as_os_str().to_owned();
         file.push(suffix);
         match fs::symlink_metadata(&file) {
@@ -302,23 +320,60 @@ pub(super) fn open_ready(path: &Path) -> Result<Option<Connection>, UsageFailure
     classify(path)
 }
 
-// Runs `read` on the ready store under the single-flight lock, migrating pending history first when
-// `migrate` is set. The store records no revision yet: `read` gets 0 and `_revision` is not compared.
+// Runs `read` on one snapshot of the ready store and its revision, beside a scan if one is running,
+// migrating pending history first when `migrate` is set. A store that no longer holds the `revision`
+// asked for answers usage-changed. It answers busy during a delete or a migration, and during a scan
+// that has no store yet.
 pub(super) fn read_snapshot<T>(
     locks: &UsageLocks,
     data_dir: &Path,
     migrate: bool,
-    _revision: Option<u64>,
+    revision: Option<u64>,
     read: impl FnOnce(&Connection, u64) -> Result<T, UsageFailure>,
 ) -> Result<T, UsageFailure> {
+    if migrate && migration_pending(data_dir) {
+        let migrated = single_flight(&locks.writer, || {
+            open_store_excluding_reads(&locks.access, data_dir, false).map(drop)
+        });
+        match migrated {
+            // The writer is held, but a store that only lacks its marker is ready to read.
+            Ok(()) | Err(UsageFailure::Busy) => {}
+            Err(failure) => return Err(failure),
+        }
+    }
+    if let Some(ready) = share_ready(&locks.access, data_dir)? {
+        return read_shared(ready, revision, read);
+    }
+    // A scan may be about to commit the first store, or have done so since the look above.
     single_flight(&locks.writer, || {
-        let conn = if migrate {
-            open_store(data_dir)?.map(|store| store.conn)
-        } else {
-            open_ready(&data_dir.join(STORE_FILE))?
-        };
-        read(&conn.ok_or(UsageFailure::NoUsageFile)?, 0)
+        let ready = share_ready(&locks.access, data_dir)?.ok_or(UsageFailure::NoUsageFile)?;
+        read_shared(ready, revision, read)
     })
+}
+
+// Shared access and the ready store opened under it, or None, holding nothing, while there is none.
+fn share_ready<'a>(
+    access: &'a RwLock<()>,
+    data_dir: &Path,
+) -> Result<Option<(RwLockReadGuard<'a, ()>, Connection)>, UsageFailure> {
+    let sharing = held_or_busy(access.try_read())?;
+    Ok(open_ready(&data_dir.join(STORE_FILE))?.map(|conn| (sharing, conn)))
+}
+
+// Several SELECTs make one answer, so the revision and all of them read inside one transaction.
+fn read_shared<T>(
+    ready: (RwLockReadGuard<'_, ()>, Connection),
+    revision: Option<u64>,
+    read: impl FnOnce(&Connection, u64) -> Result<T, UsageFailure>,
+) -> Result<T, UsageFailure> {
+    // Locals drop in reverse, so the store is closed before a delete may remove it.
+    let (_sharing, mut conn) = ready;
+    let snapshot = conn.transaction().map_err(store_error)?;
+    let stored = stored_revision(&snapshot)?;
+    if revision.is_some_and(|asked| asked != stored) {
+        return Err(UsageFailure::UsageChanged);
+    }
+    read(&snapshot, stored)
 }
 
 // The Recording setting, read-only and with no migration: not-started until a store is ready.
@@ -345,6 +400,22 @@ pub(super) fn stored_recording(conn: &Connection) -> Result<RecordingState, Usag
         Some("paused") => Ok(RecordingState::Paused),
         _ => Err(UsageFailure::UsageStoreCorrupt),
     }
+}
+
+// How many saves changed a figure, 0 in a store that has not recorded one. Any value but plain digits
+// within the page's exact integers was not written by this app.
+fn stored_revision(conn: &Connection) -> Result<u64, UsageFailure> {
+    let Some(value) = meta(conn, "revision")? else {
+        return Ok(0);
+    };
+    if !value.bytes().all(|byte| byte.is_ascii_digit()) {
+        return Err(UsageFailure::UsageStoreCorrupt);
+    }
+    value
+        .parse()
+        .ok()
+        .filter(|&revision| revision <= MAX_VIEW_COUNT)
+        .ok_or(UsageFailure::UsageStoreCorrupt)
 }
 
 // Persists Recording in a ready store. With none, nothing is written, a pending migration is not
@@ -893,17 +964,17 @@ fn allowance_values(reading: &WeeklyAllowance) -> rusqlite::Result<[SqlValue; 3]
     ])
 }
 
-// `verb` is INSERT, refusing a reading already stored, or INSERT OR IGNORE, keeping it.
+// `verb` is INSERT, refusing a reading already stored, or INSERT OR IGNORE, keeping it. Returns how
+// many rows it wrote.
 fn insert_allowance(
     tx: &Transaction<'_>,
     reading: &WeeklyAllowance,
     verb: &str,
-) -> rusqlite::Result<()> {
+) -> rusqlite::Result<usize> {
     tx.prepare(&format!(
         "{verb} INTO allowance_readings VALUES (?1, ?2, ?3)"
     ))?
     .execute(allowance_values(reading)?)
-    .map(drop)
 }
 
 fn upsert_cursor(
@@ -930,18 +1001,19 @@ fn upsert_cursor(
     .map(drop)
 }
 
-fn upsert_meta(tx: &Transaction<'_>, key: &str, value: &str) -> rusqlite::Result<()> {
+// Returns how many rows it wrote, 0 for a value already stored.
+fn upsert_meta(tx: &Transaction<'_>, key: &str, value: &str) -> rusqlite::Result<usize> {
     tx.prepare(
         "INSERT INTO meta VALUES (?1, ?2) ON CONFLICT(key) DO UPDATE SET value = excluded.value \
          WHERE meta.value IS NOT excluded.value",
     )?
     .execute([key, value])
-    .map(drop)
 }
 
 // Saves one regenerate in one transaction, creating the objects of a store that has none. Every
 // write is an upsert: a Turn or cursor changes only where it differs, and a reading already stored
-// is kept.
+// is kept. The revision rises by 1 when a Turn, a reading or the display name changed, and not for a
+// cursor or the time of the run, which no figure is read from.
 pub(super) fn save(conn: &mut Connection, update: &StoreUpdate<'_>) -> Result<(), UsageFailure> {
     let tx = conn.transaction().map_err(store_error)?;
     let objects: i64 = tx
@@ -950,23 +1022,31 @@ pub(super) fn save(conn: &mut Connection, update: &StoreUpdate<'_>) -> Result<()
     if objects == 0 {
         tx.execute_batch(SCHEMA_SQL).map_err(store_error)?;
     }
+    let mut changed = 0;
     {
         let mut upsert_turn = tx.prepare(&upsert_turn_sql()).map_err(store_error)?;
         for row in update.rows {
-            turn_values(row)
+            changed += turn_values(row)
                 .and_then(|values| upsert_turn.execute(params_from_iter(values)))
                 .map_err(store_error)?;
         }
     }
     for reading in update.allowance {
-        insert_allowance(&tx, reading, "INSERT OR IGNORE").map_err(store_error)?;
+        changed += insert_allowance(&tx, reading, "INSERT OR IGNORE").map_err(store_error)?;
     }
     for (path, cursor) in update.transcripts {
         upsert_cursor(&tx, path, cursor).map_err(store_error)?;
     }
-    upsert_meta(&tx, "display_name", update.display_name.unwrap_or_default())
-        .and_then(|()| upsert_meta(&tx, "last_run", &update.last_run.to_string()))
+    changed += upsert_meta(&tx, "display_name", update.display_name.unwrap_or_default())
         .map_err(store_error)?;
+    upsert_meta(&tx, "last_run", &update.last_run.to_string()).map_err(store_error)?;
+    if changed > 0 {
+        let revision = stored_revision(&tx)? + 1;
+        if revision > MAX_VIEW_COUNT {
+            return Err(UsageFailure::UsageStoreCorrupt);
+        }
+        upsert_meta(&tx, "revision", &revision.to_string()).map_err(store_error)?;
+    }
     tx.commit().map_err(store_error)
 }
 

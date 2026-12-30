@@ -1,6 +1,6 @@
 use super::*;
 use crate::test_support::TempDir;
-use crate::usage::database::STORE_FILE;
+use crate::usage::database::{open_store, STORE_FILE};
 use crate::usage::store::USAGE_FILE;
 use crate::usage::summary::{usage_summary, UsageQuery};
 use crate::usage::test_support::{

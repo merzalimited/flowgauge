@@ -35,6 +35,7 @@ fn expected(failure: &UsageFailure) -> serde_json::Value {
         }),
         F::UsageMigrationPending => json!({ "kind": "usage-migration-pending" }),
         F::NothingSelected => json!({ "kind": "nothing-selected" }),
+        F::UsageChanged => json!({ "kind": "usage-changed" }),
     }
 }
 
@@ -72,6 +73,7 @@ fn usage_failure_kinds_serialise_as_named_kinds() {
         },
         F::UsageMigrationPending,
         F::NothingSelected,
+        F::UsageChanged,
     ];
     for failure in &failures {
         assert_eq!(

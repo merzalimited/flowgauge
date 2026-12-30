@@ -1,7 +1,7 @@
 use super::antigravity::{fill_workspaces, read_workspaces, saved_attribution, ROOT};
 use super::database::{
     create_store, deletion_in_force, deletion_recorded, end_deletion, history_exists, load,
-    open_store, open_store_on_press, stored_recording, MigrationMarker, RecordingState,
+    open_store, open_store_excluding_reads, stored_recording, MigrationMarker, RecordingState,
     StoreUpdate,
 };
 use super::discovery::{
@@ -372,10 +372,11 @@ pub enum RegenerateTrigger {
 // answers `not-started`, and so does `Open` once a delete is recorded. None of these answers reads
 // anything under the Claude Code, Codex or Antigravity folder. Only a `Press` that succeeds ends
 // the delete, before the listener may start; without a store, only `Press` reads the logs or
-// migrates a restored `usage.jsonl` even then.
+// migrates a restored `usage.jsonl` even then. The caller holds the writer. A migration holds
+// `access` exclusively, and the scan that follows leaves it to the reads.
 #[allow(clippy::too_many_arguments)] // regenerate's own inputs passed through, plus the lock and trigger
 pub(super) fn regenerate_on_request(
-    _access: &RwLock<()>,
+    access: &RwLock<()>,
     claude_root: &Path,
     codex_root: &Path,
     home: &Path,
@@ -401,9 +402,7 @@ pub(super) fn regenerate_on_request(
     if refused_without_history && !history_exists(data_dir) {
         return Err(UsageFailure::NotStarted);
     }
-    if trigger == RegenerateTrigger::Press {
-        open_store_on_press(data_dir)?;
-    }
+    open_store_excluding_reads(access, data_dir, trigger == RegenerateTrigger::Press)?;
     let status = regenerate(
         claude_root,
         codex_root,

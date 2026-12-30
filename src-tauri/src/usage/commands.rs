@@ -5,7 +5,7 @@ use super::export::{export, export_turns, EXPORT_FILE_NAME, TURNS_EXPORT_FILE_NA
 use super::failure::UsageFailure;
 use super::regenerate::{regenerate_on_request, RegenerateTrigger, UsageStatus};
 use super::store::{write_atomically, USAGE_FILE};
-use super::summary::{self, PageList, UsageQuery};
+use super::summary::{self, PageList, UsageExtent, UsageQuery};
 use super::{single_flight, tauri_error, UsageLocks};
 
 use std::path::{Path, PathBuf};
@@ -22,7 +22,7 @@ use tauri_plugin_dialog::{DialogExt, FilePath};
 #[derive(Default)]
 pub struct UsageState {
     // The writer makes regenerate single-flight: a call while another runs gets `busy` instead of
-    // queueing a second read of the same folder.
+    // queueing a second read of the same folder. The view's reads answer beside it.
     locks: UsageLocks,
     // The last read's stage times and sizes, held for the page's next open report to print.
     last_read: Mutex<Option<NativeRead>>,
@@ -39,6 +39,15 @@ pub(super) struct NativeRead {
     encode_ms: u64,
     extent_bytes: u64,
     wire_bytes: Option<u64>,
+}
+
+// The extent as `usage_extent` answers it, with the store's revision, which the page sends back with
+// each summary and page it asks for.
+#[derive(Serialize)]
+struct RevisedExtent {
+    revision: u64,
+    #[serde(flatten)]
+    extent: UsageExtent,
 }
 
 fn data_folder(store: &Path) -> &Path {
@@ -65,8 +74,8 @@ pub(super) fn extent_measured(
         }
     }
     let started = Instant::now();
-    let extent = read_snapshot(locks, data_folder(store), true, None, |conn, _| {
-        summary::usage_extent(conn)
+    let extent = read_snapshot(locks, data_folder(store), true, None, |conn, revision| {
+        summary::usage_extent(conn).map(|extent| RevisedExtent { revision, extent })
     })?;
     let read_ms = started.elapsed().as_millis() as u64;
     let encoding = Instant::now();
@@ -87,8 +96,10 @@ pub(super) fn extent_measured(
     Ok(answer)
 }
 
-// The slot measures the complete answer, including tool variants, only for the matching open.
-// A busy or failed read clears that figure so the report never shows an earlier answer's size.
+// Answers the summary of `query` with its tool variants as JSON text, refused as usage-changed when
+// the store no longer holds `revision`. The slot measures the complete answer, including tool
+// variants, only for the matching open. A busy, refused or failed read clears that figure so the
+// report never shows an earlier answer's size.
 pub(super) fn summary_measured(
     locks: &UsageLocks,
     store: &Path,
@@ -116,9 +127,9 @@ pub(super) fn summary_measured(
     summary
 }
 
-// Answers the page of `list` from `offset` in the summary of `query` as JSON text. It reads the
-// ledger as it stands: with none ready it answers no-usage-file, and it migrates, creates and marks
-// nothing.
+// Answers the page of `list` from `offset` in the summary of `query` as JSON text, refused as
+// usage-changed when the store no longer holds `revision`. It reads the ledger as it stands: with
+// none ready it answers no-usage-file, and it migrates, creates and marks nothing.
 pub(super) fn page_measured(
     locks: &UsageLocks,
     store: &Path,
@@ -447,7 +458,7 @@ pub struct Recording {
     recording: RecordingState,
 }
 
-// Sets Recording under the single-flight lock. Paused is persisted first and answered only once the
+// Sets Recording under the writer lock. Paused is persisted first and answered only once the
 // listener has stopped; On is persisted, then `start` opens the listener unless a delete is in
 // force. With no ready store, nothing is written and the listener is left as it is.
 pub(crate) fn set_recording(
@@ -477,7 +488,7 @@ pub(super) fn read_recording(lock: &Mutex<()>, data_dir: &Path) -> Result<Record
     })
 }
 
-// Reads the setting under the single-flight lock, so a regenerate or delete in progress answers
+// Reads the setting under the writer lock, so a regenerate or delete in progress answers
 // busy, and without migrating, so pending history answers not-started.
 #[tauri::command]
 pub async fn usage_recording(app: AppHandle) -> Result<Recording, UsageFailure> {
@@ -513,7 +524,7 @@ pub async fn usage_delete(app: AppHandle) -> Result<UsageDeleted, UsageFailure> 
     .map_err(tauri_error)?
 }
 
-// Answers from the listener's counters and state alone, never the single-flight lock, so the
+// Answers from the listener's counters and state alone, never the writer lock, so the
 // panel's poll is not held up by a running regenerate.
 #[tauri::command]
 pub fn usage_telemetry_status(app: AppHandle) -> TelemetryStatus {
