@@ -125,7 +125,7 @@ pub(crate) use delete::{delete_usage_data, delete_usage_data_with};
 pub(crate) use test_support::ready_store;
 pub(crate) use view_readable::MAX_VIEW_COUNT;
 
-use std::sync::{Mutex, TryLockError};
+use std::sync::{Mutex, RwLock, TryLockError};
 use std::{cmp::Ordering, io};
 
 use failure::UsageFailure;
@@ -404,6 +404,14 @@ fn jsonl_lines(bytes: &[u8]) -> impl Iterator<Item = &[u8]> {
     bytes
         .split(|&byte| byte == b'\n')
         .filter(|line| !line.trim_ascii().is_empty())
+}
+
+// The store's locks. `writer` makes every use of the store single-flight; `access` is passed to the
+// migration and nothing takes it yet.
+#[derive(Default)]
+pub(crate) struct UsageLocks {
+    writer: Mutex<()>,
+    access: RwLock<()>,
 }
 
 fn single_flight<T>(

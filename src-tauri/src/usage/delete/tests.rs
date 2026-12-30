@@ -4,19 +4,24 @@ use std::ffi::OsStr;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
 use crate::telemetry::TelemetryListener;
 use crate::test_support::TempDir;
+use crate::usage::database::{read_snapshot, save};
 use crate::usage::failure::UsageFailure;
-use crate::usage::test_support::{path_text, ready_store};
+use crate::usage::regenerate::RegenerateTrigger;
+use crate::usage::test_support::{
+    add_transcript, path_text, reads, ready_store, regenerate_into, regenerate_with_writer,
+    stored_revision, turns_read,
+};
 use rusqlite::{Connection, OpenFlags};
 use serde_json::json;
 
 // A delete through the real removal, with its own lock and an idle listener.
 fn delete(data_dir: &Path) -> Result<UsageDeleted, UsageFailure> {
     delete_usage_data(
-        &Mutex::new(()),
+        &UsageLocks::default(),
         data_dir,
         &Arc::new(TelemetryListener::default()),
     )
@@ -141,7 +146,7 @@ fn a_main_file_that_cannot_be_removed_keeps_its_log_and_every_file_after_it() {
     let wal = fs::read(data.join("usage.sqlite3-wal")).unwrap();
     let telemetry = Arc::new(TelemetryListener::default());
 
-    let answer = delete_usage_data_with(&Mutex::new(()), data, &telemetry, |path: &Path| {
+    let answer = delete_usage_data_with(&UsageLocks::default(), data, &telemetry, |path: &Path| {
         if path.file_name() == Some(OsStr::new("usage.sqlite3")) {
             Err(io::Error::from(io::ErrorKind::PermissionDenied))
         } else {
@@ -321,7 +326,7 @@ fn a_file_gone_before_its_removal_is_skipped_and_the_rest_are_deleted() {
     }
 
     let answer = delete_usage_data_with(
-        &Mutex::new(()),
+        &UsageLocks::default(),
         data,
         &Arc::new(TelemetryListener::default()),
         |path: &Path| {
@@ -367,10 +372,10 @@ fn a_delete_while_the_lock_is_held_answers_busy_and_removes_nothing() {
     ready_store(data);
     fs::write(data.join("usage-telemetry.jsonl"), "spool").unwrap();
     let before = snapshot(data);
-    let lock = Mutex::new(());
-    let _running = lock.lock().unwrap();
+    let locks = UsageLocks::default();
+    let _running = locks.writer.lock().unwrap();
 
-    let answer = delete_usage_data(&lock, data, &Arc::new(TelemetryListener::default()));
+    let answer = delete_usage_data(&locks, data, &Arc::new(TelemetryListener::default()));
 
     assert_eq!(
         serde_json::to_value(answer.unwrap_err()).unwrap(),
@@ -393,7 +398,7 @@ fn a_delete_that_cannot_record_itself_removes_nothing() {
     let telemetry = Arc::new(TelemetryListener::default());
     let status = serde_json::to_value(telemetry.status()).unwrap();
 
-    let answer = delete_usage_data(&Mutex::new(()), data, &telemetry);
+    let answer = delete_usage_data(&UsageLocks::default(), data, &telemetry);
 
     assert_eq!(
         answer.map_err(|error| serde_json::to_value(error).unwrap()),
@@ -401,4 +406,110 @@ fn a_delete_that_cannot_record_itself_removes_nothing() {
     );
     assert_eq!(snapshot(data), before);
     assert_eq!(serde_json::to_value(telemetry.status()).unwrap(), status);
+}
+
+// Two listeners, since either half of the pause and resume around a removal shows in one of them:
+// a pause in the idle one, a resume in the paused one. Mutation: drop `try_write`.
+#[test]
+fn a_delete_during_a_read_answers_busy_and_changes_nothing() {
+    let tmp = TempDir::new("delete-during-read");
+    let data = &tmp.0;
+    ready_store(data);
+    fs::write(data.join("usage-telemetry.jsonl"), "spool").unwrap();
+    let locks = UsageLocks::default();
+    let idle = Arc::new(TelemetryListener::default());
+    let paused = Arc::new(TelemetryListener::default());
+    paused.pause();
+
+    for telemetry in [idle, paused] {
+        telemetry.record_join(3, 2);
+        let status = serde_json::to_value(telemetry.status()).unwrap();
+        let (answer, before, after) = read_snapshot(&locks, data, true, None, |_, _| {
+            let before = snapshot(data);
+            let answer = delete_usage_data(&locks, data, &telemetry);
+            Ok((answer, before, snapshot(data)))
+        })
+        .expect("the read answers");
+
+        assert_eq!(
+            answer.map_err(|error| serde_json::to_value(error).unwrap()),
+            Err(json!({ "kind": "busy" }))
+        );
+        assert_eq!(after, before);
+        assert_eq!(serde_json::to_value(telemetry.status()).unwrap(), status);
+    }
+}
+
+// Mutation: drop `try_write`.
+#[test]
+fn a_read_during_a_delete_answers_busy() {
+    let tmp = TempDir::new("read-during-delete");
+    let data = &tmp.0;
+    ready_store(data);
+    let locks = UsageLocks::default();
+    let revision = stored_revision(&data.join(USAGE_FILE));
+    let during = std::cell::RefCell::new(Vec::new());
+
+    delete_usage_data_with(
+        &locks,
+        data,
+        &Arc::new(TelemetryListener::default()),
+        |path: &Path| {
+            during
+                .borrow_mut()
+                .push(turns_read(&reads(&locks, data, revision)));
+            fs::remove_file(path)
+        },
+    )
+    .expect("the delete succeeds");
+
+    let during = during.into_inner();
+    assert!(!during.is_empty(), "the delete removed the store");
+    let busy = json!({ "kind": "busy" });
+    for answers in during {
+        assert_eq!(answers, [busy.clone(), busy.clone(), busy.clone()]);
+    }
+}
+
+// A save after the delete would bring the deleted usage back. Mutation: the delete takes only
+// `access`.
+#[test]
+fn a_delete_during_a_scan_answers_busy_and_the_save_survives() {
+    let tmp = TempDir::new("delete-during-scan");
+    let home = tmp.home();
+    let data = tmp.0.join("data");
+    let locks = UsageLocks::default();
+    add_transcript(&home, "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb1", "req-1");
+    regenerate_into(&home.join(".claude"), &home, &data, None);
+    add_transcript(&home, "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb2", "req-2");
+
+    let mut answer = None;
+    regenerate_with_writer(
+        &locks,
+        &home,
+        &data,
+        RegenerateTrigger::Launch,
+        |conn, update| {
+            answer = Some(delete_usage_data(
+                &locks,
+                &data,
+                &Arc::new(TelemetryListener::default()),
+            ));
+            save(conn, update)
+        },
+    )
+    .expect("the regenerate succeeds");
+
+    assert_eq!(
+        answer
+            .expect("the regenerate reached its save")
+            .map_err(|error| serde_json::to_value(error).unwrap()),
+        Err(json!({ "kind": "busy" }))
+    );
+    assert!(!data.join("usage-deleted").exists());
+    let revision = stored_revision(&data.join(USAGE_FILE));
+    assert_eq!(
+        turns_read(&reads(&locks, &data, revision)),
+        [json!(2), json!(2), json!(2)]
+    );
 }

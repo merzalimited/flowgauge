@@ -5,10 +5,13 @@ use std::path::{Path, PathBuf};
 
 use crate::telemetry::TelemetryListener;
 use crate::test_support::TempDir;
-use crate::usage::database::{create_store, save, write_usage_jsonl, StoreUpdate, STORE_FILE};
+use crate::usage::commands::{extent_measured, page_measured, summary_measured};
+use crate::usage::database::{
+    create_store, meta, save, write_usage_jsonl, StoreUpdate, STORE_FILE,
+};
 use crate::usage::discovery::{codex_rollout_paths, transcript_paths};
 use crate::usage::merge::{merge_turns, read_transcripts, TurnCopies};
-use crate::usage::regenerate::{regenerate, UsageStatus};
+use crate::usage::regenerate::{regenerate, regenerate_on_request, RegenerateTrigger, UsageStatus};
 use crate::usage::store::write_atomically;
 use rusqlite::{Connection, OpenFlags};
 use serde_json::{json, Value};
@@ -468,4 +471,97 @@ pub(super) fn counts(status: &UsageStatus) -> (usize, u64, u64, usize) {
         status.unkeyed,
         status.unattributed,
     )
+}
+
+// One more Turn in a transcript of its own, so a read of the logs changes the store.
+pub(super) fn add_transcript(home: &Path, transcript: &str, request_id: &str) {
+    let line = turn_line(
+        request_id,
+        "/nowhere/after",
+        "claude-opus-5",
+        json!(5),
+        "2026-09-12T10:00:00.000Z",
+    );
+    write(
+        &home.join(format!(".claude/projects/-after/{transcript}.jsonl")),
+        &(line + "\n"),
+    );
+}
+
+// `usage_regenerate`'s body over the home's Claude Code folder, holding the writer as the command
+// does, with `save` the store's write.
+pub(super) fn regenerate_with_writer(
+    locks: &UsageLocks,
+    home: &Path,
+    data_dir: &Path,
+    trigger: RegenerateTrigger,
+    save: impl FnOnce(&mut Connection, &StoreUpdate<'_>) -> Result<(), UsageFailure>,
+) -> Result<UsageStatus, UsageFailure> {
+    single_flight(&locks.writer, || {
+        regenerate_on_request(
+            &locks.access,
+            &home.join(".claude"),
+            &no_codex(home),
+            home,
+            data_dir,
+            None,
+            trigger,
+            &TelemetryListener::default(),
+            write_atomically,
+            save,
+        )
+    })
+}
+
+// The revision the store beside `usage_file` records, or 0 when it records none.
+pub(super) fn stored_revision(usage_file: &Path) -> u64 {
+    let store = Connection::open_with_flags(
+        usage_file.with_file_name(STORE_FILE),
+        OpenFlags::SQLITE_OPEN_READ_ONLY,
+    )
+    .unwrap();
+    meta(&store, "revision")
+        .unwrap()
+        .map_or(0, |revision| revision.parse().unwrap())
+}
+
+// The extent, then the summary and the first page of sessions for `revision`, of 2026-09-12, the day
+// `add_transcript` writes.
+pub(super) fn reads(
+    locks: &UsageLocks,
+    data_dir: &Path,
+    revision: u64,
+) -> [Result<String, UsageFailure>; 3] {
+    let day = json!({ "kind": "between", "from": "2026-09-12", "to": "2026-09-12" });
+    let query = serde_json::from_value(json!({
+        "zone": [{ "fromMs": 0, "offsetMs": 0 }],
+        "range": day, "today": "2026-09-12", "runtime": null,
+        "repository": { "kind": "all" }, "branch": { "kind": "all" },
+        "comparisonCost": false, "baseline": null, "comparison": null,
+        "costDay": "2026-09-12", "session": null, "sessionLimit": 20,
+        "pullRequests": null, "workItems": null,
+    }))
+    .expect("the query deserialises");
+    let sessions = serde_json::from_value(json!({ "kind": "daySessions" })).unwrap();
+    let file = data_dir.join(store::USAGE_FILE);
+    let last_read = Mutex::new(None);
+    [
+        extent_measured(locks, &file, None, &last_read),
+        summary_measured(locks, &file, &query, revision, None, &last_read),
+        page_measured(locks, &file, &query, &sessions, 0, revision),
+    ]
+}
+
+// The Turns each of `reads` counts, the page's in its first session, or its failure as the page
+// receives it.
+pub(super) fn turns_read(reads: &[Result<String, UsageFailure>; 3]) -> [Value; 3] {
+    const TURNS: [&str; 3] = ["/turns", "/figures/total/turns", "/items/0/tally/turns"];
+    std::array::from_fn(|i| match &reads[i] {
+        Ok(answer) => serde_json::from_str::<Value>(answer)
+            .unwrap()
+            .pointer(TURNS[i])
+            .unwrap_or_else(|| panic!("no {} in {answer}", TURNS[i]))
+            .clone(),
+        Err(failure) => serde_json::to_value(failure).unwrap(),
+    })
 }

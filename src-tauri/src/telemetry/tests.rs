@@ -2,6 +2,7 @@ use super::*;
 use crate::test_support::TempDir;
 use crate::usage::ready_store;
 use crate::usage::set_recording;
+use crate::usage::UsageLocks;
 use serde_json::json;
 use std::cell::Cell;
 use std::io::{ErrorKind, Read, Seek, SeekFrom, Write};
@@ -730,7 +731,8 @@ fn deleting_usage_data_closes_the_listener_and_a_later_start_listens_again() {
     let receiver = Receiver::start("telemetry-delete");
     receiver.telemetry.record_join(3, 2);
 
-    crate::usage::delete_usage_data(&Mutex::new(()), &receiver.dir.0, &receiver.telemetry).unwrap();
+    crate::usage::delete_usage_data(&UsageLocks::default(), &receiver.dir.0, &receiver.telemetry)
+        .unwrap();
 
     assert!(
         TcpStream::connect(("127.0.0.1", receiver.port)).is_err(),
@@ -1031,13 +1033,18 @@ fn the_listener_is_closed_before_the_first_removal() {
     TcpStream::connect(("127.0.0.1", port)).expect("the listener is open before the delete");
     let closed = Mutex::new(None);
 
-    crate::usage::delete_usage_data_with(&Mutex::new(()), data, &telemetry, |path: &Path| {
-        closed
-            .lock()
-            .unwrap()
-            .get_or_insert_with(|| TcpStream::connect(("127.0.0.1", port)).is_err());
-        fs::remove_file(path)
-    })
+    crate::usage::delete_usage_data_with(
+        &UsageLocks::default(),
+        data,
+        &telemetry,
+        |path: &Path| {
+            closed
+                .lock()
+                .unwrap()
+                .get_or_insert_with(|| TcpStream::connect(("127.0.0.1", port)).is_err());
+            fs::remove_file(path)
+        },
+    )
     .unwrap();
 
     assert_eq!(*closed.lock().unwrap(), Some(true));

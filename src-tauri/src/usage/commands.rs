@@ -1,4 +1,4 @@
-use super::database::{self, open_ready, open_store, recording, save, RecordingState, STORE_FILE};
+use super::database::{self, read_snapshot, recording, save, RecordingState};
 use super::delete::{delete_usage_data, UsageDeleted};
 use super::discovery::source_root;
 use super::export::{export, export_turns, EXPORT_FILE_NAME, TURNS_EXPORT_FILE_NAME};
@@ -6,10 +6,10 @@ use super::failure::UsageFailure;
 use super::regenerate::{regenerate_on_request, RegenerateTrigger, UsageStatus};
 use super::store::{write_atomically, USAGE_FILE};
 use super::summary::{self, PageList, UsageQuery};
-use super::{single_flight, tauri_error};
+use super::{single_flight, tauri_error, UsageLocks};
 
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, RwLock};
 use std::time::Instant;
 
 use crate::diagnostics::event_line;
@@ -21,9 +21,9 @@ use tauri_plugin_dialog::{DialogExt, FilePath};
 
 #[derive(Default)]
 pub struct UsageState {
-    // Makes regenerate single-flight: a call while another runs gets `busy` instead of queueing a
-    // second read of the same folder.
-    lock: Mutex<()>,
+    // The writer makes regenerate single-flight: a call while another runs gets `busy` instead of
+    // queueing a second read of the same folder.
+    locks: UsageLocks,
     // The last read's stage times and sizes, held for the page's next open report to print.
     last_read: Mutex<Option<NativeRead>>,
     telemetry: Arc<TelemetryListener>,
@@ -41,43 +41,48 @@ pub(super) struct NativeRead {
     wire_bytes: Option<u64>,
 }
 
-// Answers the store's extent as JSON text for `open`. Open ids rise with each open. The slot
-// is cleared first of this open's or an older open's measurement, so an extent that ends busy
-// or failed leaves no earlier sizes behind for a report to claim, and it then takes this
-// open's read time, encode time and size unless a newer open's measurement holds it.
+fn data_folder(store: &Path) -> &Path {
+    store
+        .parent()
+        .expect("the usage file sits in the data folder")
+}
+
+// Answers the store's extent as JSON text for `open`; an extent asked for with none leaves the slot
+// alone. Open ids rise with each open. The slot is cleared first of this open's or an older open's
+// measurement, so an extent that ends busy or failed leaves no earlier sizes behind for a report to
+// claim, and it then takes this open's read time, encode time and size unless a newer open's
+// measurement holds it.
 pub(super) fn extent_measured(
-    lock: &Mutex<()>,
+    locks: &UsageLocks,
     store: &Path,
-    open: u64,
+    open: Option<u64>,
     last_read: &Mutex<Option<NativeRead>>,
 ) -> Result<String, UsageFailure> {
-    {
+    if let Some(open) = open {
         let mut slot = lock_field(last_read);
         if slot.is_some_and(|read| read.open <= open) {
             *slot = None;
         }
     }
     let started = Instant::now();
-    let extent = single_flight(lock, || {
-        let data_dir = store
-            .parent()
-            .expect("the usage file sits in the data folder");
-        let store = open_store(data_dir)?.ok_or(UsageFailure::NoUsageFile)?;
-        summary::usage_extent(&store.conn)
+    let extent = read_snapshot(locks, data_folder(store), true, None, |conn, _| {
+        summary::usage_extent(conn)
     })?;
     let read_ms = started.elapsed().as_millis() as u64;
     let encoding = Instant::now();
     // All numeric values are finite.
     let answer = serde_json::to_string(&extent).expect("a usage extent serialises");
-    let mut slot = lock_field(last_read);
-    if slot.is_none_or(|read| read.open <= open) {
-        *slot = Some(NativeRead {
-            open,
-            read_ms,
-            encode_ms: encoding.elapsed().as_millis() as u64,
-            extent_bytes: answer.len() as u64,
-            wire_bytes: None,
-        });
+    if let Some(open) = open {
+        let mut slot = lock_field(last_read);
+        if slot.is_none_or(|read| read.open <= open) {
+            *slot = Some(NativeRead {
+                open,
+                read_ms,
+                encode_ms: encoding.elapsed().as_millis() as u64,
+                extent_bytes: answer.len() as u64,
+                wire_bytes: None,
+            });
+        }
     }
     Ok(answer)
 }
@@ -85,19 +90,20 @@ pub(super) fn extent_measured(
 // The slot measures the complete answer, including tool variants, only for the matching open.
 // A busy or failed read clears that figure so the report never shows an earlier answer's size.
 pub(super) fn summary_measured(
-    lock: &Mutex<()>,
+    locks: &UsageLocks,
     store: &Path,
     query: &UsageQuery,
+    revision: u64,
     open: Option<u64>,
     last_read: &Mutex<Option<NativeRead>>,
 ) -> Result<String, UsageFailure> {
-    let summary = single_flight(lock, || {
-        let data_dir = store
-            .parent()
-            .expect("the usage file sits in the data folder");
-        let store = open_store(data_dir)?.ok_or(UsageFailure::NoUsageFile)?;
-        summary::tool_summaries(&store.conn, query)
-    })
+    let summary = read_snapshot(
+        locks,
+        data_folder(store),
+        true,
+        Some(revision),
+        |conn, _| summary::tool_summaries(conn, query),
+    )
     // All numeric values are finite.
     .map(|summary| {
         serde_json::to_string(&summary.wire(query)).expect("a usage summary serialises")
@@ -114,25 +120,27 @@ pub(super) fn summary_measured(
 // ledger as it stands: with none ready it answers no-usage-file, and it migrates, creates and marks
 // nothing.
 pub(super) fn page_measured(
-    lock: &Mutex<()>,
+    locks: &UsageLocks,
     store: &Path,
     query: &UsageQuery,
     list: &PageList,
     offset: u32,
+    revision: u64,
 ) -> Result<String, UsageFailure> {
-    single_flight(lock, || {
-        let data_dir = store
-            .parent()
-            .expect("the usage file sits in the data folder");
-        let conn = open_ready(&data_dir.join(STORE_FILE))?.ok_or(UsageFailure::NoUsageFile)?;
-        summary::usage_summary(&conn, query).map(|summary| summary.page_of(list, offset))
-    })
+    read_snapshot(
+        locks,
+        data_folder(store),
+        false,
+        Some(revision),
+        |conn, _| summary::usage_summary(conn, query).map(|summary| summary.page_of(list, offset)),
+    )
 }
 
 // The body of `usage_regenerate` once the folders are resolved, with the listener's start passed
 // in, so a test can stand one in. Only an accepted run reaches `listen`.
 #[allow(clippy::too_many_arguments)] // regenerate_on_request's inputs passed through, plus `listen`
 fn regenerate_then_listen(
+    access: &RwLock<()>,
     claude_root: &Path,
     codex_root: &Path,
     home: &Path,
@@ -143,6 +151,7 @@ fn regenerate_then_listen(
     listen: impl FnOnce(&Path),
 ) -> Result<UsageStatus, UsageFailure> {
     let status = regenerate_on_request(
+        access,
         claude_root,
         codex_root,
         home,
@@ -167,7 +176,7 @@ pub async fn usage_regenerate<R: tauri::Runtime>(
 ) -> Result<UsageStatus, UsageFailure> {
     tauri::async_runtime::spawn_blocking(move || {
         let usage = app.state::<UsageState>();
-        single_flight(&usage.lock, || {
+        single_flight(&usage.locks.writer, || {
             let home = app.path().home_dir().map_err(tauri_error)?;
             let data_dir = app.path().app_data_dir().map_err(tauri_error)?;
             let config_dir = std::env::var("CLAUDE_CONFIG_DIR").ok();
@@ -181,6 +190,7 @@ pub async fn usage_regenerate<R: tauri::Runtime>(
             let codex_root =
                 source_root(codex_dir.as_deref(), codex_home.as_deref(), &home, ".codex");
             regenerate_then_listen(
+                &usage.locks.access,
                 &claude_root,
                 &codex_root,
                 &home,
@@ -211,7 +221,7 @@ fn usage_export_to<R: tauri::Runtime>(
         .app_data_dir()
         .map_err(tauri_error)?
         .join(USAGE_FILE);
-    export(&app.state::<UsageState>().lock, &store, || {
+    export(&app.state::<UsageState>().locks, &store, || {
         chosen_target(ask(EXPORT_FILE_NAME))
     })
 }
@@ -227,7 +237,7 @@ fn usage_export_turns_to<R: tauri::Runtime>(
         .app_data_dir()
         .map_err(tauri_error)?
         .join(USAGE_FILE);
-    export_turns(&app.state::<UsageState>().lock, &store, query, || {
+    export_turns(&app.state::<UsageState>().locks, &store, query, || {
         chosen_target(ask(TURNS_EXPORT_FILE_NAME))
     })
 }
@@ -261,7 +271,10 @@ pub async fn usage_export_turns(app: AppHandle, query: UsageQuery) -> Result<Str
 // answer is JSON text, which Tauri sends as the body of its `ipc` request and the page reads with
 // `response.json()`.
 #[tauri::command]
-pub async fn usage_extent(app: AppHandle, open: u64) -> Result<tauri::ipc::Response, UsageFailure> {
+pub async fn usage_extent(
+    app: AppHandle,
+    open: Option<u64>,
+) -> Result<tauri::ipc::Response, UsageFailure> {
     tauri::async_runtime::spawn_blocking(move || {
         let store = app
             .path()
@@ -269,7 +282,7 @@ pub async fn usage_extent(app: AppHandle, open: u64) -> Result<tauri::ipc::Respo
             .map_err(tauri_error)?
             .join(USAGE_FILE);
         let usage = app.state::<UsageState>();
-        extent_measured(&usage.lock, &store, open, &usage.last_read).map(tauri::ipc::Response::new)
+        extent_measured(&usage.locks, &store, open, &usage.last_read).map(tauri::ipc::Response::new)
     })
     .await
     .map_err(tauri_error)?
@@ -281,6 +294,7 @@ pub async fn usage_extent(app: AppHandle, open: u64) -> Result<tauri::ipc::Respo
 pub async fn usage_summary(
     app: AppHandle,
     query: UsageQuery,
+    revision: u64,
     open: Option<u64>,
 ) -> Result<tauri::ipc::Response, UsageFailure> {
     tauri::async_runtime::spawn_blocking(move || {
@@ -290,8 +304,15 @@ pub async fn usage_summary(
             .map_err(tauri_error)?
             .join(USAGE_FILE);
         let usage = app.state::<UsageState>();
-        summary_measured(&usage.lock, &store, &query, open, &usage.last_read)
-            .map(tauri::ipc::Response::new)
+        summary_measured(
+            &usage.locks,
+            &store,
+            &query,
+            revision,
+            open,
+            &usage.last_read,
+        )
+        .map(tauri::ipc::Response::new)
     })
     .await
     .map_err(tauri_error)?
@@ -304,6 +325,7 @@ pub async fn usage_page<R: tauri::Runtime>(
     query: UsageQuery,
     list: PageList,
     offset: u32,
+    revision: u64,
 ) -> Result<tauri::ipc::Response, UsageFailure> {
     tauri::async_runtime::spawn_blocking(move || {
         let store = app
@@ -312,7 +334,8 @@ pub async fn usage_page<R: tauri::Runtime>(
             .map_err(tauri_error)?
             .join(USAGE_FILE);
         let usage = app.state::<UsageState>();
-        page_measured(&usage.lock, &store, &query, &list, offset).map(tauri::ipc::Response::new)
+        page_measured(&usage.locks, &store, &query, &list, offset, revision)
+            .map(tauri::ipc::Response::new)
     })
     .await
     .map_err(tauri_error)?
@@ -460,7 +483,7 @@ pub(super) fn read_recording(lock: &Mutex<()>, data_dir: &Path) -> Result<Record
 pub async fn usage_recording(app: AppHandle) -> Result<Recording, UsageFailure> {
     tauri::async_runtime::spawn_blocking(move || {
         let data_dir = app.path().app_data_dir().map_err(tauri_error)?;
-        read_recording(&app.state::<UsageState>().lock, &data_dir)
+        read_recording(&app.state::<UsageState>().locks.writer, &data_dir)
     })
     .await
     .map_err(tauri_error)?
@@ -471,7 +494,7 @@ pub async fn usage_set_recording(app: AppHandle, on: bool) -> Result<Recording, 
     tauri::async_runtime::spawn_blocking(move || {
         let data_dir = app.path().app_data_dir().map_err(tauri_error)?;
         let usage = app.state::<UsageState>();
-        set_recording(&usage.lock, &data_dir, &usage.telemetry, on, || {
+        set_recording(&usage.locks.writer, &data_dir, &usage.telemetry, on, || {
             usage.telemetry.ensure_started(&data_dir)
         })
     })
@@ -484,7 +507,7 @@ pub async fn usage_delete(app: AppHandle) -> Result<UsageDeleted, UsageFailure> 
     tauri::async_runtime::spawn_blocking(move || {
         let data_dir = app.path().app_data_dir().map_err(tauri_error)?;
         let usage = app.state::<UsageState>();
-        delete_usage_data(&usage.lock, &data_dir, &usage.telemetry)
+        delete_usage_data(&usage.locks, &data_dir, &usage.telemetry)
     })
     .await
     .map_err(tauri_error)?

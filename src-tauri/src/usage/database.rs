@@ -12,7 +12,7 @@ use super::store::{
     parse_store_header, parse_store_line, usage_header, StoreLine, TranscriptCursor, UsageStore,
     INDEX_FILE, INDEX_READER, USAGE_FILE, USAGE_LINE_MAX_BYTES,
 };
-use super::{io_error, TranscriptRead, UsageRow, WeeklyAllowance};
+use super::{io_error, single_flight, TranscriptRead, UsageLocks, UsageRow, WeeklyAllowance};
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, File, OpenOptions};
@@ -300,6 +300,25 @@ pub(super) fn open_ready(path: &Path) -> Result<Option<Connection>, UsageFailure
         return Ok(None);
     }
     classify(path)
+}
+
+// Runs `read` on the ready store under the single-flight lock, migrating pending history first when
+// `migrate` is set. The store records no revision yet: `read` gets 0 and `_revision` is not compared.
+pub(super) fn read_snapshot<T>(
+    locks: &UsageLocks,
+    data_dir: &Path,
+    migrate: bool,
+    _revision: Option<u64>,
+    read: impl FnOnce(&Connection, u64) -> Result<T, UsageFailure>,
+) -> Result<T, UsageFailure> {
+    single_flight(&locks.writer, || {
+        let conn = if migrate {
+            open_store(data_dir)?.map(|store| store.conn)
+        } else {
+            open_ready(&data_dir.join(STORE_FILE))?
+        };
+        read(&conn.ok_or(UsageFailure::NoUsageFile)?, 0)
+    })
 }
 
 // The Recording setting, read-only and with no migration: not-started until a store is ready.

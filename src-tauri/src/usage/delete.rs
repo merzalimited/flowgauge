@@ -6,13 +6,13 @@
 
 use super::database::{DELETED_FILE, MARKER_FILE, STORE_FILE};
 use super::failure::UsageFailure;
-use super::single_flight;
 use super::store::USAGE_FILE;
+use super::{single_flight, UsageLocks};
 
 use std::fs;
 use std::io;
 use std::path::Path;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
 use crate::jira_credentials::establish_restore_block;
 use crate::telemetry::{TelemetryListener, SPOOL_FILE};
@@ -35,11 +35,11 @@ pub enum Backup {
 }
 
 pub(crate) fn delete_usage_data(
-    lock: &Mutex<()>,
+    locks: &UsageLocks,
     data_dir: &Path,
     telemetry: &Arc<TelemetryListener>,
 ) -> Result<UsageDeleted, UsageFailure> {
-    delete_usage_data_with(lock, data_dir, telemetry, |path| fs::remove_file(path))
+    delete_usage_data_with(locks, data_dir, telemetry, |path| fs::remove_file(path))
 }
 
 // `remove` removes one regular file, a test seam. A backup path with no regular
@@ -49,12 +49,12 @@ pub(crate) fn delete_usage_data(
 // left closed after it, success or failure: only a successful Press of Regenerate starts it again, so
 // nothing appends to the spool path this run examined.
 pub(crate) fn delete_usage_data_with(
-    lock: &Mutex<()>,
+    locks: &UsageLocks,
     data_dir: &Path,
     telemetry: &Arc<TelemetryListener>,
     remove: impl Fn(&Path) -> io::Result<()>,
 ) -> Result<UsageDeleted, UsageFailure> {
-    single_flight(lock, || {
+    single_flight(&locks.writer, || {
         let backup = backup(&data_dir.join(USAGE_FILE));
         let marked = fs::symlink_metadata(data_dir.join(MARKER_FILE))
             .is_ok_and(|metadata| metadata.is_file());

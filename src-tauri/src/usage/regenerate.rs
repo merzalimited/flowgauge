@@ -15,6 +15,7 @@ use super::{io_error, is_zero, OutputSource, Source, UsageRow, RUNTIME_CLAUDE_CO
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
+use std::sync::RwLock;
 use std::time::SystemTime;
 use std::{fs, io};
 
@@ -372,8 +373,9 @@ pub enum RegenerateTrigger {
 // anything under the Claude Code, Codex or Antigravity folder. Only a `Press` that succeeds ends
 // the delete, before the listener may start; without a store, only `Press` reads the logs or
 // migrates a restored `usage.jsonl` even then.
-#[allow(clippy::too_many_arguments)] // regenerate's own inputs passed through, plus the trigger
+#[allow(clippy::too_many_arguments)] // regenerate's own inputs passed through, plus the lock and trigger
 pub(super) fn regenerate_on_request(
+    _access: &RwLock<()>,
     claude_root: &Path,
     codex_root: &Path,
     home: &Path,

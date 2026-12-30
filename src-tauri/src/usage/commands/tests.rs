@@ -3,21 +3,22 @@ use std::fs;
 use std::path::PathBuf;
 
 use crate::test_support::TempDir;
+use crate::usage::database::{open_store, STORE_FILE};
 use crate::usage::test_support::{
-    expected_file, fixture_home, no_codex, pause_recording, regenerate_into, store_text, turn_line,
-    write,
+    add_transcript, expected_file, fixture_home, no_codex, pause_recording, reads, regenerate_into,
+    regenerate_with_writer, store_text, stored_revision, turns_read, write,
 };
-use serde_json::json;
+use serde_json::{json, Value};
 use tauri_plugin_dialog::FilePath;
 
 mod scale;
 
 // The panel polls this while a regenerate may be running; it answers at once from the listener.
-// Mutation: take `usage.lock` in `telemetry_status`.
+// Mutation: take `usage.locks.writer` in `telemetry_status`.
 #[test]
 fn telemetry_status_does_not_take_the_single_flight_lock() {
     let usage = Arc::new(UsageState::default());
-    let _running = usage.lock.lock().unwrap();
+    let _running = usage.locks.writer.lock().unwrap();
     let (answer, answered) = std::sync::mpsc::channel();
     let polled = Arc::clone(&usage);
     std::thread::spawn(move || {
@@ -48,14 +49,14 @@ fn telemetry_status_does_not_take_the_single_flight_lock() {
 fn recording_answers_busy_while_the_lock_is_held() {
     let dir = TempDir::new("usage-recording-busy");
     let usage = UsageState::default();
-    let running = usage.lock.lock().unwrap();
+    let running = usage.locks.writer.lock().unwrap();
     assert_eq!(
-        serde_json::to_value(read_recording(&usage.lock, &dir.0).unwrap_err()).unwrap(),
+        serde_json::to_value(read_recording(&usage.locks.writer, &dir.0).unwrap_err()).unwrap(),
         json!({ "kind": "busy" })
     );
     drop(running);
     assert_eq!(
-        serde_json::to_value(read_recording(&usage.lock, &dir.0).unwrap()).unwrap(),
+        serde_json::to_value(read_recording(&usage.locks.writer, &dir.0).unwrap()).unwrap(),
         json!({ "recording": "not-started" })
     );
 }
@@ -139,13 +140,15 @@ fn a_busy_read_leaves_no_native_read_behind() {
         extent_bytes: 277333741,
         wire_bytes: Some(60000000),
     }));
-    let lock = Mutex::new(());
-    let running = lock.lock().unwrap();
+    let locks = UsageLocks::default();
+    let running = locks.writer.lock().unwrap();
+    let excluded = locks.access.write().unwrap();
     assert_eq!(
-        serde_json::to_value(extent_measured(&lock, &store, 1, &last_read).unwrap_err()).unwrap(),
+        serde_json::to_value(extent_measured(&locks, &store, Some(1), &last_read).unwrap_err())
+            .unwrap(),
         json!({ "kind": "busy" })
     );
-    drop(running);
+    drop((running, excluded));
     assert!(lock_field(&last_read).is_none());
 }
 
@@ -159,7 +162,13 @@ fn view_without_history_creates_no_store() {
     let last_read = Mutex::new(None);
     assert_eq!(
         serde_json::to_value(
-            extent_measured(&Mutex::new(()), &data.join(USAGE_FILE), 1, &last_read).unwrap_err()
+            extent_measured(
+                &UsageLocks::default(),
+                &data.join(USAGE_FILE),
+                Some(1),
+                &last_read
+            )
+            .unwrap_err()
         )
         .unwrap(),
         json!({ "kind": "no-usage-file" })
@@ -210,30 +219,6 @@ fn usage_open_report_refuses_any_field_outside_its_list() {
     assert!(serde_json::from_value::<UsageOpenReport>(report).is_err());
 }
 
-// A read during a regenerate would return the store as it stood before that run.
-#[test]
-fn read_while_regenerate_runs_is_busy() {
-    let (tmp, home) = fixture_home();
-    let data = tmp.0.join("data");
-    let store = data.join(USAGE_FILE);
-    regenerate_into(&home.join(".claude"), &home, &data, None);
-    let lock = Mutex::new(());
-    let running = lock.lock().unwrap();
-    let last_read = Mutex::new(None);
-    assert_eq!(
-        serde_json::to_value(extent_measured(&lock, &store, 1, &last_read).unwrap_err()).unwrap(),
-        json!({ "kind": "busy" })
-    );
-    drop(running);
-    let extent: serde_json::Value =
-        serde_json::from_str(&extent_measured(&lock, &store, 1, &last_read).unwrap()).unwrap();
-    let turn_lines = store_text(&data)
-        .lines()
-        .filter(|line| serde_json::from_str::<serde_json::Value>(line).unwrap()["kind"] == "turn")
-        .count();
-    assert_eq!(extent["turns"], json!(turn_lines));
-}
-
 // A usage file whose Codex decision is invalid is refused by every path that would migrate it:
 // the file stays as it was and no store becomes ready.
 #[test]
@@ -250,7 +235,7 @@ fn corrupt_codex_work_item_leaves_the_store_untouched() {
     let data = tmp.0.join("data");
     let store = data.join(USAGE_FILE);
     let exported = tmp.0.join("export.jsonl");
-    let lock = Mutex::new(());
+    let locks = UsageLocks::default();
     let last_read = Mutex::new(None);
     let regenerate = |data: &Path| {
         regenerate(
@@ -289,13 +274,15 @@ fn corrupt_codex_work_item_leaves_the_store_untouched() {
     let valid_text = format!("{header}{}\n", valid.map(|row| row.to_string()).join("\n"));
     write(&store, &valid_text);
     let extent: Value =
-        serde_json::from_str(&extent_measured(&lock, &store, 1, &last_read).unwrap()).unwrap();
+        serde_json::from_str(&extent_measured(&locks, &store, Some(1), &last_read).unwrap())
+            .unwrap();
     assert_eq!(extent["turns"], json!(accepted.len()));
     assert_eq!(regenerate(&data).unwrap().rows, accepted.len());
 
     let cases = std::cell::Cell::new(0);
     let assert_corrupt = |case: &str, text: &str| {
-        extent_measured(&lock, &store, 1, &last_read).expect("the prior valid read succeeds");
+        extent_measured(&locks, &store, Some(1), &last_read)
+            .expect("the prior valid read succeeds");
         assert!(lock_field(&last_read).is_some());
         cases.set(cases.get() + 1);
         let legacy = tmp.0.join(format!("legacy-{}", cases.get()));
@@ -318,7 +305,7 @@ fn corrupt_codex_work_item_leaves_the_store_untouched() {
             assert!(!ready, "{case} left a store on {when}");
         };
         assert_eq!(
-            extent_measured(&lock, &legacy_file, 1, &last_read).map(|_| ()),
+            extent_measured(&locks, &legacy_file, Some(1), &last_read).map(|_| ()),
             Err(UsageFailure::UsageFileCorrupt),
             "native read admitted {case}",
         );
@@ -334,7 +321,7 @@ fn corrupt_codex_work_item_leaves_the_store_untouched() {
         );
         untouched("regeneration");
         assert_eq!(
-            export(&lock, &legacy_file, || Some(exported.clone())),
+            export(&locks, &legacy_file, || Some(exported.clone())),
             Err(UsageFailure::UsageFileCorrupt),
             "export admitted {case}"
         );
@@ -687,12 +674,13 @@ fn the_open_line_flags_an_open_over_one_megabyte() {
 #[test]
 fn a_report_for_another_open_prints_its_sizes_unavailable() {
     let (_tmp, file) = synthesised_store(40, 4);
-    let lock = Mutex::new(());
+    let locks = UsageLocks::default();
+    let revision = stored_revision(&file);
     let last_read = Mutex::new(None);
     let query = default_query(json!(20));
-    extent_measured(&lock, &file, 1, &last_read).unwrap();
-    extent_measured(&lock, &file, 2, &last_read).unwrap();
-    summary_measured(&lock, &file, &query, Some(1), &last_read).unwrap();
+    extent_measured(&locks, &file, Some(1), &last_read).unwrap();
+    extent_measured(&locks, &file, Some(2), &last_read).unwrap();
+    summary_measured(&locks, &file, &query, revision, Some(1), &last_read).unwrap();
     let unavailable = "extent_bytes=unavailable wire_bytes=unavailable over_budget=unavailable";
     assert_eq!(sizes_printed(1, &last_read), unavailable);
     assert_eq!(
@@ -703,7 +691,7 @@ fn a_report_for_another_open_prints_its_sizes_unavailable() {
     );
     assert_eq!(sizes_printed(2, &last_read), unavailable);
     // The summary of the open the slot belongs to completes its sizes.
-    let answer = summary_measured(&lock, &file, &query, Some(2), &last_read).unwrap();
+    let answer = summary_measured(&locks, &file, &query, revision, Some(2), &last_read).unwrap();
     let extent_bytes = lock_field(&last_read).unwrap().extent_bytes;
     assert_eq!(
         sizes_printed(2, &last_read),
@@ -720,12 +708,13 @@ fn a_report_for_another_open_prints_its_sizes_unavailable() {
 #[test]
 fn an_older_open_finishing_last_leaves_the_newer_opens_measurement() {
     let (_tmp, file) = synthesised_store(40, 4);
-    let lock = Mutex::new(());
+    let locks = UsageLocks::default();
+    let revision = stored_revision(&file);
     let last_read = Mutex::new(None);
     let query = default_query(json!(20));
-    extent_measured(&lock, &file, 2, &last_read).unwrap();
-    extent_measured(&lock, &file, 1, &last_read).unwrap();
-    summary_measured(&lock, &file, &query, Some(2), &last_read).unwrap();
+    extent_measured(&locks, &file, Some(2), &last_read).unwrap();
+    extent_measured(&locks, &file, Some(1), &last_read).unwrap();
+    summary_measured(&locks, &file, &query, revision, Some(2), &last_read).unwrap();
     let held = lock_field(&last_read).expect("open 2's measurement is held");
     assert_eq!(held.open, 2);
     assert!(held.wire_bytes.is_some());
@@ -756,11 +745,12 @@ fn summary_returns_all_tool_slices() {
     use serde_json::Value;
 
     let (_tmp, file) = synthesised_store(90, 9);
-    let lock = Mutex::new(());
+    let locks = UsageLocks::default();
+    let revision = stored_revision(&file);
     let last_read = Mutex::new(None);
     let check = |query: &Value, expected: [(Option<&str>, u64, f64); 4]| {
         let selection = serde_json::from_value(query.clone()).unwrap();
-        let wire = summary_measured(&lock, &file, &selection, None, &last_read).unwrap();
+        let wire = summary_measured(&locks, &file, &selection, revision, None, &last_read).unwrap();
         let answer: Value = serde_json::from_str(&wire).unwrap();
         let others = answer["toolSummaries"]
             .as_array()
@@ -817,11 +807,19 @@ fn summary_returns_all_tool_slices() {
 #[test]
 fn a_representative_open_answers_under_one_megabyte() {
     let (_tmp, file) = synthesised_store(20_000, 400);
-    let lock = Mutex::new(());
+    let locks = UsageLocks::default();
+    let revision = stored_revision(&file);
     let last_read = Mutex::new(None);
-    let extent = extent_measured(&lock, &file, 1, &last_read).unwrap();
-    let summary =
-        summary_measured(&lock, &file, &default_query(json!(20)), Some(1), &last_read).unwrap();
+    let extent = extent_measured(&locks, &file, Some(1), &last_read).unwrap();
+    let summary = summary_measured(
+        &locks,
+        &file,
+        &default_query(json!(20)),
+        revision,
+        Some(1),
+        &last_read,
+    )
+    .unwrap();
     assert!(
         extent.len() + summary.len() < 1_000_000,
         "the open answered {} + {} bytes",
@@ -836,14 +834,24 @@ fn a_representative_open_answers_under_one_megabyte() {
 #[test]
 fn an_oversized_answer_keeps_exact_figures_and_is_flagged() {
     let (_tmp, file) = synthesised_store(20_000, 5_000);
-    let lock = Mutex::new(());
+    let locks = UsageLocks::default();
+    let revision = stored_revision(&file);
     let last_read = Mutex::new(None);
-    let cut = summary_measured(&lock, &file, &default_query(json!(20)), None, &last_read).unwrap();
-    let extent = extent_measured(&lock, &file, 1, &last_read).unwrap();
+    let cut = summary_measured(
+        &locks,
+        &file,
+        &default_query(json!(20)),
+        revision,
+        None,
+        &last_read,
+    )
+    .unwrap();
+    let extent = extent_measured(&locks, &file, Some(1), &last_read).unwrap();
     let whole = summary_measured(
-        &lock,
+        &locks,
         &file,
         &default_query(json!(null)),
+        revision,
         Some(1),
         &last_read,
     )
@@ -886,12 +894,15 @@ fn every_long_list_answers_its_first_page_with_its_total() {
     }
 
     let (_tmp, file) = long_lists_store();
-    let lock = Mutex::new(());
+    let locks = UsageLocks::default();
+    let revision = stored_revision(&file);
     let last_read = Mutex::new(None);
     let answer = |branch| -> Value {
         let query = long_lists_query(branch);
-        serde_json::from_str(&summary_measured(&lock, &file, &query, None, &last_read).unwrap())
-            .unwrap()
+        serde_json::from_str(
+            &summary_measured(&locks, &file, &query, revision, None, &last_read).unwrap(),
+        )
+        .unwrap()
     };
     const PAGE: usize = 100;
     // Display order is the reverse of arrival: the hostile name, then `feature/b-001` upwards,
@@ -1059,20 +1070,22 @@ fn long_lists_branch_at(k: usize) -> String {
 
 // The page `list` answers from `offset` as JSON, `list` as the page sends it.
 fn page_answer(
-    lock: &Mutex<()>,
+    locks: &UsageLocks,
     file: &Path,
     query: &crate::usage::summary::UsageQuery,
     list: serde_json::Value,
     offset: u32,
+    revision: u64,
 ) -> Result<serde_json::Value, UsageFailure> {
     let list: PageList = serde_json::from_value(list).expect("the list deserialises");
-    page_measured(lock, file, query, &list, offset)
+    page_measured(locks, file, query, &list, offset, revision)
         .map(|answer: String| serde_json::from_str(&answer).expect("a page is JSON"))
 }
 
 // Every long list continues past its first page, a page at a time, to its total in display order,
 // and answers no items with the same total at or past its end; paths follow the repositories in
-// the order sent, a search counts only its matches, and a page while the lock is held is busy.
+// the order sent, a search counts only its matches, and a page while the store is held
+// exclusively is busy.
 // Every expectation is the long-lists store's arithmetic.
 #[test]
 fn usage_page_continues_each_list_to_its_total_in_order() {
@@ -1080,9 +1093,12 @@ fn usage_page_continues_each_list_to_its_total_in_order() {
 
     const PAGE: usize = 100;
     let (_tmp, file) = long_lists_store();
-    let lock = Mutex::new(());
+    let locks = UsageLocks::default();
+    let revision = stored_revision(&file);
     let query = long_lists_query(json!({ "kind": "all" }));
-    let page = |list: Value, offset: u32| page_answer(&lock, &file, &query, list, offset).unwrap();
+    let page = |list: Value, offset: u32| {
+        page_answer(&locks, &file, &query, list, offset, revision).unwrap()
+    };
     // The answer with each item through `each`, null where the answer holds no list.
     let projected = |answer: Value, each: &dyn Fn(&Value) -> Value| {
         json!({
@@ -1225,22 +1241,24 @@ fn usage_page_continues_each_list_to_its_total_in_order() {
         "the branches matching b-1"
     );
 
-    let running = lock.lock().unwrap();
+    let running = locks.writer.lock().unwrap();
+    let excluded = locks.access.write().unwrap();
     assert_eq!(
         serde_json::to_value(
             page_answer(
-                &lock,
+                &locks,
                 &file,
                 &query,
                 json!({ "kind": "branches", "search": "" }),
-                100
+                100,
+                revision
             )
             .unwrap_err()
         )
         .unwrap(),
         json!({ "kind": "busy" })
     );
-    drop(running);
+    drop((running, excluded));
 }
 
 // A page asked for while the data folder holds only a usage file waiting to be migrated answers
@@ -1279,10 +1297,11 @@ fn a_page_on_pending_history_writes_nothing() {
     let before = listing();
     assert_eq!(
         page_answer(
-            &Mutex::new(()),
+            &UsageLocks::default(),
             &file,
             &long_lists_query(json!({ "kind": "all" })),
             json!({ "kind": "branches", "search": "" }),
+            0,
             0,
         )
         .map_err(|failure| serde_json::to_value(failure).unwrap()),
@@ -1292,12 +1311,13 @@ fn a_page_on_pending_history_writes_nothing() {
 }
 
 // The page's call reaches `usage_page` through the registered handler: a page of the ledger in the
-// app data folder, busy while the lock is held, and a list of no known kind refused.
+// app data folder, busy while the store is held exclusively, and a list of no known kind refused.
 #[test]
 fn the_registered_usage_page_answers_a_page_busy_and_a_malformed_list() {
     use serde_json::Value;
 
     let (_tmp, file) = long_lists_store();
+    let revision = stored_revision(&file);
     let mut context = tauri::test::mock_context(tauri::test::noop_assets());
     context.config_mut().app.app_directories_override =
         Some(tauri::utils::config::AppDirectoriesOverride::Root(
@@ -1330,6 +1350,7 @@ fn the_registered_usage_page_answers_a_page_busy_and_a_malformed_list() {
                     "query": default_query_json(json!(20)),
                     "list": list,
                     "offset": 100,
+                    "revision": revision,
                 })),
                 headers: Default::default(),
                 invoke_key: tauri::test::INVOKE_KEY.to_string(),
@@ -1351,9 +1372,10 @@ fn the_registered_usage_page_answers_a_page_busy_and_a_malformed_list() {
     );
 
     let usage = app.state::<UsageState>();
-    let running = usage.lock.lock().unwrap();
+    let running = usage.locks.writer.lock().unwrap();
+    let excluded = usage.locks.access.write().unwrap();
     assert_eq!(call(branches).err(), Some(json!({ "kind": "busy" })));
-    drop(running);
+    drop((running, excluded));
 
     let refused = call(json!({ "kind": "nope" })).err();
     assert!(
@@ -1371,6 +1393,7 @@ fn a_refused_regenerate_never_listens() {
     let listens = std::cell::Cell::new(0);
     let refusal = |trigger| {
         let Err(error) = regenerate_then_listen(
+            &RwLock::new(()),
             &home.join(".claude"),
             &no_codex(&home),
             &home,
@@ -1421,6 +1444,7 @@ fn run_counted(
     listens: &std::cell::Cell<u32>,
 ) -> Result<(), serde_json::Value> {
     regenerate_then_listen(
+        &RwLock::new(()),
         &home.join(".claude"),
         &no_codex(home),
         home,
@@ -1444,6 +1468,7 @@ fn the_first_open_reads_the_logs_and_then_listens_once() {
     // The store as it stood at each start of the listener.
     let mut listened = Vec::new();
     regenerate_then_listen(
+        &RwLock::new(()),
         &home.join(".claude"),
         &no_codex(&home),
         &home,
@@ -1461,6 +1486,7 @@ fn the_first_open_reads_the_logs_and_then_listens_once() {
     write(&data.join("usage-delete-ended"), "an earlier export");
     let mut listened = Vec::new();
     regenerate_then_listen(
+        &RwLock::new(()),
         &home.join(".claude"),
         &no_codex(&home),
         &home,
@@ -1487,7 +1513,7 @@ fn open_after_a_delete_reads_nothing_until_press() {
     regenerate_into(&home.join(".claude"), &home, &data, None);
     let delete = || {
         delete_usage_data(
-            &Mutex::new(()),
+            &UsageLocks::default(),
             &data,
             &Arc::new(TelemetryListener::default()),
         )
@@ -1537,7 +1563,7 @@ fn a_backup_restored_after_a_delete_waits_for_press() {
     let data = tmp.0.join("data");
     regenerate_into(&home.join(".claude"), &home, &data, None);
     delete_usage_data(
-        &Mutex::new(()),
+        &UsageLocks::default(),
         &data,
         &Arc::new(TelemetryListener::default()),
     )
@@ -1546,9 +1572,9 @@ fn a_backup_restored_after_a_delete_waits_for_press() {
 
     assert_eq!(
         extent_measured(
-            &Mutex::new(()),
+            &UsageLocks::default(),
             &data.join(USAGE_FILE),
-            1,
+            Some(1),
             &Mutex::new(None)
         )
         .map(|_| ()),
@@ -1622,7 +1648,7 @@ fn a_link_at_the_deletion_marker_refuses_the_delete_and_blocks_open() {
     let store = fs::read(data.join(STORE_FILE)).unwrap();
 
     let answer = delete_usage_data(
-        &Mutex::new(()),
+        &UsageLocks::default(),
         &data,
         &Arc::new(TelemetryListener::default()),
     );
@@ -1671,7 +1697,7 @@ fn open_after_a_partial_delete_reads_nothing_and_never_listens() {
     write(&data.join("usage.sqlite3-shm").join("inside.txt"), "inside");
     write(&data.join("usage-telemetry.jsonl"), "spool");
     let deleted = delete_usage_data(
-        &Mutex::new(()),
+        &UsageLocks::default(),
         &data,
         &Arc::new(TelemetryListener::default()),
     );
@@ -1706,7 +1732,7 @@ fn open_after_a_partial_delete_reads_nothing_and_never_listens() {
 // A delete that cannot remove the store: the marker is written and `usage.sqlite3` survives.
 fn fail_to_delete(data: &Path) {
     let deleted = crate::usage::delete_usage_data_with(
-        &Mutex::new(()),
+        &UsageLocks::default(),
         data,
         &Arc::new(TelemetryListener::default()),
         |_| Err(std::io::ErrorKind::PermissionDenied.into()),
@@ -1720,26 +1746,11 @@ fn fail_to_delete(data: &Path) {
 
 fn delete_all(data: &Path) {
     delete_usage_data(
-        &Mutex::new(()),
+        &UsageLocks::default(),
         data,
         &Arc::new(TelemetryListener::default()),
     )
     .expect("the delete succeeds");
-}
-
-// One more Turn in a transcript of its own, so a read of the logs changes the store.
-fn add_transcript(home: &Path, transcript: &str, request_id: &str) {
-    let line = turn_line(
-        request_id,
-        "/nowhere/after",
-        "claude-opus-5",
-        json!(5),
-        "2026-09-12T10:00:00.000Z",
-    );
-    write(
-        &home.join(format!(".claude/projects/-after/{transcript}.jsonl")),
-        &(line + "\n"),
-    );
 }
 
 // An empty marker beside a store is also what an earlier build's delete left.
@@ -2066,7 +2077,7 @@ fn the_registered_regenerate_refuses_a_missing_or_unknown_trigger() {
         "tauri://localhost/"
     };
     let usage = app.state::<UsageState>();
-    let _running = usage.lock.lock().unwrap();
+    let _running = usage.locks.writer.lock().unwrap();
     for body in [json!({}), json!({ "trigger": "nope" })] {
         let refused = tauri::test::get_ipc_response(
             &webview,
@@ -2244,4 +2255,266 @@ fn the_turns_export_writes_only_to_the_picked_path() {
         "a CSV header line and a row: {text}"
     );
     assert_data_folder_gained_only_the_store(&data);
+}
+
+// A refresh of the extent belongs to no open, so the open's report still prints its own sizes.
+// Mutation: clear or fill the slot when `open` is `None`.
+#[test]
+fn an_extent_for_no_open_leaves_the_measurement_alone() {
+    let tmp = TempDir::new("extent-no-open");
+    let home = tmp.home();
+    let data = tmp.0.join("data");
+    add_transcript(&home, "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb1", "req-1");
+    regenerate_into(&home.join(".claude"), &home, &data, None);
+    let last_read = Mutex::new(Some(NativeRead {
+        open: 3,
+        read_ms: 11,
+        encode_ms: 12,
+        extent_bytes: 13,
+        wire_bytes: Some(14),
+    }));
+
+    let answer = extent_measured(
+        &UsageLocks::default(),
+        &data.join(USAGE_FILE),
+        None,
+        &last_read,
+    )
+    .expect("the extent answers");
+
+    let extent: Value = serde_json::from_str(&answer).unwrap();
+    assert_eq!(extent["turns"], json!(1));
+    let held = lock_field(&last_read).expect("the measurement is still held");
+    assert_eq!(
+        (
+            held.open,
+            held.read_ms,
+            held.encode_ms,
+            held.extent_bytes,
+            held.wire_bytes
+        ),
+        (3, 11, 12, 13, Some(14))
+    );
+}
+
+// The Turns legacy.jsonl holds that have a date; the extent refuses its undated one.
+const DATED_LEGACY_TURNS: usize = 5;
+
+// A data folder whose dated legacy history was migrated by a read that could not write its marker, since
+// `MARKER_TEMP` was already there. Answers the folder.
+fn migrated_without_marker(tmp: &TempDir, locks: &UsageLocks) -> PathBuf {
+    let data = tmp.0.join("data");
+    fs::create_dir_all(&data).unwrap();
+    let dated: String = fs::read_to_string(LEGACY_STORE)
+        .unwrap()
+        .lines()
+        .filter(|line| !line.contains("req_legacy_undated"))
+        .map(|line| format!("{line}\n"))
+        .collect();
+    fs::write(data.join(USAGE_FILE), dated).unwrap();
+    fs::write(data.join(MARKER_TEMP), "planted").unwrap();
+    assert_eq!(
+        legacy_turns_read(locks, &data),
+        Ok(json!(DATED_LEGACY_TURNS))
+    );
+    assert!(!data.join(MARKER_FILE).exists());
+    data
+}
+
+const MARKER_FILE: &str = "usage-migrated.json";
+const MARKER_TEMP: &str = "usage-migrated.json.tmp";
+
+// The Turns the extent counts, or its failure as the page receives it.
+fn legacy_turns_read(locks: &UsageLocks, data: &Path) -> Result<Value, Value> {
+    extent_measured(locks, &data.join(USAGE_FILE), None, &Mutex::new(None))
+        .map(|answer| serde_json::from_str::<Value>(&answer).unwrap()["turns"].clone())
+        .map_err(|failure| serde_json::to_value(failure).unwrap())
+}
+
+// A regenerate holds the writer from its first look at the logs to its commit, and until then every
+// read answers the last commit whole. Mutation: reads take the writer lock.
+#[test]
+fn reads_answer_the_last_commit_while_a_regenerate_is_saving() {
+    let tmp = TempDir::new("reads-mid-save");
+    let home = tmp.home();
+    let data = tmp.0.join("data");
+    let locks = UsageLocks::default();
+    add_transcript(&home, "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb1", "req-1");
+    regenerate_into(&home.join(".claude"), &home, &data, None);
+    let revision = stored_revision(&data.join(USAGE_FILE));
+    let before = reads(&locks, &data, revision);
+    assert_eq!(turns_read(&before), [json!(1), json!(1), json!(1)]);
+
+    add_transcript(&home, "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb2", "req-2");
+    let mut during = None;
+    regenerate_with_writer(
+        &locks,
+        &home,
+        &data,
+        RegenerateTrigger::Launch,
+        |conn, update| {
+            during = Some(reads(&locks, &data, revision));
+            save(conn, update)
+        },
+    )
+    .expect("the regenerate succeeds");
+
+    let during = during.expect("the regenerate reached its save");
+    assert_eq!(
+        turns_read(&during),
+        [json!(1), json!(1), json!(1)],
+        "the extent, summary and page during the save"
+    );
+    assert_eq!(during, before);
+    let after = reads(&locks, &data, stored_revision(&data.join(USAGE_FILE)));
+    assert_eq!(turns_read(&after), [json!(2), json!(2), json!(2)]);
+}
+
+// The figures on screen carry the revision of their extent, and a summary or page from a later
+// commit would mix two stores. Each regenerate below stores one new Turn, so the revisions are 1
+// and 2. Mutation: skip the comparison.
+#[test]
+fn a_summary_or_page_for_an_earlier_revision_answers_usage_changed() {
+    let tmp = TempDir::new("reads-earlier-revision");
+    let home = tmp.home();
+    let data = tmp.0.join("data");
+    let locks = UsageLocks::default();
+    for (transcript, request_id) in [
+        ("bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb1", "req-1"),
+        ("bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb2", "req-2"),
+    ] {
+        add_transcript(&home, transcript, request_id);
+        regenerate_into(&home.join(".claude"), &home, &data, None);
+    }
+
+    let changed = json!({ "kind": "usage-changed" });
+    assert_eq!(
+        turns_read(&reads(&locks, &data, 1)),
+        [json!(2), changed.clone(), changed],
+        "the extent, and the summary and page of revision 1"
+    );
+    let current = reads(&locks, &data, 2);
+    assert_eq!(turns_read(&current), [json!(2), json!(2), json!(2)]);
+    let extent: Value = serde_json::from_str(current[0].as_ref().unwrap()).unwrap();
+    assert_eq!(extent["revision"], json!(2));
+}
+
+// Mutation: answer `no-usage-file` without trying the writer.
+#[test]
+fn with_no_store_a_read_is_busy_during_the_first_scan_then_reports_no_usage_file() {
+    let tmp = TempDir::new("reads-first-scan");
+    let data = tmp.0.join("data");
+    fs::create_dir_all(&data).unwrap();
+    let locks = UsageLocks::default();
+
+    let running = locks.writer.lock().unwrap();
+    let busy = json!({ "kind": "busy" });
+    assert_eq!(
+        turns_read(&reads(&locks, &data, 0)),
+        [busy.clone(), busy.clone(), busy]
+    );
+    drop(running);
+    let none = json!({ "kind": "no-usage-file" });
+    assert_eq!(
+        turns_read(&reads(&locks, &data, 0)),
+        [none.clone(), none.clone(), none]
+    );
+    assert_eq!(names_in(&data), Vec::<String>::new());
+}
+
+// The store is ready and only the marker's retry waits, so a scan is no reason to refuse the read.
+// Mutation: answer `busy` when the writer is held.
+#[test]
+fn a_migrated_store_without_its_marker_still_answers_mid_scan() {
+    let tmp = TempDir::new("reads-unwritten-marker");
+    let locks = UsageLocks::default();
+    let data = migrated_without_marker(&tmp, &locks);
+
+    let _running = locks.writer.lock().unwrap();
+    assert_eq!(
+        legacy_turns_read(&locks, &data),
+        Ok(json!(DATED_LEGACY_TURNS))
+    );
+}
+
+// The launch below still has the marker to write, so it opens the store as a migration does.
+// Mutation: migrate without `access`.
+#[test]
+fn a_migration_waits_for_a_running_read_and_refuses_new_ones() {
+    use std::sync::mpsc::channel;
+    use std::time::Duration;
+
+    const HANG_GUARD: Duration = Duration::from_secs(30);
+    let tmp = TempDir::new("migration-excludes-reads");
+    let home = tmp.home();
+    fs::create_dir_all(home.join(".claude/projects")).unwrap();
+    let locks = UsageLocks::default();
+    let data = migrated_without_marker(&tmp, &locks);
+    fs::remove_file(data.join(MARKER_TEMP)).unwrap();
+
+    std::thread::scope(|threads| {
+        let (entered, reading) = channel();
+        // Dropped if an assertion below fails, which ends the read.
+        let (release, released) = channel::<()>();
+        let (locks, home, data) = (&locks, &home, &data);
+        let reader = threads.spawn(move || {
+            read_snapshot(locks, data, false, None, |conn, _| {
+                let _ = entered.send(());
+                let _ = released.recv();
+                Ok(conn
+                    .query_row("SELECT count(*) FROM turns", [], |row| row.get::<_, i64>(0))
+                    .unwrap())
+            })
+        });
+        reading
+            .recv_timeout(HANG_GUARD)
+            .expect("hang guard: the read never started");
+
+        let (finish, finished) = channel();
+        threads.spawn(move || {
+            let outcome =
+                regenerate_with_writer(locks, home, data, RegenerateTrigger::Launch, save)
+                    .map(|status| status.rows)
+                    .map_err(|failure| serde_json::to_value(failure).unwrap());
+            let _ = finish.send(outcome);
+        });
+        // The migration either answers beside the read or waits for it, and std's RwLock refuses a
+        // new reader while a writer waits.
+        let guard = Instant::now() + HANG_GUARD;
+        let beside_the_read = loop {
+            if let Ok(outcome) = finished.try_recv() {
+                break Some(outcome);
+            }
+            if locks.access.try_read().is_err() {
+                break None;
+            }
+            assert!(
+                Instant::now() < guard,
+                "hang guard: the migration neither answered nor waited"
+            );
+            std::thread::yield_now();
+        };
+        assert_eq!(
+            beside_the_read, None,
+            "the migration answered while a read was running"
+        );
+        assert!(!data.join(MARKER_FILE).exists());
+
+        drop(release);
+        assert_eq!(
+            finished
+                .recv_timeout(HANG_GUARD)
+                .expect("hang guard: the migration never answered"),
+            Ok(DATED_LEGACY_TURNS)
+        );
+        assert_eq!(reader.join().unwrap(), Ok(DATED_LEGACY_TURNS as i64));
+        assert!(data.join(MARKER_FILE).is_file());
+    });
+
+    let _migrating = locks.access.write().unwrap();
+    let busy = json!({ "kind": "busy" });
+    assert_eq!(
+        turns_read(&reads(&locks, &data, 0)),
+        [busy.clone(), busy.clone(), busy]
+    );
 }

@@ -1,5 +1,5 @@
 use super::*;
-use std::sync::{Arc, TryLockError};
+use std::sync::{Arc, RwLock, TryLockError};
 
 use crate::test_support::TempDir;
 use crate::usage::database::{open_store, recording, save, RecordingState, STORE_FILE};
@@ -355,6 +355,7 @@ fn store_launch_reads_nothing_until_first_regenerate() {
     assert_eq!(
         serde_json::to_value(
             regenerate_on_request(
+                &RwLock::new(()),
                 &gone,
                 &codex,
                 &home,
@@ -373,6 +374,7 @@ fn store_launch_reads_nothing_until_first_regenerate() {
     assert_eq!(
         serde_json::to_value(
             regenerate_on_request(
+                &RwLock::new(()),
                 &root,
                 &codex,
                 &home,
@@ -394,6 +396,7 @@ fn store_launch_reads_nothing_until_first_regenerate() {
     );
     // Regenerate itself starts the store; after that, launch regenerates as usual.
     let first = regenerate_on_request(
+        &RwLock::new(()),
         &root,
         &codex,
         &home,
@@ -406,6 +409,7 @@ fn store_launch_reads_nothing_until_first_regenerate() {
     )
     .expect("Regenerate starts the store");
     let launch = regenerate_on_request(
+        &RwLock::new(()),
         &root,
         &codex,
         &home,
@@ -1777,6 +1781,7 @@ fn paused_launch_refresh_is_idle() {
     };
     write(&transcript, &(line("req-a", 10) + &line("req-b", 20)));
     let result = regenerate_on_request(
+        &RwLock::new(()),
         &home.join(".claude"),
         &no_codex(&home),
         &home,
@@ -1836,6 +1841,7 @@ fn launch_refresh_reads_nothing_when_the_store_file_holds_no_schema() {
         "the leftover store file holds no schema"
     );
     let result = regenerate_on_request(
+        &RwLock::new(()),
         &home.join(".claude"),
         &home.join(".codex"),
         &home,
@@ -1863,6 +1869,7 @@ fn regenerate_of_a_fresh_store_clears_a_stale_pause() {
         (json!(false), json!("recording-paused"))
     );
     regenerate_on_request(
+        &RwLock::new(()),
         &home.join(".claude"),
         &home.join(".codex"),
         &home,

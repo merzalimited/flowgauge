@@ -5,13 +5,12 @@ use super::database::{
 use super::failure::UsageFailure;
 use super::store::{INDEX_FILE, USAGE_FILE};
 use super::summary::{selected_rows, UsageQuery};
-use super::{io_error, single_flight, UsageRow};
+use super::{io_error, single_flight, UsageLocks, UsageRow};
 
 use std::ffi::OsStr;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, BufWriter, Write};
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
 
 use crate::telemetry::SPOOL_FILE;
 use rusqlite::Connection;
@@ -33,23 +32,23 @@ enum Content {
 
 // Writes the store in the usage file's format to the path the chooser returns.
 pub(super) fn export(
-    lock: &Mutex<()>,
+    locks: &UsageLocks,
     usage_file: &Path,
     choose_target: impl FnOnce() -> Option<PathBuf>,
 ) -> Result<String, UsageFailure> {
-    export_content(lock, usage_file, |_| Ok(Content::UsageFile), choose_target)
+    export_content(locks, usage_file, |_| Ok(Content::UsageFile), choose_target)
 }
 
 // Writes the Turns the view's figures count for `query` as CSV to the path the chooser returns; an
 // empty selection is refused before the chooser is asked.
 pub(super) fn export_turns(
-    lock: &Mutex<()>,
+    locks: &UsageLocks,
     usage_file: &Path,
     query: &UsageQuery,
     choose_target: impl FnOnce() -> Option<PathBuf>,
 ) -> Result<String, UsageFailure> {
     export_content(
-        lock,
+        locks,
         usage_file,
         |conn| {
             let rows = selected_rows(conn, query)?;
@@ -68,12 +67,12 @@ pub(super) fn export_turns(
 // running regenerate is changing. A target among the app data folder's own files is refused, and
 // the export reaches the target only whole, so a failed export leaves it as it was.
 fn export_content(
-    lock: &Mutex<()>,
+    locks: &UsageLocks,
     usage_file: &Path,
     content: impl FnOnce(&Connection) -> Result<Content, UsageFailure>,
     choose_target: impl FnOnce() -> Option<PathBuf>,
 ) -> Result<String, UsageFailure> {
-    single_flight(lock, || {
+    single_flight(&locks.writer, || {
         let data_dir = usage_file
             .parent()
             .expect("the usage file sits in the data folder");
