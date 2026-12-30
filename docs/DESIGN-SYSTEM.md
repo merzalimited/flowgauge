@@ -585,7 +585,8 @@ returning to screen. Screen restores the wider plot at the start. Abandoned PNG 
 canvas at any scroll position; Bugs has no image export.
 
 **Usage progress.** While Usage reads the file, figures or pull requests, show a `--space-4` ring beside the
-title with a `--space-2` gap. Use a `--space-0-5` stroke in `--accent-text` with one open edge. Rotate it once per
+title with a `--space-2` gap. Show the same ring while a refresh runs behind figures already on screen; those figures
+keep full opacity and stay usable. Use a `--space-0-5` stroke in `--accent-text` with one open edge. Rotate it once per
 `--dur-sweep` using `--ease` and keep it still under reduced motion. The live status text names the work,
 so hide the ring from assistive technology.
 
