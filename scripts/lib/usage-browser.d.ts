@@ -51,11 +51,13 @@ interface UsageChartItem {
   parsed: {x: number; y: number};
 }
 // What usage_extent answers of the whole store (src-tauri/src/usage/summary.rs): its Turn count and first and last instants,
-// its allowance readings per runtime and their instants, and the names its filters list.
+// its allowance readings per runtime and their instants, the names its filters list, and the revision that rises when a save
+// changes a figure.
 interface UsageExtent {
   displayName: string|null; turns: number; allowanceByRuntime: [string, number][];
   firstMs: number|null; lastMs: number|null; allowanceFirstMs: number|null; allowanceLastMs: number|null;
   runtimes: string[]; repositories: string[]; unattributedRepository: boolean;
+  revision: number;
 }
 // The selection usage_summary adds up (src-tauri/src/usage/summary.rs). Dates are local YYYY-MM-DD; `zone` holds the local
 // offset from each instant on, and pull requests and work items are the page's own lists, which the answer names by index.

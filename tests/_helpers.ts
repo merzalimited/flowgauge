@@ -170,6 +170,10 @@ export async function injectUsageReferenceEngine(page: Page) {
 // `{}` answering from the store; a call past the list is refused unless the last entry is marked `repeat`. A script with
 // no usage_summary answers every call from the store. A usage_read entry, `text` or a string `ok` as its file's text, is
 // the older spelling of a usage_extent script.
+//
+// The store's revision rises each time its text changes. usage_extent answers it, and usage_summary and usage_page refuse
+// another revision `usage-changed`. A `{ store: text }` on usage_regenerate sets the store when that answer is delivered,
+// so a held run commits at its release; a repeated usage_extent entry then answers the store as it stands.
 export type UsageAnswer = DesktopStep & { text?: string; store?: string };
 export type UsageScript = Record<string, UsageAnswer | UsageAnswer[]>;
 
@@ -181,6 +185,12 @@ export const usageAnswers = (settings: Record<string, string>): DesktopAnswers<U
   const answered: { cmd: string; answer: unknown }[] = [];
   w.__usageAnswers = answered;
   let store: string | null = null;
+  let revision = 0;
+  const commit = (text: string) => {
+    if (text !== store) revision++;
+    store = text;
+  };
+  let extentStep: UsageAnswer | undefined;
   const engine = () => (w.__usageEngine ??= w.usageReferenceEngine());
   // Mirrors Rust's `UsageQuery` refusal: a Day before 1970 or a zone entry before 0 fails to deserialise, and the invoke rejects with a message, not a `UsageFailure`.
   const refusedQuery = (query: any) => {
@@ -190,16 +200,23 @@ export const usageAnswers = (settings: Record<string, string>): DesktopAnswers<U
   return {
     once: ['usage_summary'],
     reply: ({ cmd, args, step }) => {
+      if (cmd === 'usage_regenerate' && step?.store !== undefined && step.err === undefined) {
+        const { ok, store: saved } = step;
+        return () => { commit(saved); return structuredClone(ok); };
+      }
       const reads = cmd === 'usage_summary' || cmd === 'usage_page';
       if (!reads && cmd !== 'usage_extent') return undefined;
       if (reads && args?.query && refusedQuery(args.query)) throw `invalid args \`query\` for command \`${cmd}\`: a date before 1970 or a zone entry before 0`;
       if (step?.err !== undefined || (step === undefined && !reads)) return undefined;
       let answer: unknown;
       if (cmd === 'usage_extent' && step?.store !== undefined) {
-        store = step.store;
-        answer = engine().extent(store);
+        if (step !== extentStep) commit(step.store);
+        extentStep = step;
+        answer = { ...engine().extent(store), revision };
       } else if (reads && step?.ok === undefined) {
         if (store === null) throw { kind: 'stub', error: `${cmd} was called before usage_extent set a store` };
+        // The page sends no revision yet, so a missing one is answered.
+        if (args.revision !== undefined && args.revision !== revision) throw { kind: 'usage-changed' };
         const summary = engine().summary(args.query, store);
         answer = cmd === 'usage_summary' ? engine().wire(summary, args.query, store) : engine().page(summary, args.query, args.list, args.offset);
       }
@@ -211,8 +228,8 @@ export const usageAnswers = (settings: Record<string, string>): DesktopAnswers<U
 
 export async function installUsageStub(page: Page, script: UsageScript, settings: Record<string, string> = {}) {
   const textOf = (a: UsageAnswer) => (typeof (a.text ?? a.ok) === 'string' ? (a.text ?? a.ok) as string : undefined);
-  const { usage_extent: extent, usage_read: read } = script;
-  const files = [extent ?? [], read ?? []].flat();
+  const { usage_extent: extent, usage_read: read, usage_regenerate: run } = script;
+  const files = [extent ?? [], read ?? [], run ?? []].flat();
   if (files.some((a) => a.store !== undefined || textOf(a) !== undefined)) await injectUsageReferenceEngine(page);
   const table = extent === undefined && read !== undefined
     ? { ...script, usage_extent: [read].flat().map((a) => (textOf(a) === undefined ? a : { ...a, store: textOf(a) })) }
