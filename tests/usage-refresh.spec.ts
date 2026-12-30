@@ -18,15 +18,25 @@ import { allowanceHeader, allowanceReading, handFile, load, openPricing, section
 //   THIRD   SECOND, then Codex 09-12, 09-13, 09-14.
 //           30 days: 4 + 7 = 11. 7 days, Codex alone: 09-11, 09-13, 09-12, 09-13, 09-14 = 5.
 //           7 days, both tools: Claude Code 09-10, 09-12, 09-13 = 3, and 3 + 5 = 8.
+//   Codex has no price for the shared Turn's claude-opus-5, so 30 days leave 2 of FIRST's 5 Turns unpriced and 4 of SECOND's 8.
 //   NO_CODEX  Claude Code 08-20, 09-10, 09-12, 09-13. 30 days: 4.
 //   EARLIER   FIRST, then Claude Code 08-18. All time: 5 + 1 = 6, over 08-18..09-14, where FIRST's starts at 08-20.
 //   PR_FIRST  feature/seven 09-10; main 09-11. 30 days: 2, of which feature/seven, the head of pull request 7, 1.
 //   PR_SECOND PR_FIRST, then feature/seven 09-12. 30 days: 3, of which feature/seven 2.
+//   PR_ROUTES PR_FIRST, then main 09-12 and Codex on main 09-12. 100 tokens a Turn: Codex to main 100, and Claude Code to the
+//             merged pull request 100 and to main 200, where PR_FIRST's Claude Code to main is 100. Codex is drawn first.
 //   ONE_NAME  Codex in acme/app 09-10, 09-11. 30 days: 2.
 //   MORE_NAMES  ONE_NAME, then Codex in acme/app 09-12; Claude Code in acme/app 09-12; Codex in acme/api 09-11, 09-12, 09-13.
 //             Claude Code sorts before Codex, and acme/api before acme/app. 30 days: 3 + 1 + 3 = 7.
 //             Codex 3 + 3 = 6, Claude Code 1. acme/app 3 + 1 = 4, acme/api 3.
 //   READING_ONLY  one Codex allowance reading and no Turn. READING_AND_TURNS adds FIRST's Turns. 30 days: 5.
+//   MILLIONS_FIRST   Claude Code 09-10, 09-11, 09-12, each of 100,000,000 input tokens at claude-opus-5's $5 per million.
+//             30 days: 300,000,000 tokens, $1,500.
+//   MILLIONS_SECOND  MILLIONS_FIRST, then the same on 09-13. 30 days: 400,000,000 tokens, $2,000.
+//   BILLIONS_FIRST   MILLIONS_FIRST's days, each of 3,000,000,000 input tokens. 30 days: 9,000,000,000 tokens, $45,000, and
+//             $45,000 / 30 = $1,500 a day.
+//   BILLIONS_SECOND  BILLIONS_FIRST, then the same on 09-13. 30 days: $60,000, and $60,000 / 30 = $2,000 a day.
+//   Saturday 09-12 alone: FIRST 1 Turn, THIRD Claude Code 1 + Codex 1 = 2.
 
 const REFRESHING = 'Reading new usage in the background. These figures update when it finishes.';
 const FINISHED = 'The usage file finished updating.';
@@ -41,7 +51,7 @@ const AXE_TAGS = ['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa'];
 
 // A usage file of one Turn per row, each the fields that set it apart from the shared one.
 const [HEADER, SHARED_TURN] = handFile(['shared', '2026-09-10T12:00:00-07:00', 'claude-opus-5', 100]).split('\n');
-const storeOf = (turns: { runtime?: string; day?: string; branch?: string; repository?: string }[], header = HEADER) => [header, ...turns.map(({ day = '09-10', ...turn }, i) =>
+const storeOf = (turns: { runtime?: string; day?: string; branch?: string; repository?: string; inputTokens?: number }[], header = HEADER) => [header, ...turns.map(({ day = '09-10', ...turn }, i) =>
   JSON.stringify({ ...JSON.parse(SHARED_TURN), ...turn, turnId: `turn-${i}`, timestamp: `2026-${day}T12:00:00-07:00` }))].join('\n') + '\n';
 const claude = (day: string) => ({ runtime: 'claude-code', day });
 const codex = (day: string) => ({ runtime: 'codex', day });
@@ -53,6 +63,13 @@ const NO_CODEX = storeOf([claude('08-20'), claude('09-10'), claude('09-12'), cla
 const EARLIER = storeOf([...FIRST_TURNS, claude('08-18')]);
 const NO_TURNS = storeOf([]);
 const THIRD = storeOf([...SECOND_TURNS, codex('09-12'), codex('09-13'), codex('09-14')]);
+
+// Totals of 1,000 or more, which the top figures round into a button named by the figure.
+const heavyStore = (inputTokens: number, days: string[]) => storeOf(days.map((day) => ({ ...claude(day), inputTokens })));
+const MILLIONS_FIRST = heavyStore(100_000_000, ['09-10', '09-11', '09-12']);
+const MILLIONS_SECOND = heavyStore(100_000_000, ['09-10', '09-11', '09-12', '09-13']);
+const BILLIONS_FIRST = heavyStore(3_000_000_000, ['09-10', '09-11', '09-12']);
+const BILLIONS_SECOND = heavyStore(3_000_000_000, ['09-10', '09-11', '09-12', '09-13']);
 
 // The refresh adds a tool and a repository that each sort before the only one the earlier file holds.
 const APP = 'github.com/acme/app';
@@ -70,6 +87,7 @@ const READING_AND_TURNS = storeOf(FIRST_TURNS, `${allowanceHeader}\n${READING}`)
 const PR_FIRST_TURNS = [{ day: '09-10', branch: 'feature/seven' }, { day: '09-11', branch: 'main' }];
 const PR_FIRST = storeOf(PR_FIRST_TURNS);
 const PR_SECOND = storeOf([...PR_FIRST_TURNS, { day: '09-12', branch: 'feature/seven' }]);
+const PR_ROUTES = storeOf([...PR_FIRST_TURNS, { day: '09-12', branch: 'main' }, { ...codex('09-12'), branch: 'main' }]);
 const ACME_APP = { id: 'R_app', installationId: 101, nameWithOwner: 'acme/app', isPrivate: true, isArchived: false, hasIssues: true };
 const PULL_REQUESTS = {
   repository: ACME_APP, defaultBranch: 'main', readAt: '2026-09-14T18:00:00Z',
@@ -92,6 +110,7 @@ const branchOptions = (page: Page) => page.locator('#usageBranchList').getByRole
 const branchMore = (page: Page) => page.locator('#usageBranchPanel .usage-more');
 const branchMoreStatus = (page: Page) => branchMore(page).locator('.usage-view-sub');
 const turnsDetails = (page: Page) => page.locator('#usageViewFigures').getByRole('button', { name: 'Turns & sessions details', exact: true });
+const dataQuality = (page: Page) => page.locator('#usageQuality');
 const costReasons = (page: Page) => page.locator('#usageCostReasons > details > summary');
 const toolPills = (page: Page) => page.locator('#usageToolPills button');
 const repoRows = (page: Page) => page.locator('#usageRepoPanel button');
@@ -116,13 +135,22 @@ async function loadOnPageClock(page: Page, script: UsageScript) {
   await page.goto(INDEX_HTML, { waitUntil: 'load' });
 }
 
-// Opens Usage over FIRST with the reader on a top figure's details button, then starts the repaint over SECOND and stops
-// the page's clock before the first section below the top figures, so what the reader does next lands inside the repaint.
-async function pauseInsideRepaint(page: Page) {
+async function openDataQuality(page: Page) {
+  await openPricing(page);
+  await dataQuality(page).locator('> summary').click();
+  await page.locator('#usagePricingBtn').click();
+  await expect(page.locator('#usagePricingPop')).toBeHidden();
+}
+
+// Opens Usage over FIRST with the reader on a top figure's details button, and data quality open when asked, then starts the
+// repaint over SECOND and stops the page's clock before the first section below the top figures, so what the reader does next
+// lands inside the repaint.
+async function pauseInsideRepaint(page: Page, qualityOpen = false) {
   await loadOnPageClock(page, { usage_extent: { store: FIRST }, usage_regenerate: { ok: RAN, store: SECOND, hold: true } });
   await showUsageTab(page);
   await expect(turns(page)).toHaveText('5');
   await sectionsPainted(page);
+  if (qualityOpen) await openDataQuality(page);
   await turnsDetails(page).focus();
   await page.clock.pauseAt(new Date(TODAY.getTime() + 60 * 60 * 1000));
   await releaseUsage(page, 0);
@@ -735,5 +763,165 @@ test.describe('Refreshing over shown figures (desktop)', () => {
       const now = [...document.querySelectorAll('#usageToolPills button, #usageRepoPanel button')];
       return before.map((option, i) => option === now[i]);
     }), 'each option is the same element').toEqual([true, true, true, true, true]);
+  });
+
+  // The Equivalent cost tile, the first, holds such a button too.
+  // Mutation: find the control by its name only.
+  test('focus stays on a rounded top figure when a refresh changes it', async ({ page }) => {
+    await openDuringRun(page, MILLIONS_FIRST, MILLIONS_SECOND);
+    const rounded = (label: string, name: string) => tile(page, label).getByRole('button', { name, exact: true });
+    await expect(rounded('Equivalent cost', '$1.5K, exactly $1,500.00')).toBeVisible();
+    await rounded('Recorded tokens', '300 million, exactly 300,000,000').focus();
+    await expect(rounded('Recorded tokens', '300 million, exactly 300,000,000')).toBeFocused();
+    await releaseUsage(page, 0);
+    await expect(rounded('Recorded tokens', '400 million, exactly 400,000,000')).toBeVisible();
+    await expect(rounded('Equivalent cost', '$2K, exactly $2,000.00')).toBeVisible();
+    await sectionsPainted(page);
+    await expect(rounded('Recorded tokens', '400 million, exactly 400,000,000')).toBeFocused();
+  });
+
+  // Mutation: take the first rounded button of the card, which is the total.
+  test('focus stays on the average cost per day when a refresh changes it', async ({ page }) => {
+    await openDuringRun(page, BILLIONS_FIRST, BILLIONS_SECOND);
+    const rounded = (name: string) => tile(page, 'Equivalent cost').getByRole('button', { name, exact: true });
+    await expect(rounded('$45K, exactly $45,000.00')).toBeVisible();
+    await rounded('$1.5K, exactly $1,500.00').focus();
+    await expect(rounded('$1.5K, exactly $1,500.00')).toBeFocused();
+    await releaseUsage(page, 0);
+    await expect(rounded('$60K, exactly $60,000.00')).toBeVisible();
+    await expect(rounded('$2K, exactly $2,000.00')).toBeVisible();
+    await sectionsPainted(page);
+    await expect(rounded('$2K, exactly $2,000.00')).toBeFocused();
+  });
+
+  // The refresh also draws a Codex flow to the same destination ahead of the focused one.
+  // Mutation: match the flow by its whole name.
+  test('focus stays on a Token flow when a refresh changes its tokens', async ({ page }) => {
+    await openDuringRun(page, PR_FIRST, PR_ROUTES, {
+      github_session_status: { ok: { connected: true, login: 'octocat', expiresInS: 7200, expired: false } },
+      github_repositories: { ok: [ACME_APP] },
+      github_usage_pull_requests: { ok: PULL_REQUESTS },
+    });
+    await pickUsageRepo(page, APP);
+    await pickUsageSubview(page, 'Delivery & PRs');
+    await page.locator('#usagePrLoad').click();
+    await expect(page.locator('#usagePrFreshness')).toHaveText('1 PR synced');
+    await pickUsageSubview(page, 'Overview');
+    await sectionsPainted(page);
+    const flows = page.locator('#usageTokenFlow .usage-flow-button');
+    const flow = (name: string) => page.locator('#usageTokenFlow').getByRole('button', { name, exact: true });
+    await expect(flows).toHaveCount(2);
+    await expect(flows.nth(1)).toHaveAccessibleName('Claude Code to Main / coordinator, 100 recorded tokens. Filter to Claude Code');
+    await flows.nth(1).focus();
+    await expect(flows.nth(1)).toBeFocused();
+    await releaseUsage(page, 0);
+    await expect(flow('Codex to Main / coordinator, 100 recorded tokens. Filter to Codex')).toBeVisible();
+    await expect(flow('Claude Code to Main / coordinator, 200 recorded tokens. Filter to Claude Code')).toBeVisible();
+    await sectionsPainted(page);
+    await expect(flow('Claude Code to Main / coordinator, 200 recorded tokens. Filter to Claude Code')).toBeFocused();
+  });
+
+  // Mutation: match the row by its whole text.
+  test('focus stays on a clicked table row when a refresh changes its figures', async ({ page }) => {
+    await openDuringRun(page, FIRST, THIRD);
+    await page.locator('#usageCostData > summary').click();
+    const row = page.locator('#usagePeriodTable tbody tr').filter({ has: page.getByRole('button', { name: 'View sessions on Sat, Sep 12, 2026', exact: true }) });
+    const rowTurns = row.locator('td').first();
+    await expect(rowTurns).toHaveText('1');
+    await rowTurns.click();
+    await expect(row).toBeFocused();
+    await releaseUsage(page, 0);
+    await expect(rowTurns).toHaveText('2');
+    await sectionsPainted(page);
+    await expect(row).toBeFocused();
+  });
+
+  // Mutation: find the control by its name only.
+  test('focus stays on the data quality line in the open Pricing & data panel when a refresh rewords it', async ({ page }) => {
+    await openDuringRun(page, FIRST, SECOND);
+    await openPricing(page);
+    const line = dataQuality(page).locator('> summary');
+    await expect(line).toHaveText('2 of 5 Turns unpriced; 0 missing output.');
+    await line.focus();
+    await expect(line).toBeFocused();
+    await releaseUsage(page, 0);
+    await expect(line).toHaveText('4 of 8 Turns unpriced; 0 missing output.');
+    await sectionsPainted(page);
+    await expect(line).toBeFocused();
+    await expect(page.locator('#usagePricingPop')).toBeVisible();
+  });
+
+  // existing behaviour
+  // Mutation: drop the held place when a new paint starts.
+  test('a second refresh inside the repaint keeps the reader\'s place', async ({ page }) => {
+    await loadOnPageClock(page, {
+      usage_extent: { store: FIRST },
+      usage_regenerate: [{ ok: RAN, store: SECOND, hold: true }, { ok: RAN, store: THIRD, hold: true }],
+      usage_summary: [{}, { hold: true }, { repeat: true }],
+    });
+    await showUsageTab(page);
+    await expect(turns(page)).toHaveText('5');
+    await sectionsPainted(page);
+    // The second run starts while the first one's figures are on their way, so it can end inside their repaint.
+    await releaseUsage(page, 0);
+    await expect.poll(() => callCount(page, 'usage_summary'), 'the finished run asks for the new figures').toBe(2);
+    await pressRegenerate(page);
+    await openDataQuality(page);
+    await turnsDetails(page).focus();
+    await page.evaluate(() => window.scrollTo(0, 700));
+    expect(await scrollY(page)).toBe(700);
+    await page.clock.pauseAt(new Date(TODAY.getTime() + 60 * 60 * 1000));
+    await releaseUsage(page, 1);
+    await expect(turns(page)).toHaveText('8');
+    await expect(view(page)).toHaveAttribute('aria-busy', 'true');
+    await expect(dataQuality(page)).toHaveJSProperty('open', false);
+    await expect(turnsDetails(page)).not.toBeFocused();
+    await releaseUsage(page, 2);
+    await expect(turns(page)).toHaveText('11');
+    await finishRepaint(page);
+    await expect(turnsDetails(page)).toBeFocused();
+    await expect(dataQuality(page)).toHaveJSProperty('open', true);
+    expect(await scrollY(page)).toBe(700);
+  });
+
+  // existing behaviour
+  // Mutation: keep the held place whatever selection is painted.
+  test('a filter picked inside the repaint keeps the reader\'s own focus and drops the held place', async ({ page }) => {
+    await pauseInsideRepaint(page, true);
+    const range = page.locator('#usageRangePills').getByRole('button', { name: '7d', exact: true });
+    await range.click();
+    await expect(turns(page)).toHaveText('5');
+    await finishRepaint(page);
+    await expect(range).toBeFocused();
+    await expect(dataQuality(page)).toHaveJSProperty('open', false);
+  });
+
+  // existing behaviour
+  // Mutation: keep the held place when the figures are cleared.
+  test('leaving Usage inside the repaint drops the held place', async ({ page }) => {
+    await pauseInsideRepaint(page, true);
+    await leaveUsageTab(page);
+    await page.clock.resume();
+    await showUsageTab(page);
+    await expect(turns(page)).toHaveText('8');
+    await sectionsPainted(page);
+    await framesPainted(page);
+    await expect(dataQuality(page)).toHaveJSProperty('open', false);
+    await expect(page.locator('#tabStrip').getByRole('button', { name: 'Usage', exact: true })).toBeFocused();
+  });
+
+  // existing behaviour
+  // Mutation: hand focus back without opening the breakdown first.
+  test('focus inside a top figure\'s breakdown stays there through a refresh', async ({ page }) => {
+    await openDuringRun(page, FIRST, SECOND);
+    const breakdown = page.locator('#usageViewFigures').getByRole('region', { name: 'Turns & sessions breakdown', exact: true });
+    await turnsDetails(page).focus();
+    await page.keyboard.press('Tab');
+    await expect(breakdown).toBeFocused();
+    await releaseUsage(page, 0);
+    await expect(turns(page)).toHaveText('8');
+    await sectionsPainted(page);
+    await expect(breakdown).toBeFocused();
+    await expect(breakdown).toBeVisible();
   });
 });
