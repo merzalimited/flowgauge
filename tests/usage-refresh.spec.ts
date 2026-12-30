@@ -1,7 +1,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import { expectUsageScope, INDEX_HTML, installUsageStub, leaveUsageTab, pickUsageRange, pickUsageRepo, pickUsageSubview, pickUsageTool, releaseUsage, showUsageTab, usageCallsOf, type UsageScript } from './_helpers';
-import { handFile, load, openPricing, sectionsPainted, status, subviewButton, tile, TODAY, view } from './_usage-view';
+import { allowanceHeader, allowanceReading, handFile, load, openPricing, sectionsPainted, status, subviewButton, tile, TODAY, view } from './_usage-view';
 
 // REFRESHING OVER SHOWN FIGURES, desktop only: a run that reads new usage while the Usage view holds figures leaves them
 // usable, then replaces them in place (src/script/01c-usage-file.js, 01f-usage-view.js and 01g-usage-results.js). A held
@@ -19,8 +19,14 @@ import { handFile, load, openPricing, sectionsPainted, status, subviewButton, ti
 //           30 days: 4 + 7 = 11. 7 days, Codex alone: 09-11, 09-13, 09-12, 09-13, 09-14 = 5.
 //           7 days, both tools: Claude Code 09-10, 09-12, 09-13 = 3, and 3 + 5 = 8.
 //   NO_CODEX  Claude Code 08-20, 09-10, 09-12, 09-13. 30 days: 4.
+//   EARLIER   FIRST, then Claude Code 08-18. All time: 5 + 1 = 6, over 08-18..09-14, where FIRST's starts at 08-20.
 //   PR_FIRST  feature/seven 09-10; main 09-11. 30 days: 2, of which feature/seven, the head of pull request 7, 1.
 //   PR_SECOND PR_FIRST, then feature/seven 09-12. 30 days: 3, of which feature/seven 2.
+//   ONE_NAME  Codex in acme/app 09-10, 09-11. 30 days: 2.
+//   MORE_NAMES  ONE_NAME, then Codex in acme/app 09-12; Claude Code in acme/app 09-12; Codex in acme/api 09-11, 09-12, 09-13.
+//             Claude Code sorts before Codex, and acme/api before acme/app. 30 days: 3 + 1 + 3 = 7.
+//             Codex 3 + 3 = 6, Claude Code 1. acme/app 3 + 1 = 4, acme/api 3.
+//   READING_ONLY  one Codex allowance reading and no Turn. READING_AND_TURNS adds FIRST's Turns. 30 days: 5.
 
 const REFRESHING = 'Reading new usage in the background. These figures update when it finishes.';
 const FINISHED = 'The usage file finished updating.';
@@ -35,7 +41,7 @@ const AXE_TAGS = ['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa'];
 
 // A usage file of one Turn per row, each the fields that set it apart from the shared one.
 const [HEADER, SHARED_TURN] = handFile(['shared', '2026-09-10T12:00:00-07:00', 'claude-opus-5', 100]).split('\n');
-const storeOf = (turns: { runtime?: string; day?: string; branch?: string }[]) => [HEADER, ...turns.map(({ day = '09-10', ...turn }, i) =>
+const storeOf = (turns: { runtime?: string; day?: string; branch?: string; repository?: string }[], header = HEADER) => [header, ...turns.map(({ day = '09-10', ...turn }, i) =>
   JSON.stringify({ ...JSON.parse(SHARED_TURN), ...turn, turnId: `turn-${i}`, timestamp: `2026-${day}T12:00:00-07:00` }))].join('\n') + '\n';
 const claude = (day: string) => ({ runtime: 'claude-code', day });
 const codex = (day: string) => ({ runtime: 'codex', day });
@@ -44,8 +50,21 @@ const SECOND_TURNS = [...FIRST_TURNS, claude('09-13'), codex('08-26'), codex('09
 const FIRST = storeOf(FIRST_TURNS);
 const SECOND = storeOf(SECOND_TURNS);
 const NO_CODEX = storeOf([claude('08-20'), claude('09-10'), claude('09-12'), claude('09-13')]);
+const EARLIER = storeOf([...FIRST_TURNS, claude('08-18')]);
 const NO_TURNS = storeOf([]);
 const THIRD = storeOf([...SECOND_TURNS, codex('09-12'), codex('09-13'), codex('09-14')]);
+
+// The refresh adds a tool and a repository that each sort before the only one the earlier file holds.
+const APP = 'github.com/acme/app';
+const API = 'github.com/acme/api';
+const ONE_NAME_TURNS = [codex('09-10'), codex('09-11')];
+const ONE_NAME = storeOf(ONE_NAME_TURNS);
+const MORE_NAMES = storeOf([...ONE_NAME_TURNS, codex('09-12'), claude('09-12'), ...['09-11', '09-12', '09-13'].map((day) => ({ ...codex(day), repository: API }))]);
+
+const namedStore = (displayName: string | null) => storeOf(FIRST_TURNS, JSON.stringify({ ...JSON.parse(HEADER), displayName }));
+const READING = JSON.stringify(allowanceReading('2026-09-10T12:00:00-07:00', 40, null));
+const READING_ONLY = storeOf([], `${allowanceHeader}\n${READING}`);
+const READING_AND_TURNS = storeOf(FIRST_TURNS, `${allowanceHeader}\n${READING}`);
 
 // The pull requests of the shared Turn's repository, github.com/acme/app: number 7, merged 09-13 from feature/seven.
 const PR_FIRST_TURNS = [{ day: '09-10', branch: 'feature/seven' }, { day: '09-11', branch: 'main' }];
@@ -72,6 +91,11 @@ const spinner = (page: Page) => page.locator('#usageSpinner');
 const branchOptions = (page: Page) => page.locator('#usageBranchList').getByRole('option', { includeHidden: true });
 const branchMore = (page: Page) => page.locator('#usageBranchPanel .usage-more');
 const branchMoreStatus = (page: Page) => branchMore(page).locator('.usage-view-sub');
+const turnsDetails = (page: Page) => page.locator('#usageViewFigures').getByRole('button', { name: 'Turns & sessions details', exact: true });
+const costReasons = (page: Page) => page.locator('#usageCostReasons > details > summary');
+const toolPills = (page: Page) => page.locator('#usageToolPills button');
+const repoRows = (page: Page) => page.locator('#usageRepoPanel button');
+const scrollY = (page: Page) => page.evaluate(() => window.scrollY);
 const callCount = async (page: Page, cmd: string) => (await usageCallsOf(page, cmd)).length;
 const rescript = (page: Page, updates: UsageScript) => page.evaluate((updates) => (window as unknown as { __desktop: { script: (u: unknown) => void } }).__desktop.script(updates), updates);
 
@@ -90,6 +114,26 @@ async function loadOnPageClock(page: Page, script: UsageScript) {
   await installUsageStub(page, script);
   await page.clock.install({ time: TODAY });
   await page.goto(INDEX_HTML, { waitUntil: 'load' });
+}
+
+// Opens Usage over FIRST with the reader on a top figure's details button, then starts the repaint over SECOND and stops
+// the page's clock before the first section below the top figures, so what the reader does next lands inside the repaint.
+async function pauseInsideRepaint(page: Page) {
+  await loadOnPageClock(page, { usage_extent: { store: FIRST }, usage_regenerate: { ok: RAN, store: SECOND, hold: true } });
+  await showUsageTab(page);
+  await expect(turns(page)).toHaveText('5');
+  await sectionsPainted(page);
+  await turnsDetails(page).focus();
+  await page.clock.pauseAt(new Date(TODAY.getTime() + 60 * 60 * 1000));
+  await releaseUsage(page, 0);
+  await expect(turns(page)).toHaveText('8');
+  await expect(view(page)).toHaveAttribute('aria-busy', 'true');
+}
+
+async function finishRepaint(page: Page) {
+  await page.clock.resume();
+  await sectionsPainted(page);
+  await framesPainted(page);
 }
 
 async function pressRegenerate(page: Page) {
@@ -479,5 +523,217 @@ test.describe('Refreshing over shown figures (desktop)', () => {
     await showUsageTab(page);
     await expect(turns(page)).toHaveText('8');
     await expectDelivery();
+  });
+
+  // Mutation: remove the restore after the last section paints.
+  test('a refresh keeps focus, open details and scroll position', async ({ page }) => {
+    await openDuringRun(page, FIRST, SECOND);
+    await openPricing(page);
+    await page.locator('#usageQuality > summary').click();
+    await page.locator('#usagePricingBtn').click();
+    await expect(page.locator('#usagePricingPop')).toBeHidden();
+    await costReasons(page).click();
+    await turnsDetails(page).focus();
+    await page.evaluate(() => window.scrollTo(0, 900));
+    // Off screen, so handing focus back must not scroll to it.
+    await expect(turnsDetails(page)).not.toBeInViewport();
+    const place = () => page.evaluate(() => ({
+      focus: document.activeElement!.getAttribute('aria-label'),
+      dataQualityOpen: document.querySelector<HTMLDetailsElement>('#usageQuality')!.open,
+      costReasonsOpen: document.querySelector<HTMLDetailsElement>('#usageCostReasons > details')!.open,
+      scrollY: window.scrollY,
+    }));
+    const kept = { focus: 'Turns & sessions details', dataQualityOpen: true, costReasonsOpen: true, scrollY: 900 };
+    expect(await place()).toEqual(kept);
+    await releaseUsage(page, 0);
+    await expect(turns(page)).toHaveText('8');
+    await sectionsPainted(page);
+    await framesPainted(page);
+    expect(await place()).toEqual(kept);
+  });
+
+  // Every Turn of NO_CODEX is priced, so the cost trend no longer explains an incomplete figure.
+  // Mutation: leave focus on the page body when its control is gone.
+  test('a refresh that drops the focused control moves focus to the view title', async ({ page }) => {
+    await openDuringRun(page, FIRST, NO_CODEX);
+    await costReasons(page).focus();
+    await expect(costReasons(page)).toBeFocused();
+    await releaseUsage(page, 0);
+    await expect(turns(page)).toHaveText('4');
+    await sectionsPainted(page);
+    await expect(costReasons(page)).toHaveCount(0);
+    await expect(page.locator('#usageViewTitle')).toBeFocused();
+  });
+
+  // The cost trend's View data lists every day of All time, oldest first, so an earlier Turn adds days above the focused one.
+  // Mutation: hand focus back by position, which is now Aug 18.
+  test('focus stays on the same row when a refresh inserts one above it', async ({ page }) => {
+    await openDuringRun(page, FIRST, EARLIER);
+    await pickUsageRange(page, 'All time');
+    await expectUsageScope(page, { range: 'All time' });
+    await expect(status(page)).toHaveText(REFRESHING);
+    await sectionsPainted(page);
+    await page.locator('#usageCostData > summary').click();
+    const days = page.locator('#usagePeriodTable').getByRole('button', { name: /^View sessions on / });
+    await expect(days.nth(0)).toHaveText('Thu, Aug 20, 2026');
+    const row = page.locator('#usagePeriodTable').getByRole('button', { name: 'View sessions on Thu, Aug 20, 2026', exact: true });
+    await row.focus();
+    await expect(row).toBeFocused();
+    await releaseUsage(page, 0);
+    await expect(turns(page)).toHaveText('6');
+    await sectionsPainted(page);
+    await expect(days.nth(0)).toHaveText('Tue, Aug 18, 2026');
+    await expect(days.nth(2)).toHaveText('Thu, Aug 20, 2026');
+    await expect(row).toBeFocused();
+  });
+
+  // existing behaviour
+  // Mutation: restore focus unconditionally.
+  test('a refresh does not take focus the reader has moved', async ({ page }) => {
+    await pauseInsideRepaint(page);
+    // The range in force, so the press moves focus and asks for nothing.
+    const range = page.locator('#usageRangePills').getByRole('button', { name: '30d', exact: true });
+    await range.click();
+    await expect(range).toBeFocused();
+    await finishRepaint(page);
+    await expect(range).toBeFocused();
+  });
+
+  // Mutation: restore the scroll position unconditionally, or skip the focus because the page scrolled.
+  test('a refresh does not scroll back a page the reader has scrolled', async ({ page }) => {
+    await pauseInsideRepaint(page);
+    await page.locator('#usageViewTitle').hover();
+    const before = await scrollY(page);
+    await page.mouse.wheel(0, 200);
+    await expect.poll(() => scrollY(page)).toBe(before + 200);
+    await finishRepaint(page);
+    expect(await scrollY(page)).toBe(before + 200);
+    await expect(turnsDetails(page)).toBeFocused();
+  });
+
+  // Mutation: read the pills from the extent of the mount.
+  test('a tool first seen in a refresh can be picked', async ({ page }) => {
+    await openDuringRun(page, ONE_NAME, MORE_NAMES);
+    await expect(toolPills(page)).toHaveText(['All tools', 'Codex']);
+    await releaseUsage(page, 0);
+    await expect(turns(page)).toHaveText('7');
+    await expect(toolPills(page)).toHaveText(['All tools', 'Claude Code', 'Codex']);
+    await pickUsageTool(page, 'Claude Code');
+    await expect(turns(page)).toHaveText('1');
+    await expectUsageScope(page, { tool: 'Claude Code' });
+    await pickUsageTool(page, 'Codex');
+    await expect(turns(page)).toHaveText('6');
+    await expectUsageScope(page, { tool: 'Codex' });
+  });
+
+  // Mutation: read the rows from the extent of the mount.
+  test('a repository first seen in a refresh can be picked', async ({ page }) => {
+    await openDuringRun(page, ONE_NAME, MORE_NAMES);
+    await expect(repoRows(page)).toHaveText(['All repositories', APP]);
+    await releaseUsage(page, 0);
+    await expect(turns(page)).toHaveText('7');
+    await expect(repoRows(page)).toHaveText(['All repositories', API, APP]);
+    await pickUsageRepo(page, API);
+    await expect(turns(page)).toHaveText('3');
+    await expectUsageScope(page, { repo: API });
+    await pickUsageRepo(page, APP);
+    await expect(turns(page)).toHaveText('4');
+    await expectUsageScope(page, { repo: APP });
+  });
+
+  // Mutation: hand focus back by position, which is now Claude Code.
+  test('focus stays on the picked tool when a refresh adds one before it', async ({ page }) => {
+    await openDuringRun(page, ONE_NAME, MORE_NAMES);
+    await pickUsageTool(page, 'Codex');
+    await expect(turns(page)).toHaveText('2');
+    await sectionsPainted(page);
+    const pill = page.locator('#usageToolPills').getByRole('button', { name: 'Codex', exact: true });
+    await expect(pill).toBeFocused();
+    await releaseUsage(page, 0);
+    await expect(turns(page)).toHaveText('6');
+    await expect(toolPills(page)).toHaveText(['All tools', 'Claude Code', 'Codex']);
+    await sectionsPainted(page);
+    await expect(pill).toBeFocused();
+    await expectUsageScope(page, { tool: 'Codex' });
+    await expect(page.locator('#usageRepoPanel')).toBeHidden();
+  });
+
+  // Mutation: hand focus back by position, which is now acme/api, or close the panel when its rows rebuild.
+  test('focus stays on the repository of the same name in the open panel when a refresh adds one before it', async ({ page }) => {
+    await openDuringRun(page, ONE_NAME, MORE_NAMES);
+    await page.locator('#usageRepo').click();
+    await page.keyboard.press('ArrowDown');
+    const row = page.locator('#usageRepoPanel').getByRole('button', { name: APP, exact: true });
+    await expect(row).toBeFocused();
+    await releaseUsage(page, 0);
+    await expect(turns(page)).toHaveText('7');
+    await expect(repoRows(page)).toHaveText(['All repositories', API, APP]);
+    await sectionsPainted(page);
+    await expect(page.locator('#usageRepoPanel')).toBeVisible();
+    await expect(row).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(turns(page)).toHaveText('4');
+  });
+
+  // Mutation: move focus to the rebuilt row with the panel closed.
+  test('focus stays on the Repository button when a refresh adds one with the panel closed', async ({ page }) => {
+    await openDuringRun(page, ONE_NAME, MORE_NAMES);
+    await pickUsageRepo(page, APP);
+    await expect(turns(page)).toHaveText('2');
+    await sectionsPainted(page);
+    await page.locator('#usageRepo').focus();
+    await releaseUsage(page, 0);
+    await expect(turns(page)).toHaveText('4');
+    await expect(repoRows(page)).toHaveText(['All repositories', API, APP]);
+    await sectionsPainted(page);
+    await expect(page.locator('#usageRepo')).toBeFocused();
+    await expect(page.locator('#usageRepoPanel')).toBeHidden();
+    await expect(page.locator('#usageRepoPanel [aria-current="true"]')).toHaveText(APP);
+    await expectUsageScope(page, { repo: APP });
+  });
+
+  // Mutation: skip the sync of the owner line.
+  test('a refresh syncs the owner line of the usage file', async ({ page }) => {
+    const ownerLine = page.locator('#usageViewContent > .usage-view-sub');
+    await openDuringRun(page, namedStore(null), namedStore('First Person'), {
+      usage_regenerate: [{ ok: RAN, store: namedStore('First Person'), hold: true }, { ok: RAN, store: namedStore('Second Person') }, { ok: RAN, store: namedStore(null) }],
+    });
+    await expect(ownerLine).toHaveCount(0);
+    await releaseUsage(page, 0);
+    await expect(ownerLine).toHaveText('Usage file for First Person');
+    await pressRegenerate(page);
+    await expect(ownerLine).toHaveText('Usage file for Second Person');
+    await pressRegenerate(page);
+    await expect(ownerLine).toHaveCount(0);
+  });
+
+  // Compare is off limits until the store holds a Turn, which allowance readings alone are not.
+  // Mutation: skip the sync of Compare.
+  test('a refresh that brings the first Turns makes Compare available', async ({ page }) => {
+    await openDuringRun(page, READING_ONLY, READING_AND_TURNS);
+    const compare = page.locator('#usageCompare');
+    await expect(compare).toBeDisabled();
+    await expect(compare.locator('option').first()).toHaveText('Unavailable until Turns are recorded');
+    await releaseUsage(page, 0);
+    await expect(turns(page)).toHaveText('5');
+    await expect(compare).toBeEnabled();
+    await expect(compare.locator('option').first()).toHaveText('Off');
+    await expect(page.locator('#usageCompareValue')).toHaveText('Off');
+  });
+
+  // existing behaviour
+  // Mutation: rebuild the pills and the rows on every refresh.
+  test('a refresh that adds no name keeps the same option controls', async ({ page }) => {
+    await openDuringRun(page, FIRST, SECOND);
+    await expect(toolPills(page)).toHaveText(['All tools', 'Claude Code', 'Codex']);
+    await expect(repoRows(page)).toHaveText(['All repositories', APP]);
+    const options = await page.evaluateHandle(() => [...document.querySelectorAll('#usageToolPills button, #usageRepoPanel button')]);
+    await releaseUsage(page, 0);
+    await expect(turns(page)).toHaveText('8');
+    await sectionsPainted(page);
+    expect(await options.evaluate((before) => {
+      const now = [...document.querySelectorAll('#usageToolPills button, #usageRepoPanel button')];
+      return before.map((option, i) => option === now[i]);
+    }), 'each option is the same element').toEqual([true, true, true, true, true]);
   });
 });
