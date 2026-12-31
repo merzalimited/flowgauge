@@ -1433,9 +1433,10 @@ fn the_registered_usage_page_answers_a_page_busy_and_a_malformed_list() {
     );
 }
 
-// A selection stops only the selection read begun before it: a read with no number is never stopped,
-// and a number no higher than the last stops nothing, as after a page reload. Mutations: remove the
-// check in `read_turns`; drop `number < selection`.
+// A selection stops every unfinished selection read with a lower number, whatever order they arrived
+// in: a read with no number is never stopped, and a number no higher than those before it stops
+// nothing, as after a page reload. Mutations: remove the check in `read_turns`; drop
+// `number < selection`; keep only the last flag.
 #[test]
 fn a_later_selection_stops_only_the_read_before_it() {
     let (_tmp, file) = synthesised_store(90, 9);
@@ -1458,6 +1459,11 @@ fn a_later_selection_stops_only_the_read_before_it() {
     let reloaded = selections.begin(Some(1));
     assert_eq!(read(&reloaded).expect("the lower number answers"), answer);
     assert_eq!(read(&second).expect("the higher number answers"), answer);
+
+    let third = selections.begin(Some(3));
+    assert!(matches!(read(&second), Err(UsageFailure::Cancelled)));
+    assert!(matches!(read(&reloaded), Err(UsageFailure::Cancelled)));
+    assert_eq!(read(&third).expect("the highest selection answers"), answer);
 }
 
 // The page's `selection` reaches the reads in progress through the registered handler, and a call

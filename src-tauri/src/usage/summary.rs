@@ -2087,12 +2087,6 @@ fn period(
     if !all_in_bounds {
         period = read(period.bounds)?;
     }
-    // All tallies its days by tool before their number is known.
-    if day_count(period.bounds) > MAX_DAYS {
-        for tool in &mut period.tools {
-            tool.partial.by_day_tool = None;
-        }
-    }
     #[cfg(test)]
     for tallies in period
         .tools
@@ -2102,6 +2096,12 @@ fn period(
     {
         let turns: u64 = tallies.values().map(|tally| tally.turns).sum();
         DAY_TOOL_TURNS.set(DAY_TOOL_TURNS.get() + turns as usize);
+    }
+    // All tallies its days by tool before their number is known.
+    if day_count(period.bounds) > MAX_DAYS {
+        for tool in &mut period.tools {
+            tool.partial.by_day_tool = None;
+        }
     }
     Ok(period)
 }

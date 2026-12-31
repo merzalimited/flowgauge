@@ -1292,14 +1292,24 @@ fn each_contradiction_a_stored_turn_can_hold_refuses_the_summary() {
         ),
         ("an unknown thread word", "claude-code", "thread = 'side'"),
     ];
+    let (_tmp, conn, query) = week_of_basic();
+    conn.execute_batch("PRAGMA ignore_check_constraints = ON")
+        .unwrap();
+    let (work_item, output_source, thread): (Option<String>, Option<String>, Option<String>) = conn
+        .query_row(
+            "SELECT codex_work_item, output_source, thread FROM turns \
+             WHERE turn_id = 'req_opus5_priced'",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        )
+        .unwrap();
     for (name, runtime, edit) in contradictions {
-        let (_tmp, conn, query) = week_of_basic();
-        conn.execute_batch("PRAGMA ignore_check_constraints = ON")
-            .unwrap();
+        // The edit before this one is undone by writing back the columns a case changes.
         let changed = conn
             .execute(
-                "UPDATE turns SET runtime = ?1 WHERE turn_id = 'req_opus5_priced'",
-                [runtime],
+                "UPDATE turns SET runtime = ?1, codex_work_item = ?2, output_source = ?3, \
+                 thread = ?4 WHERE turn_id = 'req_opus5_priced'",
+                params![runtime, work_item, output_source, thread],
             )
             .unwrap();
         assert_eq!(changed, 1, "the store holds the 2026-09-10 turn");
