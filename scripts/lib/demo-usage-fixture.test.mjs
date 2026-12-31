@@ -113,3 +113,67 @@ test('every tool has enough priced pull requests and no Turn is unpriced', () =>
   };
   checkLists(stored, 'fixture');
 });
+
+// new behaviour: a sample usage file the page cannot draw is refused as unreadable and forgotten.
+
+// The hosted demo on its unshifted sample board, whose fetch serves `page.served`, counted in `page.fetches`.
+function samplePage() {
+  const page = loadUploadedPage(null);
+  page.location.hostname = 'app.flowgauge.app';
+  page.state.sampleWeeks = 0;
+  page.AbortSignal = AbortSignal;
+  page.served = fixture();
+  page.fetches = 0;
+  page.fetch = async () => {
+    page.fetches++;
+    // Parsed in the page's realm, as the page's own fetch would.
+    const body = vm.runInContext('JSON', page).parse(JSON.stringify(page.served));
+    return { ok: true, json: async () => body };
+  };
+  return page;
+}
+
+// Asks as the Usage view does: the extent, which it holds and picks the repository from, then the summary.
+async function askAsView(page) {
+  const extent = await page.usageSampleAnswer('usage_extent');
+  page.state.usage.extent = extent;
+  if (!page.state.usage.repoSeeded) page.usageSeedRepository(extent);
+  return { extent, summary: await page.usageSampleAnswer('usage_summary') };
+}
+
+test('a sample usage file the page cannot draw is refused and fetched again', async (t) => {
+  await t.test('the unchanged file is answered', async () => {
+    const page = samplePage();
+    const { extent, summary } = await askAsView(page);
+    assert.deepEqual([...extent.runtimes], fixture().extent.runtimes);
+    assert.deepEqual(Array.from(summary.toolSummaries, ([tool]) => tool), TOOLS);
+    assert.equal(page.fetches, 1);
+  });
+
+  const extentDamage = {
+    'no extent': (file) => { delete file.extent; },
+    'an extent without its tools': (file) => { delete file.extent.runtimes; },
+  };
+  const summaryDamage = {
+    'no pull request figures for All tools': (file) => { file.summary.pullRequests = null; },
+    'no pull request figures for one tool': (file) => { file.summary.toolSummaries[0][1].pullRequests = null; },
+    'a priced pull request the file does not list': (file) => { file.summary.pullRequests.cohort.priced[0].id = 'PR_unknown'; },
+    'an unmatched pull request the file does not list': (file) => {
+      file.summary.pullRequests.scoped.unmatched.push({ id: 'PR_unknown', reason: 'no-turns' });
+    },
+  };
+  const cases = [
+    ...Object.entries(extentDamage).map(([name, damage]) => ({ name, damage, ask: (page) => page.usageSampleAnswer('usage_extent') })),
+    ...Object.entries(summaryDamage).map(([name, damage]) => ({ name, damage, ask: askAsView })),
+  ];
+  for (const { name, damage, ask } of cases) {
+    await t.test(name, async () => {
+      const page = samplePage();
+      damage(page.served);
+      await assert.rejects(ask(page), { kind: 'sample-unreadable' });
+      page.served = fixture();
+      await askAsView(page);
+      assert.equal(page.fetches, 2, 'the refused file is forgotten and fetched again');
+    });
+  }
+});
