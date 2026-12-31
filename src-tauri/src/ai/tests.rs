@@ -41,14 +41,22 @@ fn connected_session(provider: &'static str, base: &str) -> AiSession {
     session
 }
 
-// The byte guard: ai_connect is the ONE command that names an
-// endpoint, no other command names a host, endpoint, URL, or base, so page JS has no
+// The whole parameter list of a command that is handed an address and nothing else.
+fn takes_only_an_endpoint(params: &str) -> bool {
+    let params = params.trim();
+    params.strip_suffix(',').unwrap_or(params).trim_end() == "endpoint: String"
+}
+
+// The byte guard: ai_connect and ai_local_models are the ONLY commands that name an
+// endpoint, and ai_local_models takes nothing else, so it can be handed no key, body or
+// session. No other command names a host, endpoint, URL, or base, so page JS has no
 // argument through which to move a request off the connected host, and both provider hosts
 // are literal constants in this file.
 #[test]
 fn no_command_takes_a_host_parameter_and_the_host_is_the_fixed_constant() {
     let source = include_str!("../ai.rs");
     let mut signatures = 0;
+    let mut local_models = None;
     // The attribute on its own line, so this test's own string literal is not counted.
     for (i, _) in source.match_indices("#[tauri::command]\n") {
         let rest = &source[i..];
@@ -57,8 +65,16 @@ fn no_command_takes_a_host_parameter_and_the_host_is_the_fixed_constant() {
             .find(')')
             .expect("a command parameter list closes");
         let name = rest[..open].rsplit("fn ").next().unwrap().trim();
-        let params = rest[open..open + close].to_ascii_lowercase();
-        let allowed = if name == "ai_connect" { "endpoint" } else { "" };
+        let list = &rest[open + 1..open + close];
+        if name == "ai_local_models" {
+            local_models = Some(list);
+        }
+        let params = list.to_ascii_lowercase();
+        let allowed = if ["ai_connect", "ai_local_models"].contains(&name) {
+            "endpoint"
+        } else {
+            ""
+        };
         for forbidden in ["host", "endpoint", "url", "base"] {
             assert!(
                 forbidden == allowed || !params.contains(forbidden),
@@ -67,20 +83,34 @@ fn no_command_takes_a_host_parameter_and_the_host_is_the_fixed_constant() {
         }
         signatures += 1;
     }
-    assert_eq!(signatures, 5, "the five commands");
+    assert_eq!(signatures, 6, "the six commands");
+    assert!(
+        local_models.is_some_and(takes_only_an_endpoint),
+        "ai_local_models takes exactly an endpoint: {local_models:?}"
+    );
+    // The same matcher tells the two signatures apart.
+    assert!(takes_only_an_endpoint("endpoint: String"));
+    assert!(!takes_only_an_endpoint("endpoint: String, key: String"));
     assert!(source.contains("\"https://api.anthropic.com\""));
     assert!(source.contains("\"https://api.openai.com/v1\""));
-    // Every client this transport builds goes through ai_client, so a loopback base never
+    // Every client this transport builds goes through ai_client_from, so a loopback base never
     // picks up an environment proxy: the shared `http_client` is not reachable from here.
     let production = source.split("#[cfg(test)]").next().unwrap();
     assert!(
         !production.contains("http_client("),
-        "ai.rs builds its clients through ai_client"
+        "ai.rs builds its clients through ai_client_from"
     );
     assert_eq!(
         production.matches("ai_client(&base)?").count(),
         2,
         "connect and complete each build their client from the connected base"
+    );
+    assert_eq!(
+        production
+            .matches("ai_client_from(builder, &base)?")
+            .count(),
+        1,
+        "discovery builds its client from the address it was given"
     );
 }
 
