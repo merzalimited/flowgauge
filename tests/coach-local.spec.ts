@@ -80,6 +80,7 @@ test('Find models sends only the address, and the chosen model is what connects'
   await findModels(page).click();
   await expectList();
   await expectAnnounced(page, ['Found 2 models at localhost:11434. Choose one.']);
+  await expect(key(page)).toHaveValue('');
   expect(await argsOf(page, 'ai_local_models')).toEqual([{ endpoint: OLLAMA }]);
 
   await foundModels(page).selectOption({ label: 'bold<b>name</b>' });
