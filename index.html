@@ -26539,11 +26539,11 @@ function computeStatusSignature(detected) {
 }
 
 // One-shot: move any pre-scoping global override blob onto the FIRST workflow
-// loaded after upgrade, then delete the global key so it can't bleed into other
-// workflows. Idempotent via the flag. Assumes the first post-upgrade load is the
-// board those overrides were made for — true for the default cached-CSV reload.
-// If the first load is instead a different board, the migrated ids simply won't
-// match its statuses and stay inert (and the panel's Reset clears them).
+// loaded after upgrade without stage settings of its own, then delete the global key so
+// it can't bleed into other workflows. Idempotent via the flag. Assumes that load is the
+// board those overrides were made for — true for the default cached-CSV reload. If it is
+// instead a different board, the migrated ids simply won't match its statuses and stay
+// inert (and the panel's Reset clears them).
 /** @param {string} scopedKey */
 function migrateLegacyStatusOverridesOnce(scopedKey) {
   try {
@@ -26942,7 +26942,8 @@ function scopeAndLoadWorkflowStorage() {
   const statusSig = computeStatusSignature(state.detectedStatusIds);
   if (statusSig) {
     const scopedKey = `${STATUS_OVERRIDES_KEY_BASE}::${statusSig}`;
-    migrateLegacyStatusOverridesOnce(scopedKey);
+    // A load with its own stage settings overwrites this key next, which would lose the moved ones.
+    if (!state.pendingStatusOverrides) migrateLegacyStatusOverridesOnce(scopedKey);
     state.statusOverridesStorageKey = scopedKey;
     state.workflowDefStorageKey = `${WORKFLOW_DEF_KEY_BASE}::${statusSig}`;
     state.workflowConfirmedStorageKey = `${WORKFLOW_CONFIRMED_KEY_BASE}::${statusSig}`;
@@ -55632,11 +55633,17 @@ async function loadSampleData({ automatic = false } = {}) {
   const btn = /** @type {HTMLButtonElement|null} */ (document.getElementById('loadSampleBtn'));
   const original = btn ? [...btn.childNodes] : null;
   if (btn) { btn.disabled = true; btn.textContent = 'Loading sample…'; }
+  // One deadline for the headers and the body, so a stalled load ends in the error and a retry.
+  const abort = new AbortController();
+  const deadline = setTimeout(() => abort.abort(new Error('no complete response after 30 seconds')), 30_000);
   try {
-    const res = await fetch(SAMPLE_CSV.url);
+    const res = await fetch(SAMPLE_CSV.url, { signal: abort.signal });
     if (!res.ok) throw new Error('HTTP ' + res.status);
     const text = shiftSampleDatesWholeWeeks(await res.text());
     if (superseded()) return;
+    // A host can answer this address with a web page and HTTP 200: refuse it before the upload parser sees it.
+    const header = text.split('\n', 1)[0];
+    if (!TRANSITION_REQUIRED_COLS.every(col => header.includes(col))) throw new Error('the response is not the sample CSV');
     // Seed the sample workflow CONFIGURED, not raw: its review/release queues are
     // wait stages, so Active/Flow Efficiency read like a curated board (the
     // realistic 15–40% knowledge-work band the FE tooltip describes) instead of
@@ -55653,23 +55660,21 @@ async function loadSampleData({ automatic = false } = {}) {
     // the user's prior CSV, which would filter out every (near-now, shifted) sample row.
     // The sample is a curated, pre-configured board (its stages are hand-picked above),
     // so it counts as confirmed for the tour — mirrors the user clicking "looks right".
-    // Only when its own commit landed: a refused load (the SPA-fallback-host case) keeps
-    // whatever was loaded before, so the row count cannot tell the sample from that
-    // dataset, and confirming would mark a board the visitor never confirmed.
+    // Only when its own commit landed: a refused load keeps whatever was loaded before,
+    // so the row count cannot tell the sample from that dataset, and confirming would mark a board the visitor never confirmed.
     if (parseCSVFromText(text, SAMPLE_CSV.name, /* persist */ false, { fresh: true, view: { slashDateOverride: null } })) confirmInferredCategories();
   } catch (err) {
     if (!superseded()) showError(`Could not load the sample dataset (${/** @type {Error} */ (err).message}). It ships next to index.html at ${SAMPLE_CSV.url}.`);
   } finally {
-    // Re-arm UNCONDITIONALLY (review fix). The catch only sees fetch failures;
-    // the parse path handles its own (e.g. an SPA-fallback host answers the
-    // fixture URL with an HTML 200 → zero-rows guard showErrors and returns
-    // without rendering) — without this the button stayed disabled on
-    // "Loading sample…" forever. On success the dashboard has taken over and
-    // the hidden button's state is moot, so the restore is harmless there.
+    clearTimeout(deadline);
+    // Re-arm UNCONDITIONALLY (review fix). The parse path handles its own
+    // failures without throwing, and a superseded load returns early — without this the
+    // button would stay disabled on "Loading sample…" forever. On success the dashboard
+    // has taken over and the hidden button's state is moot, so the restore is harmless there.
     if (btn) { btn.disabled = false; btn.replaceChildren(.../** @type {ChildNode[]} */ (original)); }
   }
 }
-// CSV upload, everywhere but the hosted demo, which shows the sample only. The upload
+// CSV upload, everywhere but the hosted demo, which takes no CSV. The upload
 // buttons (header + empty-state) proxy the hidden #fileInput. Real <button>s, not
 // <label for>s: labels never enter the tab order, so keyboard users couldn't trigger
 // an upload at all; buttons can, and the global :focus-visible ring covers them.
@@ -55731,7 +55736,7 @@ document.getElementById('fileStatus')?.addEventListener('click', (e) => {
     const es = emptyState();
     if (es) es.classList.remove('drag-over');
     if (isHostedDemo()) {
-      showError('This web demo shows sample data only. Open your own CSV in Flowgauge Desktop.');
+      showError('This web demo does not open CSV files. Open your own CSV in Flowgauge Desktop.');
       return;
     }
     const file = /** @type {DataTransfer} */ (e.dataTransfer).files && /** @type {DataTransfer} */ (e.dataTransfer).files[0];
@@ -55782,7 +55787,7 @@ if (isHostedDemo()) {
   /** @type {HTMLElement} */ (document.getElementById('fileInput')).remove();
   /** @type {HTMLElement} */ (document.getElementById('loadSampleBtn')).classList.replace('btn-primary', 'btn-ghost');
   setHtml(/** @type {Element} */ (document.querySelector('.empty-state-intro')), html`<p>Use Flowgauge Desktop with your own Jira, GitHub, CSV exports and local AI usage. Installers are not published yet, but you can build it from source today.</p><a href="https://github.com/merzalimited/flowgauge/blob/main/docs/BUILD-FROM-SOURCE.md">Build Flowgauge from source</a>`);
-  /** @type {HTMLElement} */ (document.getElementById('localPill')).dataset.iconTip = 'This demo shows a made-up sample board. Nothing is uploaded.';
+  /** @type {HTMLElement} */ (document.getElementById('localPill')).dataset.iconTip = 'This demo opens on a made-up sample board. Nothing is uploaded.';
   loadSampleData({ automatic: true });
 }
 wireTabStrip();

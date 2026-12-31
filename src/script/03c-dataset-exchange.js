@@ -457,11 +457,11 @@ function computeStatusSignature(detected) {
 }
 
 // One-shot: move any pre-scoping global override blob onto the FIRST workflow
-// loaded after upgrade, then delete the global key so it can't bleed into other
-// workflows. Idempotent via the flag. Assumes the first post-upgrade load is the
-// board those overrides were made for — true for the default cached-CSV reload.
-// If the first load is instead a different board, the migrated ids simply won't
-// match its statuses and stay inert (and the panel's Reset clears them).
+// loaded after upgrade without stage settings of its own, then delete the global key so
+// it can't bleed into other workflows. Idempotent via the flag. Assumes that load is the
+// board those overrides were made for — true for the default cached-CSV reload. If it is
+// instead a different board, the migrated ids simply won't match its statuses and stay
+// inert (and the panel's Reset clears them).
 /** @param {string} scopedKey */
 function migrateLegacyStatusOverridesOnce(scopedKey) {
   try {
@@ -860,7 +860,8 @@ function scopeAndLoadWorkflowStorage() {
   const statusSig = computeStatusSignature(state.detectedStatusIds);
   if (statusSig) {
     const scopedKey = `${STATUS_OVERRIDES_KEY_BASE}::${statusSig}`;
-    migrateLegacyStatusOverridesOnce(scopedKey);
+    // A load with its own stage settings overwrites this key next, which would lose the moved ones.
+    if (!state.pendingStatusOverrides) migrateLegacyStatusOverridesOnce(scopedKey);
     state.statusOverridesStorageKey = scopedKey;
     state.workflowDefStorageKey = `${WORKFLOW_DEF_KEY_BASE}::${statusSig}`;
     state.workflowConfirmedStorageKey = `${WORKFLOW_CONFIRMED_KEY_BASE}::${statusSig}`;

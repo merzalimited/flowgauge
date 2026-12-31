@@ -8,7 +8,7 @@ Use this guide to export work items from Jira as a comma-separated values (CSV) 
 
 ## Starting state and prerequisites
 
-- **Flowgauge open**: open the Flowgauge Desktop start screen and choose **Upload a Jira CSV** (or drag and drop a `.csv` file onto the window). The [hosted web demo](https://app.flowgauge.app) shows a sample board only and takes no CSV.
+- **Flowgauge open**: open the Flowgauge Desktop start screen and choose **Upload a Jira CSV** (or drag and drop a `.csv` file onto the window). The [hosted web demo](https://app.flowgauge.app) opens on a sample board and takes no CSV.
 - **English Jira headers**: export with English column names (`Issue key`, `Issue Type`, `Status`, `Status Category`, `Created`, `Resolved`, `Updated`, `Status Category Changed`).
 - **Supported date formats**: use English three-letter month names (Jira's default `dd/MMM/yy`) or ISO 8601 (`YYYY-MM-DD`). Numeric slash dates also load, with a confirmation toggle when ambiguous.
 
