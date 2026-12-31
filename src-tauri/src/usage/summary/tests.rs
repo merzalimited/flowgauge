@@ -1162,3 +1162,142 @@ fn a_cost_without_an_exact_amount_adds_its_dollars_and_has_no_exact_total() {
     assert_eq!(cost.dollars(), 1.25);
     assert_eq!(cost.exact(), None);
 }
+
+// The basic case's query over All time.
+fn all_of_basic() -> UsageQuery {
+    let mut query = case("basic-30d")["query"].clone();
+    query["range"] = json!({"kind": "all"});
+    query_of(&query)
+}
+
+// In 64-bit floating point, taking the counts in time order, 9007199254740991 + 2 rounds to
+// 9007199254740992, and + 2 is 9007199254740994. Adding 2 + 2 first gives 9007199254740996.
+#[test]
+fn totals_past_two_to_the_53_add_in_store_order() {
+    let (_tmp, conn) = empty_store();
+    for (turn_id, timestamp, input) in [
+        (
+            "year-before",
+            "2025-09-10T10:00:00.000Z",
+            9_007_199_254_740_991_i64,
+        ),
+        ("first", "2026-09-10T10:00:00.000Z", 2),
+        ("second", "2026-09-10T10:00:01.000Z", 2),
+    ] {
+        insert_turn(&conn, "claude-code", turn_id, timestamp, None);
+        conn.execute(
+            "UPDATE turns SET input_tokens = ?1, output_tokens = 0 WHERE turn_id = ?2",
+            params![input, turn_id],
+        )
+        .unwrap();
+    }
+    let summary = usage_summary(&conn, &all_of_basic()).expect("the store is summarised");
+    let actual = serde_json::to_value(&summary).expect("the summary serialises");
+    let figures = &actual["figures"];
+    assert_eq!(
+        figures["total"]["tokens"]["input"].as_f64(),
+        Some(9_007_199_254_740_994.0)
+    );
+    assert_eq!(
+        figures["tokensProcessed"].as_f64(),
+        Some(9_007_199_254_740_994.0)
+    );
+}
+
+// In text order the stored timestamps name 2026-09-02T08:00Z (20:00 at -12:00), 2026-09-01T22:00Z,
+// 2026-09-02T00:00Z and 2026-09-01T11:00Z (01:00 at +14:00), so the first is a later instant than
+// the last. The four Turns' inputs sum to 1 + 10 + 100 + 1000 = 1111, and the models are listed in
+// the order their Turns are read, which is text order.
+#[test]
+fn turns_whose_offsets_reverse_their_text_order_are_each_counted_once() {
+    let (_tmp, conn) = empty_store();
+    for (model, timestamp, input) in [
+        ("delta", "2026-09-01T20:00:00-12:00", 1),
+        ("charlie", "2026-09-01T22:00:00Z", 10),
+        ("bravo", "2026-09-02T00:00:00Z", 100),
+        ("alpha", "2026-09-02T01:00:00+14:00", 1000),
+    ] {
+        insert_turn(&conn, "claude-code", model, timestamp, None);
+        conn.execute(
+            "UPDATE turns SET model = turn_id, input_tokens = ?1 WHERE turn_id = ?2",
+            params![input, model],
+        )
+        .unwrap();
+    }
+    let summary = usage_summary(&conn, &all_of_basic()).expect("the store is summarised");
+    let actual = serde_json::to_value(&summary).expect("the summary serialises");
+    let figures = &actual["figures"];
+    assert_eq!(figures["total"]["turns"], 4);
+    assert_eq!(figures["total"]["tokens"]["input"].as_f64(), Some(1111.0));
+    let models: Vec<&str> = figures["byModel"]
+        .as_array()
+        .expect("byModel is an array")
+        .iter()
+        .map(|entry| entry[0].as_str().expect("a group names its model"))
+        .collect();
+    assert_eq!(models, ["delta", "charlie", "bravo", "alpha"]);
+}
+
+#[test]
+fn a_timestamp_that_is_not_utf8_refuses_an_all_summary() {
+    let query = all_of_basic();
+    let (_tmp, conn) = store_of(&case("basic-30d"));
+    assert_eq!(refusal(&conn, &query), None);
+    let changed = conn
+        .execute(
+            "UPDATE turns SET timestamp = CAST(x'ff' AS TEXT) WHERE turn_id = 'req_opus5_priced'",
+            [],
+        )
+        .unwrap();
+    assert_eq!(changed, 1, "the store holds the 2026-09-10 turn");
+    assert_eq!(
+        refusal(&conn, &query),
+        Some(UsageFailure::UsageStoreCorrupt)
+    );
+}
+
+// Each edit breaks one rule of an otherwise readable Turn.
+#[test]
+fn each_contradiction_a_stored_turn_can_hold_refuses_the_summary() {
+    let contradictions = [
+        (
+            "a Codex work item on a Claude Code Turn",
+            "claude-code",
+            "codex_work_item = 'unattributed'",
+        ),
+        (
+            "a malformed Codex work item on a Codex Turn",
+            "codex",
+            "codex_work_item = 'acme'",
+        ),
+        (
+            "output source telemetry with output recorded on a Codex Turn",
+            "codex",
+            "output_source = 'telemetry'",
+        ),
+        ("an unknown thread word", "claude-code", "thread = 'side'"),
+    ];
+    for (name, runtime, edit) in contradictions {
+        let (_tmp, conn, query) = week_of_basic();
+        conn.execute_batch("PRAGMA ignore_check_constraints = ON")
+            .unwrap();
+        let changed = conn
+            .execute(
+                "UPDATE turns SET runtime = ?1 WHERE turn_id = 'req_opus5_priced'",
+                [runtime],
+            )
+            .unwrap();
+        assert_eq!(changed, 1, "the store holds the 2026-09-10 turn");
+        assert_eq!(refusal(&conn, &query), None, "before {name}");
+        conn.execute(
+            &format!("UPDATE turns SET {edit} WHERE turn_id = 'req_opus5_priced'"),
+            [],
+        )
+        .unwrap();
+        assert_eq!(
+            refusal(&conn, &query),
+            Some(UsageFailure::UsageStoreCorrupt),
+            "{name}"
+        );
+    }
+}
