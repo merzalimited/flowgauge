@@ -1099,6 +1099,7 @@ name = "flowgauge"
 version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
+ "foldhash 0.2.0",
  "futures-util",
  "getrandom 0.2.17",
  "keyring",

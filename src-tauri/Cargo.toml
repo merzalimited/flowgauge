@@ -48,6 +48,9 @@ toml = { version = "1", default-features = false, features = ["std", "parse", "s
 # Finds the Jira keys in a Turn's branch for the usage summary (usage/summary.rs). Already in the tree
 # through tauri-utils; its Unicode classes match the JavaScript engine's `\p{L}` and `\p{N}`.
 regex = "1"
+# Hashes the maps of the usage summary (usage/summary.rs) faster than the standard hasher, which an All-time summary needs
+# to answer in time. Already in the tree through dom_query.
+foldhash = "0.2"
 
 # Open the Atlassian consent URL in the system browser for the OAuth 3LO login (OpenerExt::open_url,
 # called from Rust — no webview IPC, so no capability/permission entry is needed).

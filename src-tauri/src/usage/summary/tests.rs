@@ -4,7 +4,7 @@ use rusqlite::{params, params_from_iter, Connection};
 use serde_json::{json, Value};
 
 use super::{
-    usage_extent, usage_summary, Cost, Scan, UsageQuery, UsageSummary, DAY_TOOL_TURNS,
+    usage_extent, usage_summary, Cost, Scan, Slice, UsageQuery, UsageSummary, DAY_TOOL_TURNS,
     DISTRIBUTED_SESSIONS,
 };
 use crate::test_support::TempDir;
@@ -159,9 +159,9 @@ fn a_query_with_an_unknown_field_is_refused() {
 }
 
 // The plan SQLite chose for a scan, one line per step.
-fn plan_of(conn: &Connection, scan: &Scan) -> Vec<String> {
+fn plan_of(conn: &Connection, sql: &str) -> Vec<String> {
     let mut statement = conn
-        .prepare(&format!("EXPLAIN QUERY PLAN {}", scan.sql()))
+        .prepare(&format!("EXPLAIN QUERY PLAN {sql}"))
         .expect("the scan prepares");
     let bound = vec!["2026-01-01"; statement.parameter_count()];
     statement
@@ -181,32 +181,47 @@ fn scans_read_through_their_indexes() {
                 to: "2026-09-10".into(),
             },
             "INDEX turns_timestamp (timestamp>? AND timestamp<?)",
+            "INDEX turns_timestamp (timestamp>? AND timestamp<?)",
         ),
-        (Scan::Every, "INDEX turns_timestamp"),
+        (
+            Scan::Every,
+            "INDEX turns_timestamp",
+            "INDEX turns_timestamp (timestamp>? AND timestamp<?)",
+        ),
         (
             Scan::Branch {
                 repository: "github.com/acme/app".into(),
                 branch: "main".into(),
             },
             "INDEX turns_branch (repository=? AND branch=?)",
+            "INDEX turns_branch (repository=? AND branch=? AND timestamp>? AND timestamp<?)",
         ),
         (
             Scan::Repository {
                 repository: "github.com/acme/app".into(),
             },
             "INDEX turns_repository (repository=?)",
+            "INDEX turns_repository (repository=? AND timestamp>? AND timestamp<?)",
         ),
     ];
-    for (scan, index) in scans {
-        let plan = plan_of(&conn, &scan);
-        assert!(
-            plan.iter().any(|step| step.contains(index)),
-            "the scan should use {index}: {plan:?}"
-        );
-        assert!(
-            plan.iter().all(|step| !step.contains("TEMP B-TREE")),
-            "the scan should need no sort: {plan:?}"
-        );
+    for (scan, whole_index, slice_index) in scans {
+        // A read is made of slices like this one, and whole only for the exactness fallback.
+        let slice = Slice {
+            scan: &scan,
+            from: Some("2026-09-02"),
+            to: Some("2026-09-03"),
+        };
+        for (sql, index) in [(scan.sql(), whole_index), (slice.sql(), slice_index)] {
+            let plan = plan_of(&conn, &sql);
+            assert!(
+                plan.iter().any(|step| step.contains(index)),
+                "the scan should use {index}: {plan:?}"
+            );
+            assert!(
+                plan.iter().all(|step| !step.contains("TEMP B-TREE")),
+                "the scan should need no sort: {plan:?}"
+            );
+        }
     }
 }
 

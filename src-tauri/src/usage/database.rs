@@ -9,12 +9,13 @@
 use super::failure::{MigrationCheck, UsageFailure};
 use super::prices::{price_turn, CalendarDate, TurnPrice, TurnTokens};
 use super::store::{
-    parse_store_header, parse_store_line, usage_header, StoreLine, TranscriptCursor, UsageStore,
-    INDEX_FILE, INDEX_READER, USAGE_FILE, USAGE_LINE_MAX_BYTES,
+    output_flags_admissible, parse_store_header, parse_store_line, usage_header, StoreLine,
+    TranscriptCursor, UsageStore, INDEX_FILE, INDEX_READER, USAGE_FILE, USAGE_LINE_MAX_BYTES,
 };
 use super::view_readable::MAX_VIEW_COUNT;
 use super::{
-    held_or_busy, io_error, single_flight, TranscriptRead, UsageLocks, UsageRow, WeeklyAllowance,
+    held_or_busy, io_error, single_flight, CodexWorkItem, TranscriptRead, UsageLocks, UsageRow,
+    WeeklyAllowance, RUNTIME_CODEX,
 };
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -26,6 +27,7 @@ use std::sync::{PoisonError, RwLock, RwLockReadGuard};
 use crate::json_lines::json_line;
 use rusqlite::types::Value as SqlValue;
 use rusqlite::{ffi, params, params_from_iter, Connection, OpenFlags, Row, Transaction};
+use serde::de::value::{Error as WordError, StrDeserializer};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 
@@ -360,7 +362,8 @@ fn share_ready<'a>(
     Ok(open_ready(&data_dir.join(STORE_FILE))?.map(|conn| (sharing, conn)))
 }
 
-// Several SELECTs make one answer, so the revision and all of them read inside one transaction.
+// Several SELECTs make one answer, so the revision and all of them read inside one transaction. A summary's
+// workers read through connections of their own, each held to this one's revision (`read_slices`).
 fn read_shared<T>(
     ready: (RwLockReadGuard<'_, ()>, Connection),
     revision: Option<u64>,
@@ -499,7 +502,7 @@ fn schema_objects(conn: &Connection) -> rusqlite::Result<Vec<SchemaObject>> {
         .collect()
 }
 
-fn open(path: &Path, access: OpenFlags) -> Result<Connection, UsageFailure> {
+pub(super) fn open(path: &Path, access: OpenFlags) -> Result<Connection, UsageFailure> {
     Connection::open_with_flags(
         path,
         access | OpenFlags::SQLITE_OPEN_NOFOLLOW | OpenFlags::SQLITE_OPEN_NO_MUTEX,
@@ -1051,7 +1054,7 @@ pub(super) fn save(conn: &mut Connection, update: &StoreUpdate<'_>) -> Result<()
 }
 
 // A stored Turn as the usage file's line, checked by the rules that line is read by.
-pub(super) fn turn_record(row: &Row<'_>) -> rusqlite::Result<Option<Value>> {
+fn turn_record(row: &Row<'_>) -> rusqlite::Result<Option<Value>> {
     let mut fields = Map::new();
     for (i, column) in TURN_COLUMNS.iter().enumerate() {
         let value = match row.get::<_, SqlValue>(i)? {
@@ -1086,11 +1089,74 @@ pub(super) fn camel_case(column: &str) -> String {
     name
 }
 
-pub(super) fn turn_from(record: Option<Value>) -> Result<UsageRow, UsageFailure> {
+fn turn_from(record: Option<Value>) -> Result<UsageRow, UsageFailure> {
     match record.map(|record| parse_store_line(1, record.to_string().as_bytes())) {
         Some(Ok(StoreLine::Turn(row))) => Ok(*row),
         _ => Err(UsageFailure::UsageStoreCorrupt),
     }
+}
+
+// A stored Turn selected as TURN_COLUMNS, refused wherever `turn_record` and `turn_from` refuse it and
+// for a recorded flag other than 0 or 1. It writes no line and parses none, which a summary of every
+// Turn has no time for.
+pub(super) fn typed(row: &Row<'_>) -> Result<UsageRow, UsageFailure> {
+    const CORRUPT: UsageFailure = UsageFailure::UsageStoreCorrupt;
+    let text_or_null = |column: usize| {
+        let value = row.get_ref(column).map_err(store_error)?;
+        value.as_str_or_null().map_err(|_| CORRUPT)
+    };
+    let text = |column| text_or_null(column)?.ok_or(CORRUPT);
+    let count_or_null = |column: usize| {
+        let value = row.get_ref(column).map_err(store_error)?;
+        let count = value.as_i64_or_null().map_err(|_| CORRUPT)?;
+        count.map(u64::try_from).transpose().map_err(|_| CORRUPT)
+    };
+    let count = |column| count_or_null(column)?.ok_or(CORRUPT);
+    let owned = |text: Option<&str>| text.map(str::to_owned);
+    let turn = UsageRow {
+        kind: word(text(0)?)?,
+        runtime: text(1)?.to_owned(),
+        turn_id: text(2)?.to_owned(),
+        session_id: text(3)?.to_owned(),
+        timestamp: text(4)?.to_owned(),
+        model: text(5)?.to_owned(),
+        input_tokens: count(6)?,
+        output_tokens: count(7)?,
+        output_recorded: match count_or_null(8)? {
+            None => None,
+            Some(0) => Some(false),
+            Some(1) => Some(true),
+            Some(_) => return Err(CORRUPT),
+        },
+        output_source: text_or_null(9)?.map(word).transpose()?,
+        cache_read_tokens: count_or_null(10)?,
+        cache_write_5m_tokens: count_or_null(11)?,
+        cache_write_1h_tokens: count_or_null(12)?,
+        cache_write_tokens: count_or_null(13)?,
+        thinking_tokens: count_or_null(14)?,
+        thread: word(text(15)?)?,
+        agent_type: owned(text_or_null(16)?),
+        working_directory: text(17)?.to_owned(),
+        branch: owned(text_or_null(18)?),
+        repository: owned(text_or_null(19)?),
+        repository_rule: word(text(20)?)?,
+        start_type: text_or_null(21)?.map(word).transpose()?,
+        codex_work_item: text_or_null(22)?
+            .map(|item| CodexWorkItem::parse(item.to_owned()).ok_or(CORRUPT))
+            .transpose()?,
+    };
+    if !output_flags_admissible(&turn)
+        || (turn.codex_work_item.is_some() && turn.runtime != RUNTIME_CODEX)
+    {
+        return Err(CORRUPT);
+    }
+    Ok(turn)
+}
+
+// A closed value from its usage file string.
+fn word<'a, T: Deserialize<'a>>(text: &'a str) -> Result<T, UsageFailure> {
+    T::deserialize(StrDeserializer::<WordError>::new(text))
+        .map_err(|_| UsageFailure::UsageStoreCorrupt)
 }
 
 fn stored_turn(

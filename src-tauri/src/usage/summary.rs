@@ -1,32 +1,39 @@
 // The Usage view's figures, pull request partition and work item tallies for one selection, with
 // its branches, paths, allowance days, compared periods, Cost trend day and opened session, read
 // from the store and worked out as the reference engine in tests/_usage-reference-engine.js works
-// them out from the usage file. Turns are summed in the order `write_usage_jsonl` writes them, so
-// every floating-point sum is the reference engine's own.
+// them out from the usage file. Turns are read in date slices, in parallel, and the slices' sums merged
+// in the order `write_usage_jsonl` writes Turns. While every sum is exact that order cannot change a
+// figure; past that they are summed one by one in it, so every floating-point sum is the reference
+// engine's own.
 // The page resolves the query's inputs: its local dates, the time zone's offsets and the work items'
 // cohort, references and parent groups.
 
 use std::borrow::Borrow;
 use std::cmp::Ordering;
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::collections::hash_map::Entry;
+use std::collections::{BTreeMap, BTreeSet};
 use std::hash::Hash;
-use std::io;
-use std::ptr;
+use std::num::NonZero;
+use std::path::Path;
+use std::sync::atomic::{self, AtomicUsize};
 use std::sync::LazyLock;
+use std::{io, panic, ptr, thread};
 
+// No answer's order may come from one of these maps: each one's order differs from run to run.
+use foldhash::{HashMap, HashMapExt, HashSet, HashSetExt};
 use regex::Regex;
-use rusqlite::{params_from_iter, Connection, Row};
+use rusqlite::{params_from_iter, Connection, OpenFlags, OptionalExtension, Row};
 use serde::{Deserialize, Serialize, Serializer};
 
 use super::database::{
-    allowance_from, meta, store_error, turn_from, turn_record, turn_tokens, TURN_COLUMNS,
+    allowance_from, meta, open, store_error, stored_revision, turn_tokens, typed, TURN_COLUMNS,
 };
 use super::failure::UsageFailure;
 use super::prices::{price_turn, CalendarDate, TurnPrice, TurnTokens, UnpricedReason};
 use super::store::USAGE_LINE_MAX_BYTES;
-use super::view_readable::view_readable;
+use super::view_readable::{is_rfc3339_date_time, view_readable};
 use super::{
-    OutputSource, StartType, Thread, UsageRow, WeeklyAllowance, RUNTIME_ANTIGRAVITY,
+    io_error, OutputSource, StartType, Thread, UsageRow, WeeklyAllowance, RUNTIME_ANTIGRAVITY,
     RUNTIME_CLAUDE_CODE, RUNTIME_CODEX,
 };
 
@@ -39,6 +46,9 @@ const MAX_DAYS: i64 = 1830;
 const PREFILTER_DAYS: i64 = 2;
 // Sorts after every timestamp whose year has four digits: ':' follows '9'.
 const AFTER_YEAR_9999: &str = "999:";
+// How many date slices a read is cut into: more than the cores, so a busy slice does not hold up the
+// rest, and the same on every machine, so each one adds up alike.
+const SLICES: i64 = 64;
 
 // The breakdown work done on this thread, counted because no answer shows work that was discarded.
 #[cfg(test)]
@@ -409,26 +419,140 @@ enum Scan {
 }
 
 impl Scan {
+    fn of(range: &DateRange) -> Self {
+        match range.window() {
+            Some((from, to)) => Self::Window { from, to },
+            None => Self::Every,
+        }
+    }
+
+    fn whole(&self) -> Slice<'_> {
+        Slice {
+            scan: self,
+            from: None,
+            to: None,
+        }
+    }
+
     fn sql(&self) -> String {
-        let condition = match self {
-            Self::Window { .. } => "WHERE timestamp >= ?1 AND timestamp < ?2 ",
-            Self::Every => "",
-            Self::Branch { .. } => "WHERE repository = ?1 AND branch = ?2 ",
-            Self::Repository { .. } => "WHERE repository = ?1 ",
-        };
-        format!(
-            "SELECT {} FROM turns {condition}ORDER BY timestamp, runtime, turn_id",
-            TURN_COLUMNS.join(", ")
-        )
+        self.whole().sql()
     }
 
     fn values(&self) -> Vec<&str> {
-        match self {
-            Self::Window { from, to } => vec![from, to],
-            Self::Every => vec![],
-            Self::Branch { repository, branch } => vec![repository, branch],
-            Self::Repository { repository } => vec![repository],
+        self.whole().values()
+    }
+
+    // The timestamp texts that cut the scan's Turns into slices, evenly between the first and last
+    // it holds; none when it holds no Turn. An end the page cannot read refuses the read, as reading
+    // its Turn would.
+    fn cuts(&self, conn: &Connection) -> Result<Vec<String>, UsageFailure> {
+        let end = |order: &str| -> Result<Option<i64>, UsageFailure> {
+            let sql = format!(
+                "SELECT timestamp FROM {} ORDER BY timestamp {order} LIMIT 1",
+                self.whole().source()
+            );
+            let text: Option<String> = conn
+                .query_row(&sql, params_from_iter(self.values()), |row| row.get(0))
+                .optional()
+                .map_err(store_error)?;
+            text.map(|text| {
+                is_rfc3339_date_time(&text)
+                    .then(|| instant_ms(&text))
+                    .filter(|instant| *instant >= 0)
+                    .ok_or(UsageFailure::UsageStoreCorrupt)
+            })
+            .transpose()
+        };
+        let (Some(first), Some(last)) = (end("ASC")?, end("DESC")?) else {
+            return Ok(Vec::new());
+        };
+        let mut cuts: Vec<String> = (1..SLICES)
+            .map(|slice| {
+                let cut = first + (last - first) * slice / SLICES;
+                let time = cut.rem_euclid(DAY_MS);
+                format!(
+                    "{}T{:02}:{:02}",
+                    calendar_date(cut.div_euclid(DAY_MS)),
+                    time / HOUR_MS,
+                    time % HOUR_MS / 60_000
+                )
+            })
+            // A cut is in UTC and a stored timestamp in its own offset, so a cut can fall outside the
+            // window, where it would widen a slice past it.
+            .filter(|cut| match self {
+                Self::Window { from, to } => from < cut && cut < to,
+                _ => true,
+            })
+            .collect();
+        // The first text can name a later instant than the last, which counts the cuts down.
+        cuts.sort_unstable();
+        cuts.dedup();
+        Ok(cuts)
+    }
+}
+
+// The scan's Turns whose timestamp text sorts from `from` up to, not including, `to`. An end left open
+// is the scan's own, so a damaged timestamp past every cut is still read.
+struct Slice<'a> {
+    scan: &'a Scan,
+    from: Option<&'a str>,
+    to: Option<&'a str>,
+}
+
+impl<'a> Slice<'a> {
+    // Each comparison with the value it binds.
+    fn terms(&self) -> Vec<(&'static str, &'a str)> {
+        let (mut terms, from, to) = match self.scan {
+            Scan::Window { from, to } => (vec![], Some(from.as_str()), Some(to.as_str())),
+            Scan::Every => (vec![], None, None),
+            Scan::Branch { repository, branch } => (
+                vec![
+                    ("repository =", repository.as_str()),
+                    ("branch =", branch.as_str()),
+                ],
+                None,
+                None,
+            ),
+            Scan::Repository { repository } => {
+                (vec![("repository =", repository.as_str())], None, None)
+            }
+        };
+        terms.extend(self.from.or(from).map(|from| ("timestamp >=", from)));
+        terms.extend(self.to.or(to).map(|to| ("timestamp <", to)));
+        terms
+    }
+
+    // The table and the rows of it the slice holds.
+    fn source(&self) -> String {
+        // Between two timestamps SQLite rates a branch's index no better than its repository's, which
+        // would read every other branch's Turns too.
+        let table = match self.scan {
+            Scan::Branch { .. } => "turns INDEXED BY turns_branch",
+            _ => "turns",
+        };
+        let terms: Vec<String> = self
+            .terms()
+            .iter()
+            .enumerate()
+            .map(|(index, (term, _))| format!("{term} ?{}", index + 1))
+            .collect();
+        if terms.is_empty() {
+            table.to_string()
+        } else {
+            format!("{table} WHERE {}", terms.join(" AND "))
         }
+    }
+
+    fn sql(&self) -> String {
+        format!(
+            "SELECT {} FROM {} ORDER BY timestamp, runtime, turn_id",
+            TURN_COLUMNS.join(", "),
+            self.source()
+        )
+    }
+
+    fn values(&self) -> Vec<&'a str> {
+        self.terms().into_iter().map(|(_, value)| value).collect()
     }
 }
 
@@ -438,16 +562,17 @@ struct Turn {
     instant: i64,
 }
 
-// Every Turn the scan returns, each checked as the page reads it. One it cannot read refuses the
-// whole summary; a Turn the scan does not return is never decoded.
+// Every Turn a scan's or slice's `sql` returns, each checked as the page reads it. One it cannot read
+// refuses the whole summary; a Turn no scan returns is never decoded.
 fn read_turns(
     conn: &Connection,
-    scan: &Scan,
+    sql: &str,
+    values: Vec<&str>,
     mut each: impl FnMut(Turn),
 ) -> Result<(), UsageFailure> {
-    let mut statement = conn.prepare(&scan.sql()).map_err(store_error)?;
+    let mut statement = conn.prepare(sql).map_err(store_error)?;
     let mut rows = statement
-        .query(params_from_iter(scan.values()))
+        .query(params_from_iter(values))
         .map_err(store_error)?;
     while let Some(row) = rows.next().map_err(store_error)? {
         each(decode(row)?);
@@ -455,13 +580,117 @@ fn read_turns(
     Ok(())
 }
 
-fn decode(stored: &Row<'_>) -> Result<Turn, UsageFailure> {
-    // `turn_record` reads any nonzero flag as recorded, so the stored value is checked first.
-    let flag: Option<i64> = stored.get("output_recorded").map_err(store_error)?;
-    if !matches!(flag, None | Some(0 | 1)) {
-        return Err(UsageFailure::UsageStoreCorrupt);
+// Every Turn the scan returns, added to what `start` makes: in slices joined by `merge`, or, when the
+// merged sums are not `exact`, again from the first Turn to the last, since only then does the order of
+// adding change a sum.
+fn fold<A: Send>(
+    conn: &Connection,
+    scan: &Scan,
+    start: impl Fn() -> A + Sync,
+    add: impl Fn(&mut A, Turn) + Sync,
+    merge: impl FnOnce(Vec<A>) -> Result<A, UsageFailure>,
+    exact: impl Fn(&A) -> bool,
+) -> Result<A, UsageFailure> {
+    let cuts = scan.cuts(conn)?;
+    // A path that is not UTF-8 has no text to open again, so its store is read on this connection alone.
+    if let (Some(path), false) = (conn.path(), cuts.is_empty()) {
+        let merged = merge(read_slices(
+            conn,
+            Path::new(path),
+            scan,
+            &cuts,
+            &start,
+            &add,
+        )?)?;
+        if exact(&merged) {
+            return Ok(merged);
+        }
     }
-    let mut row = turn_from(turn_record(stored).map_err(store_error)?)?;
+    let mut whole = start();
+    read_turns(conn, &scan.sql(), scan.values(), |turn| {
+        add(&mut whole, turn);
+    })?;
+    Ok(whole)
+}
+
+// Each slice between the cuts, in store order. Every worker reads through its own connection, on its
+// own snapshot: at the caller's revision that holds the caller's Turns, and at another the read is
+// refused, so an answer never mixes two states of the store. One failed slice fails the read.
+fn read_slices<A: Send>(
+    conn: &Connection,
+    path: &Path,
+    scan: &Scan,
+    cuts: &[String],
+    start: &(impl Fn() -> A + Sync),
+    add: &(impl Fn(&mut A, Turn) + Sync),
+) -> Result<Vec<A>, UsageFailure> {
+    let revision = stored_revision(conn)?;
+    let count = cuts.len() + 1;
+    let next = AtomicUsize::new(0);
+    let read_until_none_is_left = || -> Result<Vec<(usize, A)>, UsageFailure> {
+        let mut conn = open(path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+        let snapshot = conn.transaction().map_err(store_error)?;
+        if stored_revision(&snapshot)? != revision {
+            return Err(UsageFailure::UsageChanged);
+        }
+        let mut read = Vec::new();
+        loop {
+            let index = next.fetch_add(1, atomic::Ordering::Relaxed);
+            if index >= count {
+                return Ok(read);
+            }
+            let slice = Slice {
+                scan,
+                from: index.checked_sub(1).map(|before| cuts[before].as_str()),
+                to: cuts.get(index).map(String::as_str),
+            };
+            let mut answer = start();
+            read_turns(&snapshot, &slice.sql(), slice.values(), |turn| {
+                add(&mut answer, turn);
+            })?;
+            read.push((index, answer));
+        }
+    };
+    let workers = thread::available_parallelism()
+        .map_or(1, NonZero::get)
+        .min(count);
+    let mut slices = Vec::with_capacity(count);
+    for read in in_parallel(vec![(); workers], |()| read_until_none_is_left())? {
+        slices.extend(read?);
+    }
+    slices.sort_unstable_by_key(|(index, _)| *index);
+    Ok(slices.into_iter().map(|(_, answer)| answer).collect())
+}
+
+// `work` on every item, each on its own thread, answered in the items' order. One item stays on this
+// thread. A thread that cannot start is a failure, and a panic goes on in the caller.
+fn in_parallel<T: Send, A: Send>(
+    items: Vec<T>,
+    work: impl Fn(T) -> A + Sync,
+) -> Result<Vec<A>, UsageFailure> {
+    if items.len() == 1 {
+        return Ok(items.into_iter().map(work).collect());
+    }
+    let work = &work;
+    thread::scope(|scope| {
+        let threads = items
+            .into_iter()
+            .map(|item| thread::Builder::new().spawn_scoped(scope, move || work(item)))
+            .collect::<io::Result<Vec<_>>>()
+            .map_err(io_error)?;
+        Ok(threads
+            .into_iter()
+            .map(|thread| {
+                thread
+                    .join()
+                    .unwrap_or_else(|panicked| panic::resume_unwind(panicked))
+            })
+            .collect())
+    })
+}
+
+fn decode(stored: &Row<'_>) -> Result<Turn, UsageFailure> {
+    let mut row = typed(stored)?;
     if !view_readable(&row) || exported_length(&row) > USAGE_LINE_MAX_BYTES {
         return Err(UsageFailure::UsageStoreCorrupt);
     }
@@ -554,19 +783,32 @@ fn instant_ms(timestamp: &str) -> i64 {
         - offset
 }
 
-static JOB_BRANCH: LazyLock<Regex> = LazyLock::new(|| pattern(r"^job/([1-9][0-9]{0,8})$"));
-static JOB_FOLDERS: LazyLock<[Regex; 2]> = LazyLock::new(|| {
-    [
+// The page's key pattern ends in a lookahead the regex crate lacks, so `jira_key` finds a key and
+// `letter_or_number` refuses one a letter or number follows. Within a key only its hyphen is neither,
+// and a digit follows that, so no key starts inside a refused one.
+#[derive(Clone)]
+struct Patterns {
+    job_branch: Regex,
+    job_folders: [Regex; 2],
+    jira_key: Regex,
+    letter_or_number: Regex,
+}
+
+static PATTERNS: LazyLock<Patterns> = LazyLock::new(|| Patterns {
+    job_branch: pattern(r"^job/([1-9][0-9]{0,8})$"),
+    job_folders: [
         pattern(r"(?:^|/)job-([1-9][0-9]{0,8})$"),
         pattern(r"/jobs/([1-9][0-9]{0,8})$"),
-    ]
+    ],
+    jira_key: pattern(r"(?:^|[^\p{L}\p{N}])([A-Z][A-Z0-9]+-[1-9][0-9]*)"),
+    letter_or_number: pattern(r"^[\p{L}\p{N}]"),
 });
-// The page's key pattern ends in a lookahead the regex crate lacks, so `JIRA_KEY` finds a key and
-// `LETTER_OR_NUMBER` refuses one a letter or number follows. Within a key only its hyphen is neither,
-// and a digit follows that, so no key starts inside a refused one.
-static JIRA_KEY: LazyLock<Regex> =
-    LazyLock::new(|| pattern(r"(?:^|[^\p{L}\p{N}])([A-Z][A-Z0-9]+-[1-9][0-9]*)"));
-static LETTER_OR_NUMBER: LazyLock<Regex> = LazyLock::new(|| pattern(r"^[\p{L}\p{N}]"));
+
+// Threads matching through one Regex wait on its shared scratch space; a clone has its own and costs
+// no second compile.
+thread_local! {
+    static THREAD_PATTERNS: Patterns = PATTERNS.clone();
+}
 
 fn pattern(source: &str) -> Regex {
     Regex::new(source).expect("the pattern is valid")
@@ -585,18 +827,22 @@ fn work_item_ref(row: &UsageRow) -> Option<String> {
             .then(|| decision.to_string());
     }
     let repository = row.repository.as_deref()?;
-    let job = JOB_BRANCH
-        .captures(row.branch.as_deref().unwrap_or_default())
-        .or_else(|| {
-            // An Antigravity row has only its branch.
-            (row.runtime != RUNTIME_ANTIGRAVITY)
-                .then(|| {
-                    JOB_FOLDERS
-                        .iter()
-                        .find_map(|folder| folder.captures(&row.working_directory))
-                })
-                .flatten()
-        })?;
+    let job = THREAD_PATTERNS.with(|patterns| {
+        patterns
+            .job_branch
+            .captures(row.branch.as_deref().unwrap_or_default())
+            .or_else(|| {
+                // An Antigravity row has only its branch.
+                (row.runtime != RUNTIME_ANTIGRAVITY)
+                    .then(|| {
+                        patterns
+                            .job_folders
+                            .iter()
+                            .find_map(|folder| folder.captures(&row.working_directory))
+                    })
+                    .flatten()
+            })
+    })?;
     let (_, [number]) = job.extract();
     Some(format!("{}#{number}", repository.to_lowercase()))
 }
@@ -606,13 +852,18 @@ fn jira_work_item_ref(row: &UsageRow) -> Option<String> {
         Some(decision) => decision.as_str().strip_prefix("jira:").map(str::to_string),
         None => {
             let branch = row.branch.as_deref()?;
-            let mut keys = JIRA_KEY.captures_iter(branch).filter_map(|captures| {
-                let end = captures.get_match().end();
-                let (_, [key]) = captures.extract();
-                (!LETTER_OR_NUMBER.is_match(&branch[end..])).then_some(key)
-            });
-            let first = keys.next()?;
-            keys.all(|key| key == first).then(|| first.to_string())
+            THREAD_PATTERNS.with(|patterns| {
+                let mut keys = patterns
+                    .jira_key
+                    .captures_iter(branch)
+                    .filter_map(|captures| {
+                        let end = captures.get_match().end();
+                        let (_, [key]) = captures.extract();
+                        (!patterns.letter_or_number.is_match(&branch[end..])).then_some(key)
+                    });
+                let first = keys.next()?;
+                keys.all(|key| key == first).then(|| first.to_string())
+            })
         }
     }
 }
@@ -633,16 +884,23 @@ impl<K, V> Default for Groups<K, V> {
 }
 
 impl<K: Clone + Eq + Hash, V> Groups<K, V> {
-    fn entry_or(&mut self, key: K, start: impl FnOnce() -> V) -> &mut V {
-        let entries = &mut self.entries;
-        let position = *self.positions.entry(key.clone()).or_insert_with(|| {
-            entries.push((key, start()));
-            entries.len() - 1
-        });
+    // The key is cloned only for a new group.
+    fn entry_or(&mut self, key: &K, start: impl FnOnce() -> V) -> &mut V {
+        let position = match self.positions.get(key) {
+            Some(&position) => position,
+            None => self.push(key.clone(), start()),
+        };
         &mut self.entries[position].1
     }
 
-    fn entry(&mut self, key: K) -> &mut V
+    fn push(&mut self, key: K, value: V) -> usize {
+        let position = self.entries.len();
+        self.positions.insert(key.clone(), position);
+        self.entries.push((key, value));
+        position
+    }
+
+    fn entry(&mut self, key: &K) -> &mut V
     where
         V: Default,
     {
@@ -825,6 +1083,14 @@ impl Tally {
             || self.unreported_cache != 0
             || self.charges_unlogged != 0
             || self.unpriced.count != 0
+    }
+
+    // Whether the sums, and those of any of these Turns, are the same added in any order: whole
+    // counts below 2^53 and exact amounts of money.
+    fn exact(&self) -> bool {
+        self.tokens.processed() <= MAX_SAFE_INTEGER
+            && self.tokens.thinking <= MAX_SAFE_INTEGER
+            && self.cost.exact().is_some()
     }
 
     // `usageAddTurn`: each sum in the page's order of operations.
@@ -1021,18 +1287,23 @@ impl Sessions {
     // is not zero; ties go to the most tokens processed, then the earliest first Turn, then the
     // session id.
     fn ranked(sessions: Groups<String, Session>, limit: Option<u32>) -> Self {
-        let mut ranked = sessions.entries;
+        // Each cost is worked out once, not at every comparison.
+        let mut ranked: Vec<(f64, String, Session)> = sessions
+            .entries
+            .into_iter()
+            .map(|(id, session)| (session.tally.cost.dollars(), id, session))
+            .collect();
         let count = ranked.len();
         let unpriced = ranked
             .iter()
-            .filter(|(_, session)| session.tally.all_unpriced())
+            .filter(|(_, _, session)| session.tally.all_unpriced())
             .count();
-        ranked.sort_by(|(id, session), (other_id, other)| {
+        ranked.sort_by(|(cost, id, session), (other_cost, other_id, other)| {
             let (tally, other_tally) = (&session.tally, &other.tally);
             tally
                 .all_unpriced()
                 .cmp(&other_tally.all_unpriced())
-                .then(descending(tally.cost.dollars(), other_tally.cost.dollars()))
+                .then(descending(*cost, *other_cost))
                 .then(descending(
                     tally.tokens.processed(),
                     other_tally.tokens.processed(),
@@ -1045,7 +1316,7 @@ impl Sessions {
         }
         let ranked = ranked
             .into_iter()
-            .map(|(id, session)| {
+            .map(|(_, id, session)| {
                 let mut repositories: Vec<Option<String>> =
                     session.repositories.into_iter().collect();
                 repositories.sort_by_cached_key(|repository| repository.as_deref().map(code_units));
@@ -1227,46 +1498,48 @@ pub(super) fn tool_summaries(
     })
 }
 
-// Each window is validated once. The answers stay in tool order and borrow the same ordered
-// Turns, so their floating-point sums have the same order as a single-tool request.
+// Each window is read and validated once, every Turn added to each tool that admits it. The answers
+// stay in tool order.
 fn summaries(
     conn: &Connection,
     query: &UsageQuery,
     tools: &[Option<&str>],
 ) -> Result<Vec<UsageSummary>, UsageFailure> {
-    let dates = query.range.dates();
-    let mut branches = vec![HashSet::new(); tools.len()];
-    let selected = select(conn, query, &query.range, tools, |turn| {
-        // Branch choices ignore the branch filter itself.
-        if let Some(branch) = &turn.row.branch {
-            if query.repository.admits(turn.row.repository.as_deref())
-                && dates.is_none_or(|dates| in_bounds(Some(dates), query.zone.day(turn.instant)))
-            {
-                for (&tool, names) in tools.iter().zip(&mut branches) {
-                    if admits_runtime(tool, &turn.row.runtime) && !names.contains(branch) {
-                        names.insert(branch.clone());
-                    }
-                }
-            }
-        }
-    })?;
-    let bounds = selected.bounds;
+    let board = query
+        .work_items
+        .as_ref()
+        .map(|WorkItemQuery(loaded)| Board::new(loaded, &query.range));
+    let Period {
+        bounds,
+        tools: selected,
+        kept,
+        ..
+    } = period(
+        conn,
+        query,
+        &query.range,
+        tools,
+        &Asked {
+            selection: true,
+            comparison_cost: query.comparison_cost,
+            board: board.as_ref(),
+            keep: query.pull_requests.is_some()
+                || (query.session.is_some() && query.cost_day.is_none()),
+        },
+    )?;
     let readings = tools
         .iter()
         .any(|&tool| admits_runtime(tool, RUNTIME_CODEX))
         .then(|| allowance(conn, query, true))
         .transpose()?;
     let mut answers = Vec::with_capacity(tools.len());
-    for (&tool, branches) in tools.iter().zip(branches) {
+    let mut items = Vec::with_capacity(tools.len());
+    let selected = in_parallel(selected, |selected| {
         let mut breakdowns = Breakdowns::default();
-        let figures = figures(
-            query,
-            bounds,
-            selected.for_tool(tool),
-            query.comparison_cost,
-            query.session_limit,
-            Some(&mut breakdowns),
-        );
+        let figures = figures(query, bounds, selected.partial, Some(&mut breakdowns));
+        (figures, breakdowns, selected.branches, selected.work_items)
+    })?;
+    for (&tool, (figures, breakdowns, branches, work_items)) in tools.iter().zip(selected) {
         let paths = figures
             .by_repository
             .entries
@@ -1291,61 +1564,51 @@ fn summaries(
             pull_requests: None,
             work_items: None,
         });
+        items.extend(work_items);
     }
     if let Some(range) = &query.baseline {
-        let before = select(conn, query, range, tools, |_| {})?;
-        for (&tool, answer) in tools.iter().zip(&mut answers) {
-            let period = figures(
-                query,
-                before.bounds,
-                before.for_tool(tool),
-                false,
-                query.session_limit,
-                None,
-            );
+        let before = period(conn, query, range, tools, &Asked::default())?;
+        for (before, answer) in before.tools.into_iter().zip(&mut answers) {
+            let total = before.partial.total;
             answer.baseline = Some(Baseline {
-                tokens_processed: period.tokens_processed,
-                total: period.total,
+                tokens_processed: total.tokens.processed(),
+                total,
             });
         }
     }
     if let Some(range) = &query.comparison {
-        let comparison = select(conn, query, range, tools, |_| {})?;
-        for (&tool, answer) in tools.iter().zip(&mut answers) {
-            answer.comparison = Some(figures(
-                query,
-                comparison.bounds,
-                comparison.for_tool(tool),
-                true,
-                query.session_limit,
-                None,
-            ));
+        let asked = Asked {
+            comparison_cost: true,
+            ..Asked::default()
+        };
+        let compared = period(conn, query, range, tools, &asked)?;
+        for (tool, answer) in compared.tools.into_iter().zip(&mut answers) {
+            answer.comparison = Some(figures(query, compared.bounds, tool.partial, None));
         }
     }
-    let day = query
-        .cost_day
-        .map(|day| {
-            select(
-                conn,
-                query,
-                &DateRange::Between { from: day, to: day },
-                tools,
-                |_| {},
-            )
-        })
-        .transpose()?;
-    for (&tool, answer) in tools.iter().zip(&mut answers) {
-        if let Some(day) = &day {
-            let period = figures(query, day.bounds, day.for_tool(tool), false, None, None);
+    // A session opens from the Cost trend day's list when the query names a day.
+    let mut session_source = (bounds, &kept);
+    let day_kept;
+    if let Some(day) = query.cost_day {
+        let asked = Asked {
+            keep: query.session.is_some(),
+            ..Asked::default()
+        };
+        let range = DateRange::Between { from: day, to: day };
+        let day = period(conn, query, &range, tools, &asked)?;
+        for (tool, answer) in day.tools.into_iter().zip(&mut answers) {
             answer.cost_day = Some(CostDay {
-                total: period.total,
-                sessions: period.sessions,
+                total: tool.partial.total,
+                sessions: Sessions::ranked(tool.partial.sessions, None),
             });
         }
-        // A session opens from the Cost trend day's list when the query names a day.
-        if let Some(session) = &query.session {
-            let source = day.as_ref().unwrap_or(&selected);
-            answer.session = session_detail(query, source.bounds, source.for_tool(tool), session);
+        day_kept = day.kept;
+        session_source = (day.bounds, &day_kept);
+    }
+    if let Some(session) = &query.session {
+        let (bounds, turns) = session_source;
+        for (&tool, answer) in tools.iter().zip(&mut answers) {
+            answer.session = session_detail(query, bounds, admitted(turns, tool), session);
         }
     }
     if let Some(PullRequestQuery { read }) = &query.pull_requests {
@@ -1360,16 +1623,21 @@ fn summaries(
                     query,
                     &attribution,
                     bounds,
-                    selected.for_tool(tool),
+                    admitted(&kept, tool),
                     include_flows,
                 ),
                 cohort,
             });
         }
     }
-    if let Some(WorkItemQuery(loaded)) = &query.work_items {
-        let items = work_items(conn, query, loaded, &selected, tools)?;
-        for (answer, items) in answers.iter_mut().zip(items) {
+    if let Some(board) = &board {
+        if board.needs_lifetime_read() {
+            for (items, lifetime) in items.iter_mut().zip(lifetimes(conn, query, board, tools)?) {
+                items.lifetime = lifetime;
+            }
+        }
+        for (answer, mut items) in answers.iter_mut().zip(items) {
+            items.joined = items.lifetime.all.per_item.entries.len();
             answer.work_items = Some(items);
         }
     }
@@ -1695,55 +1963,589 @@ impl<'a> UnlinkedWire<'a> {
     }
 }
 
-// A range's first and last local dates and its selected Turns.
-struct Selection {
-    bounds: Option<(i64, i64)>,
-    turns: Vec<Turn>,
+fn admitted<'a>(turns: &'a [Turn], tool: Option<&'a str>) -> impl Iterator<Item = &'a Turn> {
+    turns
+        .iter()
+        .filter(move |turn| admits_runtime(tool, &turn.row.runtime))
 }
 
-impl Selection {
-    fn for_tool<'a>(&'a self, tool: Option<&'a str>) -> impl Iterator<Item = &'a Turn> {
-        self.turns
-            .iter()
-            .filter(move |turn| admits_runtime(tool, &turn.row.runtime))
+// The first and last instants of Turns read so far, none before the first.
+type Span = Option<(i64, i64)>;
+
+fn joined(span: Span, other: Span) -> Span {
+    match (span, other) {
+        (Some((first, last)), Some((other_first, other_last))) => {
+            Some((first.min(other_first), last.max(other_last)))
+        }
+        (span, other) => span.or(other),
     }
 }
 
+// A range's first and last local dates; All spans the first to the last Turn read, whatever the
+// filters.
+fn bounds_of(query: &UsageQuery, range: &DateRange, span: Span) -> Option<(i64, i64)> {
+    range
+        .dates()
+        .or_else(|| span.map(|(first, last)| (query.zone.day(first), query.zone.day(last))))
+}
+
+// What a period's read gathers besides its figures. `selection` is the view's own period, which alone
+// answers branch names and tallies by day and tool; `keep` holds its selected Turns whole, for the
+// pull requests and an opened session.
+#[derive(Default)]
+struct Asked<'a> {
+    selection: bool,
+    comparison_cost: bool,
+    board: Option<&'a Board<'a>>,
+    keep: bool,
+}
+
+// A range's Turns as one read gathers them, the tools in the order asked for.
+struct Period {
+    bounds: Option<(i64, i64)>,
+    span: Span,
+    tools: Vec<ToolPeriod>,
+    kept: Vec<Turn>,
+}
+
+struct ToolPeriod {
+    partial: Partial,
+    branches: HashSet<String>,
+    work_items: Option<WorkItems>,
+}
+
 // A range reads only the Turns whose timestamp text can fall on one of its local dates; All reads
-// every Turn and spans the first to the last, whatever the filters. `each` sees every Turn read.
-fn select(
+// every Turn.
+fn period(
     conn: &Connection,
     query: &UsageQuery,
     range: &DateRange,
     tools: &[Option<&str>],
-    mut each: impl FnMut(&Turn),
-) -> Result<Selection, UsageFailure> {
-    let scan = match range.window() {
-        Some((from, to)) => Scan::Window { from, to },
-        None => Scan::Every,
-    };
-    let mut span: Option<(i64, i64)> = None;
-    let mut selected = Vec::new();
-    read_turns(conn, &scan, |turn| {
-        span = Some(span.map_or((turn.instant, turn.instant), |(first, last)| {
-            (first.min(turn.instant), last.max(turn.instant))
-        }));
-        each(&turn);
-        if query.selects_location(&turn.row)
-            && tools
-                .iter()
-                .any(|&tool| admits_runtime(tool, &turn.row.runtime))
-        {
-            selected.push(turn);
-        }
-    })?;
-    let bounds = range
-        .dates()
-        .or_else(|| span.map(|(first, last)| (query.zone.day(first), query.zone.day(last))));
-    Ok(Selection {
+    asked: &Asked<'_>,
+) -> Result<Period, UsageFailure> {
+    let scan = Scan::of(range);
+    let dates = range.dates();
+    let by_day_tool =
+        asked.selection && dates.is_none_or(|dates| day_count(Some(dates)) <= MAX_DAYS);
+    let start = |bounds| Period {
         bounds,
-        turns: selected,
+        span: None,
+        tools: tools
+            .iter()
+            .map(|_| ToolPeriod {
+                partial: Partial::new(asked.comparison_cost, by_day_tool),
+                branches: HashSet::new(),
+                work_items: asked.board.map(Board::start),
+            })
+            .collect(),
+        kept: Vec::new(),
+    };
+    let read = |bounds| {
+        fold(
+            conn,
+            &scan,
+            || start(bounds),
+            |period, turn| period.add(query, dates, tools, asked, turn),
+            Period::merged,
+            |period| period.tools.iter().all(ToolPeriod::exact),
+        )
+    };
+    let mut period = read(dates)?;
+    period.bounds = bounds_of(query, range, period.span);
+    // Where a zone's clocks went back over midnight, a Turn can fall on a later local day than the last
+    // Turn's. All does not count it, which only a read that knows the bounds can tell.
+    let all_in_bounds = period
+        .tools
+        .iter()
+        .flat_map(|tool| tool.partial.by_day.keys())
+        .all(|day| in_bounds(period.bounds, *day));
+    if !all_in_bounds {
+        period = read(period.bounds)?;
+    }
+    // All tallies its days by tool before their number is known.
+    if day_count(period.bounds) > MAX_DAYS {
+        for tool in &mut period.tools {
+            tool.partial.by_day_tool = None;
+        }
+    }
+    #[cfg(test)]
+    for tallies in period
+        .tools
+        .iter()
+        .filter_map(|tool| tool.partial.by_day_tool.as_ref())
+        .flat_map(HashMap::values)
+    {
+        let turns: u64 = tallies.values().map(|tally| tally.turns).sum();
+        DAY_TOOL_TURNS.set(DAY_TOOL_TURNS.get() + turns as usize);
+    }
+    Ok(period)
+}
+
+impl Period {
+    // `dates` are the range's own; All's bounds are not known on its first read, which counts every day.
+    fn add(
+        &mut self,
+        query: &UsageQuery,
+        dates: Option<(i64, i64)>,
+        tools: &[Option<&str>],
+        asked: &Asked<'_>,
+        turn: Turn,
+    ) {
+        let row = &turn.row;
+        self.span = joined(self.span, Some((turn.instant, turn.instant)));
+        let moment = Moment::of(&query.zone, turn.instant);
+        if asked.selection {
+            // Branch choices ignore the branch filter itself.
+            if let Some(branch) = &row.branch {
+                if query.repository.admits(row.repository.as_deref())
+                    && dates.is_none_or(|dates| in_bounds(Some(dates), moment.day))
+                {
+                    for (&tool, period) in tools.iter().zip(&mut self.tools) {
+                        if admits_runtime(tool, &row.runtime) && !period.branches.contains(branch) {
+                            period.branches.insert(branch.clone());
+                        }
+                    }
+                }
+            }
+        }
+        if !query.selects_location(row)
+            || !tools.iter().any(|&tool| admits_runtime(tool, &row.runtime))
+        {
+            return;
+        }
+        let counted = self.bounds.is_none() || in_bounds(self.bounds, moment.day);
+        // A cohort item's Turns count on any date.
+        let lifetime = asked.board.filter(|board| board.lifetime_with_period);
+        if counted || lifetime.is_some() {
+            let fact = Fact::on(row, moment.date);
+            let by_job = work_item_ref(row);
+            let jira_board = asked
+                .board
+                .is_some_and(|board| board.loaded.source == WorkItemSource::Jira);
+            let by_key = if by_job.is_none() || jira_board {
+                jira_work_item_ref(row)
+            } else {
+                None
+            };
+            let board_ref = if jira_board { &by_key } else { &by_job };
+            let on_board = asked
+                .board
+                .map(|board| (board, board.place(row, board_ref.as_deref())));
+            let named = by_job.as_deref().or(by_key.as_deref());
+            for (&tool, period) in tools.iter().zip(&mut self.tools) {
+                if !admits_runtime(tool, &row.runtime) {
+                    continue;
+                }
+                if let (Some((board, place)), Some(items)) = (&on_board, &mut period.work_items) {
+                    if counted {
+                        items.add(board, place, &fact);
+                    }
+                    if let (Some(board), Place::Item(item)) = (lifetime, place) {
+                        items.lifetime.add(board.loaded, *item, &fact);
+                    }
+                }
+                if counted {
+                    period.partial.add(&moment, &fact, named);
+                }
+            }
+        }
+        if asked.keep {
+            self.kept.push(turn);
+        }
+    }
+
+    fn merged(slices: Vec<Self>) -> Result<Self, UsageFailure> {
+        let bounds = slices.first().and_then(|slice| slice.bounds);
+        let mut span = None;
+        let mut kept = Vec::new();
+        let mut tools = Vec::with_capacity(slices.len());
+        for slice in slices {
+            span = joined(span, slice.span);
+            kept.extend(slice.kept);
+            tools.push(slice.tools);
+        }
+        Ok(Self {
+            bounds,
+            span,
+            tools: merged_by_tool(tools)?,
+            kept,
+        })
+    }
+}
+
+impl ToolPeriod {
+    // The total holds every Turn the other figures and the board's lines do; a lifetime tally can also
+    // hold one outside the bounds.
+    fn exact(&self) -> bool {
+        self.partial.total.exact()
+            && self
+                .work_items
+                .as_ref()
+                .is_none_or(|items| items.lifetime.exact())
+    }
+}
+
+// The slices' answers for each tool merged in store order, each tool on its own thread.
+fn merged_by_tool<T: Merge + Send>(slices: Vec<Vec<T>>) -> Result<Vec<T>, UsageFailure> {
+    let mut by_tool: Vec<Vec<T>> = Vec::new();
+    for slice in slices {
+        by_tool.resize_with(slice.len(), Vec::new);
+        for (tool, answer) in by_tool.iter_mut().zip(slice) {
+            tool.push(answer);
+        }
+    }
+    in_parallel(by_tool, |slices| {
+        slices
+            .into_iter()
+            .reduce(|mut merged, later| {
+                merged.merge(later);
+                merged
+            })
+            .expect("a read in slices has at least two")
     })
+}
+
+// Adds what later Turns came to, as if each had been added here in turn. A type is taken apart field by
+// field, so one added to it cannot be left out of the merge.
+trait Merge {
+    fn merge(&mut self, later: Self);
+}
+
+impl Merge for HashSet<String> {
+    fn merge(&mut self, later: Self) {
+        self.extend(later);
+    }
+}
+
+// Distinct values in the order they first arrived.
+impl Merge for Vec<String> {
+    fn merge(&mut self, later: Self) {
+        for value in later {
+            if !self.contains(&value) {
+                self.push(value);
+            }
+        }
+    }
+}
+
+impl<T: Merge> Merge for Option<T> {
+    fn merge(&mut self, later: Self) {
+        match (self, later) {
+            (Some(earlier), Some(later)) => earlier.merge(later),
+            (earlier @ None, later) => *earlier = later,
+            (Some(_), None) => {}
+        }
+    }
+}
+
+impl<K: Eq + Hash, V: Merge> Merge for HashMap<K, V> {
+    fn merge(&mut self, later: Self) {
+        for (key, value) in later {
+            match self.entry(key) {
+                Entry::Occupied(mut earlier) => earlier.get_mut().merge(value),
+                Entry::Vacant(vacant) => {
+                    vacant.insert(value);
+                }
+            }
+        }
+    }
+}
+
+impl<K: Clone + Eq + Hash, V: Merge> Merge for Groups<K, V> {
+    fn merge(&mut self, later: Self) {
+        for (key, value) in later.entries {
+            match self.positions.get(&key) {
+                Some(&position) => self.entries[position].1.merge(value),
+                None => {
+                    self.push(key, value);
+                }
+            }
+        }
+    }
+}
+
+impl Merge for Cost {
+    fn merge(&mut self, later: Self) {
+        let Self {
+            nanodollars,
+            approximate,
+        } = later;
+        self.nanodollars += nanodollars;
+        // Not the store-order sum, which `Tally::exact` then asks for.
+        if let Some(dollars) = approximate {
+            self.add(None, dollars);
+        }
+    }
+}
+
+impl Merge for CostByClass {
+    fn merge(&mut self, later: Self) {
+        let Self {
+            input,
+            cache_read,
+            cache_write,
+            output,
+        } = later;
+        self.input.merge(input);
+        self.cache_read.merge(cache_read);
+        self.cache_write.merge(cache_write);
+        self.output.merge(output);
+    }
+}
+
+impl Merge for Tokens {
+    fn merge(&mut self, later: Self) {
+        let Self {
+            input,
+            cache_read,
+            cache_write_5m,
+            cache_write_1h,
+            cache_write,
+            output,
+            thinking,
+        } = later;
+        self.input += input;
+        self.cache_read += cache_read;
+        self.cache_write_5m += cache_write_5m;
+        self.cache_write_1h += cache_write_1h;
+        self.cache_write += cache_write;
+        self.output += output;
+        self.thinking += thinking;
+    }
+}
+
+impl Merge for Unpriced {
+    fn merge(&mut self, later: Self) {
+        let Self {
+            count,
+            reasons:
+                UnpricedReasons {
+                    unknown_model,
+                    before_first_epoch,
+                    before_first_mapping,
+                    cache_write_ttl_unknown,
+                    unknown_runtime,
+                    long_context_unknown,
+                },
+        } = later;
+        self.count += count;
+        let reasons = &mut self.reasons;
+        reasons.unknown_model += unknown_model;
+        reasons.before_first_epoch += before_first_epoch;
+        reasons.before_first_mapping += before_first_mapping;
+        reasons.cache_write_ttl_unknown += cache_write_ttl_unknown;
+        reasons.unknown_runtime += unknown_runtime;
+        reasons.long_context_unknown += long_context_unknown;
+    }
+}
+
+impl Merge for Tally {
+    fn merge(&mut self, later: Self) {
+        let Self {
+            turns,
+            cost,
+            cost_by_class,
+            tokens,
+            thinking_reported,
+            unreported_cache,
+            charges_unlogged,
+            long_context,
+            cache_write_unreported,
+            codex_cache_write_unreported,
+            antigravity_cache_write_unreported,
+            output_unrecorded,
+            output_recovered,
+            output_unchecked,
+            unpriced,
+            sessions,
+            working_directories,
+        } = later;
+        self.turns += turns;
+        self.cost.merge(cost);
+        self.cost_by_class.merge(cost_by_class);
+        self.tokens.merge(tokens);
+        self.thinking_reported += thinking_reported;
+        self.unreported_cache += unreported_cache;
+        self.charges_unlogged += charges_unlogged;
+        self.long_context += long_context;
+        self.cache_write_unreported += cache_write_unreported;
+        self.codex_cache_write_unreported += codex_cache_write_unreported;
+        self.antigravity_cache_write_unreported += antigravity_cache_write_unreported;
+        self.output_unrecorded += output_unrecorded;
+        self.output_recovered += output_recovered;
+        self.output_unchecked += output_unchecked;
+        self.unpriced.merge(unpriced);
+        self.sessions.merge(sessions);
+        self.working_directories.merge(working_directories);
+    }
+}
+
+impl Merge for ToolCost {
+    fn merge(&mut self, later: Self) {
+        let Self {
+            priced_turns,
+            total_cost,
+            named_cost,
+        } = later;
+        self.priced_turns += priced_turns;
+        self.total_cost.merge(total_cost);
+        self.named_cost.merge(named_cost);
+    }
+}
+
+impl Merge for Exact {
+    fn merge(&mut self, later: Self) {
+        self.0 += later.0;
+    }
+}
+
+impl Merge for ComparisonCost {
+    fn merge(&mut self, later: Self) {
+        let Self {
+            total,
+            by_repository,
+        } = later;
+        // A total one Turn left unavailable stays so.
+        self.total = match (self.total.take(), total) {
+            (Some(Exact(earlier)), Some(Exact(later))) => Some(Exact(earlier + later)),
+            _ => None,
+        };
+        self.by_repository.merge(by_repository);
+    }
+}
+
+impl Merge for Session {
+    fn merge(&mut self, later: Self) {
+        let Self {
+            tally,
+            runtimes,
+            repositories,
+            first_ms,
+            work_items,
+        } = later;
+        self.tally.merge(tally);
+        self.runtimes.merge(runtimes);
+        self.repositories.extend(repositories);
+        self.first_ms = self.first_ms.min(first_ms);
+        self.work_items.merge(work_items);
+    }
+}
+
+impl Merge for Partial {
+    fn merge(&mut self, later: Self) {
+        let Self {
+            total,
+            by_day,
+            by_day_tool,
+            by_week,
+            by_month,
+            by_model,
+            by_repository,
+            by_thread,
+            by_agent_type,
+            by_start_type,
+            sessions,
+            by_weekday_hour,
+            by_tool_work_item_cost,
+            comparison_cost,
+        } = later;
+        self.total.merge(total);
+        self.by_day.merge(by_day);
+        self.by_day_tool.merge(by_day_tool);
+        self.by_week.merge(by_week);
+        self.by_month.merge(by_month);
+        self.by_model.merge(by_model);
+        self.by_repository.merge(by_repository);
+        self.by_thread.merge(by_thread);
+        self.by_agent_type.merge(by_agent_type);
+        self.by_start_type.merge(by_start_type);
+        self.sessions.merge(sessions);
+        let hours = self.by_weekday_hour.iter_mut().flatten();
+        for (turns, later) in hours.zip(by_weekday_hour.into_iter().flatten()) {
+            *turns += later;
+        }
+        self.by_tool_work_item_cost.merge(by_tool_work_item_cost);
+        self.comparison_cost.merge(comparison_cost);
+    }
+}
+
+impl Merge for ToolPeriod {
+    fn merge(&mut self, later: Self) {
+        let Self {
+            partial,
+            branches,
+            work_items,
+        } = later;
+        self.partial.merge(partial);
+        self.branches.merge(branches);
+        self.work_items.merge(work_items);
+    }
+}
+
+impl Merge for Lines {
+    fn merge(&mut self, later: Self) {
+        let Self {
+            work_items,
+            not_delivered,
+            other_repositories,
+            by_other_repository,
+            no_work_item,
+        } = later;
+        self.work_items.merge(work_items);
+        self.not_delivered.merge(not_delivered);
+        self.other_repositories.merge(other_repositories);
+        self.by_other_repository.merge(by_other_repository);
+        self.no_work_item.merge(no_work_item);
+    }
+}
+
+impl Merge for ItemTallies {
+    fn merge(&mut self, later: Self) {
+        let Self {
+            per_item,
+            matched_item_tools,
+        } = later;
+        self.per_item.merge(per_item);
+        self.matched_item_tools.merge(matched_item_tools);
+    }
+}
+
+impl Merge for Lifetime {
+    fn merge(&mut self, later: Self) {
+        let Self { all, selected } = later;
+        self.all.merge(all);
+        self.selected.merge(selected);
+    }
+}
+
+impl Merge for ParentTally {
+    fn merge(&mut self, later: Self) {
+        let Self {
+            matched_children,
+            tally,
+            matched,
+        } = later;
+        self.matched.extend(matched);
+        // The later slice's count can repeat children this one already matched.
+        self.matched_children = matched_children.map(|_| self.matched.len());
+        self.tally.merge(tally);
+    }
+}
+
+impl Merge for WorkItems {
+    fn merge(&mut self, later: Self) {
+        let Self {
+            lines,
+            lifetime,
+            joined: _, // set once the lifetime tallies are whole
+            parents,
+        } = later;
+        self.lines.merge(lines);
+        self.lifetime.merge(lifetime);
+        for (parent, later) in self.parents.iter_mut().zip(parents) {
+            parent.merge(later);
+        }
+    }
 }
 
 // The Turns the view's figures count for `query`, in read order: the selected Turns on the range's
@@ -1752,13 +2554,29 @@ pub(super) fn selected_rows(
     conn: &Connection,
     query: &UsageQuery,
 ) -> Result<Vec<UsageRow>, UsageFailure> {
-    let Selection { bounds, turns } = select(
+    let tool = query.runtime.as_deref();
+    let (span, turns) = fold(
         conn,
-        query,
-        &query.range,
-        &[query.runtime.as_deref()],
-        |_| {},
+        &Scan::of(&query.range),
+        || (None, Vec::new()),
+        |(span, turns), turn| {
+            *span = joined(*span, Some((turn.instant, turn.instant)));
+            if query.selects_location(&turn.row) && admits_runtime(tool, &turn.row.runtime) {
+                turns.push(turn);
+            }
+        },
+        |slices| {
+            let mut merged = (None, Vec::new());
+            for (span, turns) in slices {
+                merged.0 = joined(merged.0, span);
+                merged.1.extend(turns);
+            }
+            Ok(merged)
+        },
+        // No figure is added up.
+        |_| true,
     )?;
+    let bounds = bounds_of(query, &query.range, span);
     Ok(turns
         .into_iter()
         .filter(|turn| in_bounds(bounds, query.zone.day(turn.instant)))
@@ -1771,57 +2589,91 @@ fn in_bounds(bounds: Option<(i64, i64)>, day: i64) -> bool {
     bounds.is_some_and(|(start, end)| (start..=end).contains(&day))
 }
 
-// The period figures of the selected Turns, between the first and last local dates of `bounds`,
-// its ranked sessions cut to `session_limit`, filling `breakdowns` when they are asked for.
-fn figures<'a>(
-    query: &UsageQuery,
-    bounds: Option<(i64, i64)>,
-    turns: impl Iterator<Item = &'a Turn>,
-    comparison_cost: bool,
-    session_limit: Option<u32>,
-    breakdowns: Option<&mut Breakdowns>,
-) -> Figures {
-    let day_count = bounds.map_or(0, |(start, end)| end - start + 1);
-    let mut total = Tally::default();
-    let mut by_day: HashMap<i64, Tally> = HashMap::new();
-    let mut by_day_tool: Option<HashMap<i64, HashMap<String, Tally>>> =
-        (breakdowns.is_some() && day_count <= MAX_DAYS).then(HashMap::new);
-    let mut by_week: Groups<Day> = Groups::default();
-    let mut by_month: Groups<Day> = Groups::default();
-    let mut by_model: Groups<String> = Groups::default();
-    let mut by_repository: Groups<Option<String>> = Groups::default();
-    let mut by_thread: Groups<&str> = Groups::default();
-    let mut by_agent_type: Groups<Option<String>> = Groups::default();
-    let mut by_start_type: Groups<StartType> = Groups::default();
-    let mut sessions: Groups<String, Session> = Groups::default();
-    let mut by_weekday_hour = [[0; 24]; 7];
-    let mut by_tool_work_item_cost: Groups<String, ToolCost> = Groups::default();
-    let mut comparison_cost = comparison_cost.then(|| ComparisonCost {
-        total: Some(Exact(0)),
-        by_repository: Groups::default(),
-    });
-    for Turn { row, instant } in turns {
-        let local = query.zone.local_ms(*instant);
-        let day = local.div_euclid(DAY_MS);
-        if !in_bounds(bounds, day) {
-            continue;
+fn day_count(bounds: Option<(i64, i64)>) -> i64 {
+    bounds.map_or(0, |(start, end)| end - start + 1)
+}
+
+// An instant on the selection's local clock.
+struct Moment {
+    instant: i64,
+    local_ms: i64,
+    day: i64,
+    date: CalendarDate,
+}
+
+impl Moment {
+    fn of(zone: &Zone, instant: i64) -> Self {
+        let local_ms = zone.local_ms(instant);
+        let day = local_ms.div_euclid(DAY_MS);
+        Self {
+            instant,
+            local_ms,
+            day,
+            date: calendar_date(day),
         }
-        let date = calendar_date(day);
-        let fact = Fact::on(row, date);
-        if let (Some(comparison), TurnPrice::Priced(priced)) = (&mut comparison_cost, &fact.price) {
+    }
+}
+
+// One tool's figures as its Turns are added, before the days are laid out and the sessions ranked.
+struct Partial {
+    total: Tally,
+    by_day: HashMap<i64, Tally>,
+    by_day_tool: Option<HashMap<i64, HashMap<String, Tally>>>,
+    by_week: Groups<Day>,
+    by_month: Groups<Day>,
+    by_model: Groups<String>,
+    by_repository: Groups<Option<String>>,
+    by_thread: Groups<&'static str>,
+    by_agent_type: Groups<Option<String>>,
+    by_start_type: Groups<StartType>,
+    sessions: Groups<String, Session>,
+    by_weekday_hour: [[u64; 24]; 7],
+    by_tool_work_item_cost: Groups<String, ToolCost>,
+    comparison_cost: Option<ComparisonCost>,
+}
+
+impl Partial {
+    fn new(comparison_cost: bool, by_day_tool: bool) -> Self {
+        Self {
+            total: Tally::default(),
+            by_day: HashMap::new(),
+            by_day_tool: by_day_tool.then(HashMap::new),
+            by_week: Groups::default(),
+            by_month: Groups::default(),
+            by_model: Groups::default(),
+            by_repository: Groups::default(),
+            by_thread: Groups::default(),
+            by_agent_type: Groups::default(),
+            by_start_type: Groups::default(),
+            sessions: Groups::default(),
+            by_weekday_hour: [[0; 24]; 7],
+            by_tool_work_item_cost: Groups::default(),
+            comparison_cost: comparison_cost.then(|| ComparisonCost {
+                total: Some(Exact(0)),
+                by_repository: Groups::default(),
+            }),
+        }
+    }
+
+    // `work_item` is the one the Turn names.
+    fn add(&mut self, moment: &Moment, fact: &Fact<'_>, work_item: Option<&str>) {
+        let row = fact.row;
+        let Moment { day, date, .. } = *moment;
+        if let (Some(comparison), TurnPrice::Priced(priced)) =
+            (&mut self.comparison_cost, &fact.price)
+        {
             match priced.exact.map(|exact| exact.total()) {
                 None => comparison.total = None,
                 Some(amount) => {
                     if let Some(total) = &mut comparison.total {
                         total.0 += amount;
                     }
-                    comparison.by_repository.entry(row.repository.clone()).0 += amount;
+                    comparison.by_repository.entry(&row.repository).0 += amount;
                 }
             }
         }
-        total.add(&fact);
-        let work_item = named_work_item(row);
-        let tool = by_tool_work_item_cost.entry(row.runtime.clone());
+        self.total.add(fact);
+        let tool = self.by_tool_work_item_cost.entry(&row.runtime);
         if let TurnPrice::Priced(priced) = &fact.price {
             let exact = priced.exact.map(|exact| exact.total());
             tool.priced_turns += 1;
@@ -1832,60 +2684,86 @@ fn figures<'a>(
         }
         // 1970-01-01 was a Thursday; weekdays count from Sunday and weeks start on Monday.
         let weekday = (day + 4).rem_euclid(7);
-        by_day.entry(day).or_default().add(&fact);
-        if let Some(by_day_tool) = &mut by_day_tool {
+        self.by_day.entry(day).or_default().add(fact);
+        if let Some(by_day_tool) = &mut self.by_day_tool {
             by_day_tool
                 .entry(day)
                 .or_default()
                 .entry(row.runtime.clone())
                 .or_default()
-                .add(&fact);
-            #[cfg(test)]
-            DAY_TOOL_TURNS.set(DAY_TOOL_TURNS.get() + 1);
+                .add(fact);
         }
-        by_week.entry(Day(day - (weekday + 6) % 7)).add(&fact);
-        by_month
-            .entry(Day(days_from_civil(
+        self.by_week.entry(&Day(day - (weekday + 6) % 7)).add(fact);
+        self.by_month
+            .entry(&Day(days_from_civil(
                 i64::from(date.year),
                 i64::from(date.month),
                 1,
             )))
-            .add(&fact);
-        by_model.entry(row.model.clone()).add(&fact);
-        by_repository.entry(row.repository.clone()).add(&fact);
+            .add(fact);
+        self.by_model.entry(&row.model).add(fact);
+        self.by_repository.entry(&row.repository).add(fact);
         let thread = match row.thread {
             Thread::Main => "main",
             Thread::Subagent => "subagent",
         };
-        by_thread.entry(thread).add(&fact);
+        self.by_thread.entry(&thread).add(fact);
         if row.thread == Thread::Subagent {
-            by_agent_type.entry(row.agent_type.clone()).add(&fact);
+            self.by_agent_type.entry(&row.agent_type).add(fact);
         }
-        let session = sessions.entry_or(row.session_id.clone(), || Session {
+        let session = self.sessions.entry_or(&row.session_id, || Session {
             tally: Tally::default(),
             runtimes: HashSet::new(),
             repositories: HashSet::new(),
-            first_ms: *instant,
+            first_ms: moment.instant,
             work_items: Vec::new(),
         });
-        session.tally.add(&fact);
+        session.tally.add(fact);
         if !session.runtimes.contains(&row.runtime) {
             session.runtimes.insert(row.runtime.clone());
         }
         if !session.repositories.contains(&row.repository) {
             session.repositories.insert(row.repository.clone());
         }
-        session.first_ms = session.first_ms.min(*instant);
+        session.first_ms = session.first_ms.min(moment.instant);
         if let Some(work_item) = work_item {
-            if !session.work_items.contains(&work_item) {
-                session.work_items.push(work_item);
+            if !session.work_items.iter().any(|held| held == work_item) {
+                session.work_items.push(work_item.to_string());
             }
         }
-        by_start_type
-            .entry(row.start_type.unwrap_or(StartType::Unattributed))
-            .add(&fact);
-        by_weekday_hour[weekday as usize][(local.rem_euclid(DAY_MS) / HOUR_MS) as usize] += 1;
+        self.by_start_type
+            .entry(&row.start_type.unwrap_or(StartType::Unattributed))
+            .add(fact);
+        let hour = moment.local_ms.rem_euclid(DAY_MS) / HOUR_MS;
+        self.by_weekday_hour[weekday as usize][hour as usize] += 1;
     }
+}
+
+// The period's figures between the first and last local dates of `bounds`, its ranked sessions cut to
+// the query's limit, filling `breakdowns` when they are asked for.
+fn figures(
+    query: &UsageQuery,
+    bounds: Option<(i64, i64)>,
+    partial: Partial,
+    breakdowns: Option<&mut Breakdowns>,
+) -> Figures {
+    let day_count = day_count(bounds);
+    let Partial {
+        total,
+        mut by_day,
+        by_day_tool,
+        by_week,
+        by_month,
+        by_model,
+        by_repository,
+        by_thread,
+        by_agent_type,
+        by_start_type,
+        sessions,
+        by_weekday_hour,
+        by_tool_work_item_cost,
+        comparison_cost,
+    } = partial;
     let dates = || {
         bounds
             .into_iter()
@@ -1944,7 +2822,7 @@ fn figures<'a>(
         by_thread,
         by_agent_type,
         by_start_type,
-        sessions: Sessions::ranked(sessions, session_limit),
+        sessions: Sessions::ranked(sessions, query.session_limit),
         by_weekday_hour,
         by_tool_work_item_cost,
         comparison_cost,
@@ -1994,8 +2872,8 @@ fn session_detail<'a>(
             },
         });
         tally.add(&fact);
-        by_model.entry(row.model.clone()).add(&fact);
-        by_work_item.entry(named_work_item(row)).add(&fact);
+        by_model.entry(&row.model).add(&fact);
+        by_work_item.entry(&named_work_item(row)).add(&fact);
         let session_day = by_day.entry(day).or_insert_with(|| SessionDay {
             day: Day(day),
             tally: Tally::default(),
@@ -2121,38 +2999,21 @@ pub(super) struct UsageExtent {
 // The store's extent. Its first and last Turns and readings are decoded, so one before the epoch
 // or one that cannot be read refuses it; the others are counted and never decoded.
 pub(super) fn usage_extent(conn: &Connection) -> Result<UsageExtent, UsageFailure> {
-    let mut turns = 0;
-    let mut runtimes = HashSet::new();
-    let mut statement = conn
-        .prepare("SELECT runtime, count(*) FROM turns GROUP BY runtime")
+    let turns: i64 = conn
+        .query_row("SELECT count(*) FROM turns", [], |row| row.get(0))
         .map_err(store_error)?;
-    let counts = statement
-        .query_map([], |row| {
-            Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?))
-        })
+    let runtimes = distinct(conn, "runtime")?;
+    // The page reads a blank repository as unrecorded.
+    let (blanks, repositories): (HashSet<String>, HashSet<String>) = distinct(conn, "repository")?
+        .into_iter()
+        .partition(|repository| blank(repository));
+    let unrecorded: bool = conn
+        .query_row(
+            "SELECT EXISTS (SELECT 1 FROM turns WHERE repository IS NULL)",
+            [],
+            |row| row.get(0),
+        )
         .map_err(store_error)?;
-    for counted in counts {
-        let (runtime, count) = counted.map_err(store_error)?;
-        turns += count;
-        runtimes.insert(runtime);
-    }
-    let mut repositories = HashSet::new();
-    let mut unattributed_repository = false;
-    let mut statement = conn
-        .prepare("SELECT DISTINCT repository FROM turns")
-        .map_err(store_error)?;
-    let recorded = statement
-        .query_map([], |row| row.get::<_, Option<String>>(0))
-        .map_err(store_error)?;
-    for repository in recorded {
-        // The page reads a blank repository as unrecorded.
-        match repository.map_err(store_error)? {
-            Some(repository) if !blank(&repository) => {
-                repositories.insert(repository);
-            }
-            _ => unattributed_repository = true,
-        }
-    }
     let readings: i64 = conn
         .query_row("SELECT count(*) FROM allowance_readings", [], |row| {
             row.get(0)
@@ -2185,8 +3046,24 @@ pub(super) fn usage_extent(conn: &Connection) -> Result<UsageExtent, UsageFailur
         allowance_last_ms,
         runtimes: sorted(&runtimes),
         repositories: sorted(&repositories),
-        unattributed_repository,
+        unattributed_repository: unrecorded || !blanks.is_empty(),
     })
+}
+
+// The distinct values of a `turns` column that leads an index, nulls left out. Each step seeks the next
+// greater value, so it reads one entry a value and not one a Turn.
+fn distinct(conn: &Connection, column: &str) -> Result<HashSet<String>, UsageFailure> {
+    conn.prepare(&format!(
+        "WITH RECURSIVE found(value) AS (
+            SELECT min({column}) FROM turns
+            UNION ALL
+            SELECT (SELECT min({column}) FROM turns WHERE {column} > value)
+            FROM found WHERE value IS NOT NULL
+        )
+        SELECT value FROM found WHERE value IS NOT NULL"
+    ))
+    .and_then(|mut statement| statement.query_map([], |row| row.get(0))?.collect())
+    .map_err(store_error)
 }
 
 // The first and last instants among the rows `select` reads, each read by `instant`, which never
@@ -2490,21 +3367,21 @@ fn scoped<'a>(
             Ok(pull_request) => {
                 scoped
                     .pull_requests
-                    .entry_or(pull_request.id.clone(), || Linked::new(pull_request))
+                    .entry_or(&pull_request.id, || Linked::new(pull_request))
                     .add(&fact);
                 scoped.matched += 1;
             }
             Err(reason) => {
                 scoped
                     .unlinked
-                    .entry_or(key.clone(), || Unlinked {
+                    .entry_or(&key, || Unlinked {
                         branch: turn.row.branch.clone(),
                         reason,
                         tally: Tally::default(),
                     })
                     .tally
                     .add(&fact);
-                scoped.unlinked_by_reason.entry(reason).add(&fact);
+                scoped.unlinked_by_reason.entry(&reason).add(&fact);
             }
         }
         if include_flows && attribution.read.is_some() {
@@ -2514,9 +3391,9 @@ fn scoped<'a>(
                 Err(NO_MATCHING_PR) => "unlinked-branch",
                 Err(_) => OTHER_UNLINKED,
             };
-            let flow = scoped.flows.entry(turn.row.runtime.clone()).entry(outcome);
+            let flow = scoped.flows.entry(&turn.row.runtime).entry(&outcome);
             flow.total.add(&fact);
-            flow.groups.entry(key).add(&fact);
+            flow.groups.entry(&key).add(&fact);
         }
     }
     scoped.reasons = scoped
@@ -2607,7 +3484,7 @@ fn cohorts(
                 branch: branch.to_string(),
             };
             let mut branch_groups: Vec<_> = tools.iter().map(|_| None).collect();
-            read_turns(conn, &scan, |turn| {
+            read_turns(conn, &scan.sql(), scan.values(), |turn| {
                 let linked = attribution
                     .of_turn(&turn)
                     .is_ok_and(|candidate| ptr::eq(candidate, pull_request));
@@ -2700,12 +3577,53 @@ struct ItemTallies {
 }
 
 impl ItemTallies {
-    fn add(&mut self, item: usize, key: &str, fact: &Fact<'_>) {
-        self.per_item.entry(key.to_string()).add(fact);
-        let tools = self.matched_item_tools.entry(item);
+    fn add(&mut self, index: usize, item: &WorkItem, fact: &Fact<'_>) {
+        self.per_item.entry(&item.key).add(fact);
+        let tools = self.matched_item_tools.entry(&index);
         if !tools.contains(&fact.row.runtime) {
             tools.push(fact.row.runtime.clone());
         }
+    }
+}
+
+// The cohort items' tallies over every Turn and, when a start type is selected, over its Turns alone.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Lifetime {
+    #[serde(flatten)]
+    all: ItemTallies,
+    selected: Option<ItemTallies>,
+}
+
+impl Lifetime {
+    fn new(loaded: &WorkItemFields) -> Self {
+        Self {
+            all: ItemTallies::default(),
+            selected: loaded.start_type.map(|_| ItemTallies::default()),
+        }
+    }
+
+    // Counts a Turn of `item` while the item is in the cohort.
+    fn add(&mut self, loaded: &WorkItemFields, item: usize, fact: &Fact<'_>) {
+        let work_item = &loaded.items[item];
+        if !work_item.in_cohort {
+            return;
+        }
+        self.all.add(item, work_item, fact);
+        if let Some(tallies) = &mut self.selected {
+            if Some(fact.row.start_type.unwrap_or(StartType::Unattributed)) == loaded.start_type {
+                tallies.add(item, work_item, fact);
+            }
+        }
+    }
+
+    // `all` holds every Turn `selected` does.
+    fn exact(&self) -> bool {
+        self.all
+            .per_item
+            .entries
+            .iter()
+            .all(|(_, tally)| tally.exact())
     }
 }
 
@@ -2719,60 +3637,108 @@ struct ParentTally {
     matched: HashSet<usize>,
 }
 
+// The selected Turns joined to the loaded work items. Lines and parents come from the range; the
+// cohort items' tallies span every date.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct WorkItems {
     lines: Lines,
     #[serde(flatten)]
-    all: ItemTallies,
-    selected: Option<ItemTallies>,
+    lifetime: Lifetime,
     joined: usize,
     parents: Vec<ParentTally>,
 }
 
-// The selected Turns joined to the loaded work items. Lines and parents come from the range; the
-// cohort items' tallies span every date, so they need a lifetime read, made only when some Turn
-// reference names a cohort item, through the narrowest index the filters allow.
-fn work_items(
-    conn: &Connection,
-    query: &UsageQuery,
-    loaded: &WorkItemFields,
-    selection: &Selection,
-    tools: &[Option<&str>],
-) -> Result<Vec<WorkItems>, UsageFailure> {
-    let by_ref: HashMap<&str, usize> = loaded
-        .refs
-        .iter()
-        .map(|(reference, item)| (reference.as_str(), *item))
-        .collect();
-    let item_of = |row: &UsageRow| {
-        let reference = match loaded.source {
-            WorkItemSource::Github => work_item_ref(row),
-            WorkItemSource::Jira => jira_work_item_ref(row),
-        }?;
-        by_ref.get(reference.as_str()).copied()
-    };
-    // A child in two groups counts toward the later one.
-    let child_parents: HashMap<usize, usize> = loaded
-        .parents
-        .iter()
-        .enumerate()
-        .flat_map(|(parent, group)| {
-            group
-                .children
+impl WorkItems {
+    fn add(&mut self, board: &Board<'_>, place: &Place, fact: &Fact<'_>) {
+        let Self { lines, parents, .. } = self;
+        match place {
+            Place::Item(item) => {
+                if let Some(&parent) = board.child_parents.get(item) {
+                    let parent = &mut parents[parent];
+                    if let Some(tally) = &mut parent.tally {
+                        tally.add(fact);
+                    }
+                    parent.matched.insert(*item);
+                    parent.matched_children = Some(parent.matched.len());
+                }
+                lines.work_items.add(fact);
+                if !board.loaded.items[*item].delivered {
+                    lines.not_delivered.add(fact);
+                }
+            }
+            Place::OtherRepository => {
+                lines.other_repositories.add(fact);
+                lines
+                    .by_other_repository
+                    .entry(&fact.row.repository)
+                    .add(fact);
+            }
+            Place::NoWorkItem => lines.no_work_item.add(fact),
+        }
+    }
+}
+
+// Where a selected Turn's line is on the board: a loaded item by index, or none of them.
+enum Place {
+    Item(usize),
+    OtherRepository,
+    NoWorkItem,
+}
+
+// The loaded work items, indexed for the Turns that name them.
+struct Board<'q> {
+    loaded: &'q WorkItemFields,
+    by_ref: HashMap<&'q str, usize>,
+    child_parents: HashMap<usize, usize>,
+    names_cohort: bool,
+    // All reads every Turn once, and that read also makes the lifetime tallies.
+    lifetime_with_period: bool,
+}
+
+impl<'q> Board<'q> {
+    fn new(loaded: &'q WorkItemFields, range: &DateRange) -> Self {
+        let names_cohort = loaded
+            .refs
+            .iter()
+            .any(|(_, item)| loaded.items[*item].in_cohort);
+        Self {
+            loaded,
+            by_ref: loaded
+                .refs
                 .iter()
-                .flatten()
-                .map(move |child| (*child, parent))
-        })
-        .collect();
-    let mut answers: Vec<WorkItems> = tools
-        .iter()
-        .map(|_| WorkItems {
+                .map(|(reference, item)| (reference.as_str(), *item))
+                .collect(),
+            // A child in two groups counts toward the later one.
+            child_parents: loaded
+                .parents
+                .iter()
+                .enumerate()
+                .flat_map(|(parent, group)| {
+                    group
+                        .children
+                        .iter()
+                        .flatten()
+                        .map(move |child| (*child, parent))
+                })
+                .collect(),
+            names_cohort,
+            lifetime_with_period: names_cohort && matches!(range, DateRange::All),
+        }
+    }
+
+    // A range's cohort items need a read of their own, made only when some Turn reference names one.
+    fn needs_lifetime_read(&self) -> bool {
+        self.names_cohort && !self.lifetime_with_period
+    }
+
+    fn start(&self) -> WorkItems {
+        WorkItems {
             lines: Lines::default(),
-            all: ItemTallies::default(),
-            selected: loaded.start_type.map(|_| ItemTallies::default()),
+            lifetime: Lifetime::new(self.loaded),
             joined: 0,
-            parents: loaded
+            parents: self
+                .loaded
                 .parents
                 .iter()
                 .map(|group| ParentTally {
@@ -2781,99 +3747,77 @@ fn work_items(
                     matched: HashSet::new(),
                 })
                 .collect(),
-        })
-        .collect();
-    for turn in &selection.turns {
-        let day = query.zone.day(turn.instant);
-        if !in_bounds(selection.bounds, day) {
-            continue;
-        }
-        let row = &turn.row;
-        let fact = Fact::on(row, calendar_date(day));
-        let item = item_of(row);
-        for (&tool, answer) in tools.iter().zip(&mut answers) {
-            if !admits_runtime(tool, &row.runtime) {
-                continue;
-            }
-            let WorkItems { lines, parents, .. } = answer;
-            match item {
-                Some(item) => {
-                    if let Some(parent) =
-                        child_parents.get(&item).map(|parent| &mut parents[*parent])
-                    {
-                        if let Some(tally) = &mut parent.tally {
-                            tally.add(&fact);
-                        }
-                        parent.matched.insert(item);
-                        parent.matched_children = Some(parent.matched.len());
-                    }
-                    lines.work_items.add(&fact);
-                    if !loaded.items[item].delivered {
-                        lines.not_delivered.add(&fact);
-                    }
-                }
-                None if loaded.source == WorkItemSource::Jira
-                    || row.repository.as_ref().is_none_or(|repository| {
-                        !loaded
-                            .project_repositories
-                            .contains(&repository.to_lowercase())
-                    }) =>
-                {
-                    lines.other_repositories.add(&fact);
-                    lines
-                        .by_other_repository
-                        .entry(row.repository.clone())
-                        .add(&fact);
-                }
-                None => lines.no_work_item.add(&fact),
-            }
         }
     }
-    let names_cohort = loaded
-        .refs
-        .iter()
-        .any(|(_, item)| loaded.items[*item].in_cohort);
-    if names_cohort {
-        let scan = match (&query.repository, &query.branch) {
-            (Filter::Value { value: repository }, Filter::Value { value: branch }) => {
-                Scan::Branch {
-                    repository: repository.clone(),
-                    branch: branch.clone(),
-                }
+
+    // `reference` is the Turn's in the board's own source.
+    fn place(&self, row: &UsageRow, reference: Option<&str>) -> Place {
+        let item = reference.and_then(|reference| self.by_ref.get(reference));
+        match item {
+            Some(&item) => Place::Item(item),
+            None if self.loaded.source == WorkItemSource::Jira
+                || row.repository.as_ref().is_none_or(|repository| {
+                    !self
+                        .loaded
+                        .project_repositories
+                        .contains(&repository.to_lowercase())
+                }) =>
+            {
+                Place::OtherRepository
             }
-            (Filter::Value { value: repository }, _) => Scan::Repository {
-                repository: repository.clone(),
-            },
-            _ => Scan::Every,
-        };
-        read_turns(conn, &scan, |turn| {
+            None => Place::NoWorkItem,
+        }
+    }
+}
+
+// Each tool's lifetime tallies, read through the narrowest index the filters allow.
+fn lifetimes(
+    conn: &Connection,
+    query: &UsageQuery,
+    board: &Board<'_>,
+    tools: &[Option<&str>],
+) -> Result<Vec<Lifetime>, UsageFailure> {
+    let scan = match (&query.repository, &query.branch) {
+        (Filter::Value { value: repository }, Filter::Value { value: branch }) => Scan::Branch {
+            repository: repository.clone(),
+            branch: branch.clone(),
+        },
+        (Filter::Value { value: repository }, _) => Scan::Repository {
+            repository: repository.clone(),
+        },
+        _ => Scan::Every,
+    };
+    let loaded = board.loaded;
+    let cohort_item = |row: &UsageRow| {
+        let reference = match loaded.source {
+            WorkItemSource::Github => work_item_ref(row),
+            WorkItemSource::Jira => jira_work_item_ref(row),
+        }?;
+        let item = board.by_ref.get(reference.as_str()).copied()?;
+        loaded.items[item].in_cohort.then_some(item)
+    };
+    fold(
+        conn,
+        &scan,
+        || tools.iter().map(|_| Lifetime::new(loaded)).collect(),
+        |lifetimes: &mut Vec<Lifetime>, turn| {
             let row = &turn.row;
-            let Some(item) = item_of(row).filter(|item| loaded.items[*item].in_cohort) else {
-                return;
-            };
             if !query.selects_location(row) {
                 return;
             }
-            let key = &loaded.items[item].key;
+            let Some(item) = cohort_item(row) else {
+                return;
+            };
             let fact = Fact::on(row, calendar_date(query.zone.day(turn.instant)));
-            for (&tool, answer) in tools.iter().zip(&mut answers) {
-                if !admits_runtime(tool, &row.runtime) {
-                    continue;
-                }
-                answer.all.add(item, key, &fact);
-                if let Some(tallies) = &mut answer.selected {
-                    if Some(row.start_type.unwrap_or(StartType::Unattributed)) == loaded.start_type
-                    {
-                        tallies.add(item, key, &fact);
-                    }
+            for (&tool, lifetime) in tools.iter().zip(lifetimes) {
+                if admits_runtime(tool, &row.runtime) {
+                    lifetime.add(loaded, item, &fact);
                 }
             }
-        })?;
-    }
-    for answer in &mut answers {
-        answer.joined = answer.all.per_item.entries.len();
-    }
-    Ok(answers)
+        },
+        merged_by_tool,
+        |lifetimes| lifetimes.iter().all(Lifetime::exact),
+    )
 }
 
 #[cfg(test)]
