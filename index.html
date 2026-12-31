@@ -2051,7 +2051,7 @@ limitations under the License.
   .github-chip-status { padding: 0 var(--space-3) var(--space-1-5); }
   .github-chip-status:empty { display: none; min-height: 0; margin-top: 0; }
   #githubChipMenu [hidden] { display: none !important; }
-  /* Usage view, desktop only: a section of main beside the storefront and the dashboard.
+  /* Usage view, on the desktop and the hosted demo: a section of main beside the storefront and the dashboard.
      While its tab is shown it is the only thing main shows, and the view strip keeps only its
      tabs, so a loaded board's Filters and Export cannot act on a hidden dashboard. !important because renderDashboard and liveReturnToEmpty set those displays inline. */
   #usageView { display: none; }
@@ -2074,6 +2074,9 @@ limitations under the License.
     #usageSpinner.usage-spinner-settles { animation-iteration-count: 4; }
   }
   .usage-view-head h2 { margin: 0; font-family: var(--font-display); font-size: var(--fs-2xl); }
+  /* The hosted demo's sample: the Sample chip on the title's baseline, and the note under it. */
+  .usage-sample-head { flex-wrap: wrap; align-items: baseline; padding-bottom: 0; }
+  .usage-sample-note { max-width: 68ch; margin: var(--space-1) 0 var(--space-3); }
   .usage-view-sub, .usage-view-source, .usage-view-empty { font-size: var(--fs-sm); color: var(--text-dim); }
   .usage-view-source { overflow-wrap: anywhere; }
   /* A long list's Show more block: its status line, then its button. */
@@ -7054,7 +7057,7 @@ limitations under the License.
       <li>For convenience, the app caches your most recent upload in your browser's own <code>localStorage</code> so you can reload it from the start screen. This stays on your device. To remove it, press Forget on the start screen's prompt (the eject button beside the loaded file's name takes you there) or clear this site's storage in your browser (see "Clearing your data" below).</li>
       <li>Saved views ("Snapshots") are written to your browser's own IndexedDB storage. They also stay on your device and are never synced or shared.</li>
       <li>Cause tags you add to blocked episodes on the Risk tab are written to the same IndexedDB storage, keyed to the Jira board or project they describe. They stay on your device, are carried inside any Snapshot you save, and are never written to Jira.</li>
-      <li>The four open-source charting and parsing libraries (Chart.js, PapaParse, chartjs-adapter-date-fns, Dexie) and the webfonts are bundled inside the page itself. Once it loads, the app fetches no external subresources, so no third-party CDN is contacted. A locally opened file makes zero network requests beyond the page itself. The hosted web demo also fetches its bundled sample board from the same site. Neither sends Jira data; once loaded, both work fully offline. (On the hosted web app, using a feature sends an anonymous, no-data usage count; see "Anonymous usage analytics" below. Opened locally or in the desktop app, no usage count is sent at all. On the desktop app, a coach conversation you start sends the coach's findings, its explanation cards and guides, your questions, and the figures it computes for you, which can name individual items; never a raw export row. See the desktop privacy note.)</li>
+      <li>The four open-source charting and parsing libraries (Chart.js, PapaParse, chartjs-adapter-date-fns, Dexie) and the webfonts are bundled inside the page itself. Once it loads, the app fetches no external subresources, so no third-party CDN is contacted. A locally opened file makes zero network requests beyond the page itself. The hosted web demo also fetches its bundled sample board and sample AI usage from the same site. Neither sends Jira data; once loaded, both work fully offline. (On the hosted web app, using a feature sends an anonymous, no-data usage count; see "Anonymous usage analytics" below. Opened locally or in the desktop app, no usage count is sent at all. On the desktop app, a coach conversation you start sends the coach's findings, its explanation cards and guides, your questions, and the figures it computes for you, which can name individual items; never a raw export row. See the desktop privacy note.)</li>
       <li id="privacyHostingNote">The static hosting provider (GitHub/Cloudflare) sees the standard HTTP request log for the page — IP address, path, and timestamp — and, on the hosted web app, receives the anonymous usage events described below (an event name, plus our own link label when the link you followed carried one). No third-party CDN is involved, and no Jira data is ever transmitted.</li>
       <template id="privacyHostingNoteDesktop">
         <li id="privacyHostingNote">Flowgauge is an installed application, so there is no web host in the path. Your board data goes directly between your machine and the service you connected to, Atlassian or GitHub; the “Connect with Jira” sign-in step and renewal at startup and while the app stays open pass through a Flowgauge relay, which exchanges your sign-in code or renewal token for an access token and a new renewal token and never receives board data.
@@ -17225,8 +17228,9 @@ function usageReceiveSummary(answer, inventory) {
     workItems: answer.workItems && usageReceiveWorkItems(answer.workItems, inventory),
   };
 }
-// ── USAGE VIEW — the usage file as figures for a picked range, desktop only ────────────
-// Usage is mounted only on desktop and renders independently of the board. Each opening reads the extent and one
+// ── USAGE VIEW — the usage file as figures for a picked range ────────────
+// Usage is mounted on the desktop, where it renders independently of the board, and on the hosted demo, where a static
+// sample answers in place of the usage file (01j-usage-sample.js). Each opening reads the extent and one
 // summary covering all tools, and a run that ends while figures show reads them again in place. Leaving drops the
 // figures but keeps filter choices and the selected repository's GitHub-confirmed list until the scope or sign-in
 // changes.
@@ -17530,6 +17534,8 @@ function usageShowFailure(failure, afterRegenerate) {
   usageInterruptPullRequests();
   Object.assign(state.usage, { extent: null, summary: null, summaryKey: '', unreadable: failure });
   const kind = /** @type {LiveFailure|null|undefined} */ (failure)?.kind;
+  if (kind === 'sample-other-board') return usageShowNotice('The sample AI usage belongs to the sample board, and another board is open.', false, [['Load the sample board', () => loadSampleData()]]);
+  if (kind === 'sample-unreadable') return usageShowNotice('Could not load the sample AI usage. Check your connection, then try again.', true, [['Try again', usageLoad]]);
   /** @type {[string, () => unknown]} */
   const regenerate = ['Regenerate usage file', () => usageViewRegenerate()];
   const msg = usageFailureText(failure, afterRegenerate);
@@ -17647,10 +17653,18 @@ function usageKeepFilters(extent) {
 }
 
 // Once per board, Usage opens on the loaded board's one repository when the usage file records it, and on All
-// repositories for a board with none or several.
+// repositories for a board with none or several. The sample opens on its own repository, with its pull requests read.
 /** @param {UsageExtent} extent */
 function usageSeedRepository(extent) {
   state.usage.repoSeeded = true;
+  const sample = usageSampleHeld();
+  if (sample) {
+    const [repository] = extent.repositories;
+    const read = sample.pullRequests;
+    state.usage.repo = repository;
+    Object.assign(state.usage.pullRequests, { status: 'ready', offline: false, repository, choices: [], installationId: read.repository.installationId, read, error: '' });
+    return;
+  }
   const members = githubEngineeringMembers(state);
   const name = members.length === 1 ? `github.com/${members[0].nameWithOwner.toLowerCase()}` : null;
   const matches = name === null ? [] : extent.repositories.filter(recorded => recorded.toLowerCase() === name);
@@ -17788,14 +17802,14 @@ function usageSyncRange() {
   const input = /** @type {HTMLInputElement} */ (document.getElementById('usageFrom'));
   /** @type {HTMLElement} */ (document.getElementById('usageFromField')).hidden = preset !== 'from';
   input.min = USAGE_FIRST_DATE;
-  input.max = usageLocalDate(new Date());
+  input.max = usageLocalDate(usageNow());
   if (from) input.value = usageLocalDate(from);
 }
 
 // Compare is off limits in a file without Turns. The custom period's two dates show only for Custom period in a file with them.
 function usageSyncCompare() {
   const { extent, range, compare, compare: { mode, from, to } } = state.usage;
-  const bounds = usageFiguresBounds(range, new Date());
+  const bounds = usageFiguresBounds(range, usageNow());
   const previous = usageComparisonPeriod(range.preset, bounds, { ...compare, mode: 'previous' });
   const select = /** @type {HTMLSelectElement} */ (document.getElementById('usageCompare'));
   const { turns } = /** @type {UsageExtent} */ (extent);
@@ -17803,7 +17817,7 @@ function usageSyncCompare() {
   select.options[0].textContent = turns ? 'Off' : 'Unavailable until Turns are recorded';
   /** @param {Date} start @param {Date} end */
   const dates = (start, end) => {
-    const year = start.getFullYear() !== new Date().getFullYear() || start.getFullYear() !== end.getFullYear();
+    const year = start.getFullYear() !== usageNow().getFullYear() || start.getFullYear() !== end.getFullYear();
     const format = (/** @type {Date} */ day) => day.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: year ? 'numeric' : undefined });
     return format(start) + ' – ' + format(end);
   };
@@ -17818,7 +17832,7 @@ function usageSyncCompare() {
     const input = /** @type {HTMLInputElement} */ (document.getElementById(id));
     /** @type {HTMLElement} */ (document.getElementById(`${id}Field`)).hidden = !turns || mode !== 'between';
     input.min = USAGE_FIRST_DATE;
-    input.max = usageLocalDate(new Date());
+    input.max = usageLocalDate(usageNow());
     if (day) input.value = usageLocalDate(day);
   }
 }
@@ -17954,7 +17968,7 @@ function usageMountFigures() {
   /** @param {string} preset */
   const pickRange = (preset) => {
     state.usage.range.preset = /** @type {UsageRange['preset']} */ (preset);
-    if (preset === 'from' && !state.usage.range.from) state.usage.range.from = usageRangeBounds('30d', null, new Date()).start;
+    if (preset === 'from' && !state.usage.range.from) state.usage.range.from = usageRangeBounds('30d', null, usageNow()).start;
     usageSyncRange();
     usageSyncCompare();
     renderUsageView();
@@ -17978,7 +17992,7 @@ function usageMountFigures() {
     state.usage.compare.mode = /** @type {UsageState['compare']['mode']} */ (compare.value);
     if (compare.value === 'between' && !state.usage.compare.from) {
       // Compare is enabled only with Turns, so the figures' bounds are days.
-      const { start, end } = /** @type {{start: Date, end: Date}} */ (usageFiguresBounds(state.usage.range, new Date()));
+      const { start, end } = /** @type {{start: Date, end: Date}} */ (usageFiguresBounds(state.usage.range, usageNow()));
       const previous = usagePreviousRange(start, usageDayCount(start, end));
       Object.assign(state.usage.compare, { from: previous.from, to: previous.to });
     }
@@ -18022,6 +18036,7 @@ function usageMountFigures() {
     const at = rows.indexOf(/** @type {HTMLButtonElement} */ (document.activeElement)) + (event.key === 'ArrowDown' ? 1 : -1);
     rows[Math.min(rows.length - 1, Math.max(0, at))].focus();
   });
+  usageSampleControls();
   renderUsageView();
 }
 
@@ -18729,21 +18744,25 @@ function usageViewSection() {
   });
   /** @type {HTMLElement} */ (document.getElementById('dashboardContent')).after(section);
   usagePaintRun();
+  usageSampleFrame(section);
   return section;
 }
 
 // Run by applyActiveTab when the Usage tab is shown; `byReader` when the reader picked it, which lets the first read start.
+// The sample has no GitHub sign-in, Recording or telemetry behind it.
 /** @param {boolean} byReader */
 function usageActivate(byReader) {
   closeToolsPanel();
   const section = document.getElementById('usageView') || usageViewSection();
   state.usage.open = true;
-  /** @type {HTMLElement} */ (document.getElementById('usageGithubAuthHost')).append(/** @type {HTMLElement} */ (document.getElementById('githubAuthControls')));
+  const sampled = usageSampleBuild();
+  if (!sampled) /** @type {HTMLElement} */ (document.getElementById('usageGithubAuthHost')).append(/** @type {HTMLElement} */ (document.getElementById('githubAuthControls')));
   document.body.classList.add('usage-open');
   usageWatchScrollStops(section);
-  usageRefreshRecording();
+  if (!sampled) usageRefreshRecording();
   state.usage.firstRead = byReader ? 'wanted' : 'idle';
   usageLoadOpening();
+  if (sampled) return;
   usageTelemetryRefresh();
   if (usageTelemetryPoll.timer === null) usageTelemetryPoll.timer = setInterval(usageTelemetryRefresh, USAGE_TELEMETRY_POLL_MS);
 }
@@ -18788,7 +18807,7 @@ function usageDeactivate(resetScope) {
   if (!state.usage.open) return;
   const controls = document.getElementById('githubAuthControls');
   const restoreFocus = controls?.contains(document.activeElement);
-  /** @type {HTMLElement} */ (document.getElementById('githubAuthHome')).append(/** @type {HTMLElement} */ (controls));
+  if (controls) /** @type {HTMLElement} */ (document.getElementById('githubAuthHome')).append(controls);
   // A list GitHub confirmed stays for the next opening, and any other pull request read goes. The table rows hold local
   // usage tallies, so they always go.
   const load = state.usage.pullRequests;
@@ -18966,8 +18985,8 @@ async function usageAskWhileBusy(cmd, args, timing, current, waiting, fail) {
   for (let paused = false; ; paused = true) {
     const attemptStart = performance.now();
     try {
-      // Opening the desktop-only view establishes the bridge; a missing bridge still fails in this catch.
-      const answer = await /** @type {TauriInvoke} */ (tauriInvoke())(cmd, args);
+      // The hosted demo's sample answers in place of the desktop bridge; on desktop a missing bridge fails in this catch.
+      const answer = await (usageSampleBuild() ? usageSampleAnswer(cmd) : /** @type {TauriInvoke} */ (tauriInvoke())(cmd, args));
       return { answer, ms: performance.now() - attemptStart };
     } catch (rejection) {
       const failure = /** @type {{kind?: unknown}|null|undefined} */ (rejection);
@@ -19205,9 +19224,9 @@ async function usageReadAndMount(id, timing) {
     usageShowNotice('The usage file has no Turns yet. Use Claude Code or Codex, then Regenerate.', false, [['Regenerate usage file', () => usageViewRegenerate()]]);
     setHtml(allowance, usageAllowanceFrame());
     timing.outcome = 'empty';
-    return usageRenderAllowance(usageEmptyAllowance(new Date()));
+    return usageRenderAllowance(usageEmptyAllowance(usageNow()));
   }
-  const request = usageSummaryRequest(new Date());
+  const request = usageSummaryRequest(usageNow());
   const seq = ++state.usage.summarySeq;
   state.usage.summaryKey = request.key;
   const latest = () => current() && state.usage.summarySeq === seq;
@@ -19304,7 +19323,7 @@ async function usageRefreshFigures() {
     }
     const gone = usageGonePicks(extent);
     if (usageExtentEmpty(extent) || gone.runtime || gone.repo) return usageLoad();
-    const request = usageSummaryRequest(new Date(), extent);
+    const request = usageSummaryRequest(usageNow(), extent);
     const reply = await usageAskWhileBusy('usage_summary', { query: request.query, revision: request.revision, open: null }, timing, latest, () => {}, fail);
     if (!latest()) return null;
     if (usageStoreChanged(failure) && timing.busyPolls < USAGE_WAIT_POLLS) {
@@ -19313,7 +19332,7 @@ async function usageRefreshFigures() {
       continue;
     }
     if (reply?.answer == null) return usageRefreshFailed(failure);
-    if (usageSummaryRequest(new Date(), extent).key !== request.key) continue;
+    if (usageSummaryRequest(usageNow(), extent).key !== request.key) continue;
     usageResetPages();
     // A selection still being read was asked for under the old extent, so its reply is dropped.
     state.usage.summarySeq++;
@@ -19424,7 +19443,7 @@ const USAGE_UPDATING = 'Updating the figures…';
 // selection already asked for resolves false at once, as its own reply paints, and so does a paint a newer one dropped.
 /** @returns {Promise<boolean>} */
 function renderUsageView() {
-  const request = usageSummaryRequest(new Date());
+  const request = usageSummaryRequest(usageNow());
   const { summary, summaryKey } = state.usage;
   if (request.key !== summary?.key) {
     const next = summary?.toolSummaries.get(request.query.runtime);
@@ -20034,12 +20053,14 @@ function usageRenderAllowance({ start, end, dayCount, days }) {
   const latestHits = new Intl.ListFormat().format(hits.slice(0, 3).map(({ day }) => usageAllowanceDate(day)));
   const remaining = hits.length - 3;
   const missing = dayCount - observed.length;
+  // The sample has no logs to regenerate from.
+  const regenerate = usageSampleHeld() ? '' : USAGE_ALLOWANCE_REGENERATE;
   const notes = /** @type {HTMLElement} */ (document.getElementById('usageAllowanceNotes'));
   setHtml(notes, html`
     ${observed.length ? html`<span class="usage-chart-note">Dashed line marks 100%.</span>` : ''}
     ${observed.length && missing ? html`<span class="usage-chart-note">${missing.toLocaleString()} ${missing === 1 ? 'day appears as a gap' : 'days appear as gaps'} because no reading was saved.</span>` : ''}
     ${hits.length ? html`<span class="usage-chart-note">Limit reached on ${latestHits}${remaining > 0 ? ` plus ${remaining.toLocaleString()} more` : ''}.</span>` : ''}
-    ${(scoped || !days) && unavailable.length ? html`<span class="usage-chart-note">${unavailable.join(' ')} ${USAGE_ALLOWANCE_REGENERATE}</span>` : ''}`);
+    ${(scoped || !days) && unavailable.length ? html`<span class="usage-chart-note">${[...unavailable, regenerate].filter(Boolean).join(' ')}</span>` : ''}`);
 
   const details = /** @type {HTMLDetailsElement} */ (document.getElementById('usageAllowanceData'));
   const table = /** @type {HTMLElement} */ (document.getElementById('usageAllowanceTable'));
@@ -20051,7 +20072,7 @@ function usageRenderAllowance({ start, end, dayCount, days }) {
     usageMoreBlocks.get('allowanceReadings')?.remove();
     const message = !days ? { lead: `This range spans ${dayCount.toLocaleString()} days, more than the ${USAGE_MAX_DAYS.toLocaleString()} days the day-by-day breakdowns show.`, rest: 'Pick a shorter range.' }
       : !tools.length ? { lead: `${usageFlowTool(/** @type {string} */ (runtime))} logs no weekly allowance readings.`, rest: 'Pick Claude Code, Codex or All tools to see them.' }
-      : !scoped ? { lead: unavailable.join(' '), rest: USAGE_ALLOWANCE_REGENERATE }
+      : !scoped ? { lead: unavailable.join(' '), rest: regenerate }
         : { lead: 'No weekly allowance readings in this range.', rest: 'Widen the range or pick All time.' };
     renderEmpty(USAGE_ALLOWANCE_CHART, canvas, message);
     return;
@@ -20110,7 +20131,9 @@ function usageRenderAllowance({ start, end, dayCount, days }) {
 function usageCostTrendFrame() {
   const viewData = html`<details class="talking-preview" id="usageCostData"><summary>${icon('chevron-right', 'sm')}View data</summary><div class="usage-table-wrap" id="usagePeriodTable" role="region" aria-label="Cost trend data"></div></details>`;
   const notes = html`<div class="usage-chart-notes"><span id="usageCostPeriodNotes"></span><div id="usageCostReasons"></div></div>`;
-  const options = Object.entries(USAGE_COST_GRANULARITY).map(([value, { label }]) => /** @type {[string, string]} */ ([value, label]));
+  // The sample moves by whole weeks, so its calendar months hold no whole period.
+  const options = Object.entries(USAGE_COST_GRANULARITY).filter(([value]) => value !== 'month' || !usageSampleHeld())
+    .map(([value, { label }]) => /** @type {[string, string]} */ ([value, label]));
   return html`<div class="grid usage-breakdowns">
     ${usageChartCard('usageCostTrendChart', 'Cost trend', USAGE_COST_LABEL, USAGE_COST_GRANULARITY[state.usage.costPeriod].description, true, 'h3', html`${notes}${viewData}`, usageSwitch('usageCostPeriodSwitch', 'Cost trend period', options))}
   </div>`;
@@ -20238,9 +20261,11 @@ function usageSortPrTable(key) {
   usagePaintPrRows();
 }
 
-// When the pull request list was read, as the repository summary and the cost card both say it.
+// When the pull request list was read, as the repository summary and the cost card both say it; '' for the sample's, which
+// was read from nowhere.
 /** @param {UsagePullRequestRead} read @param {boolean} updating */
 function usagePrCheckedText(read, updating) {
+  if (usageSampleHeld()) return '';
   return `${updating ? 'Last checked' : 'Checked'} ${new Date(read.readAt).toLocaleString()}${updating ? '; updating now' : ''}.`;
 }
 
@@ -20257,14 +20282,15 @@ function usagePrCostReadout(usage, read, analysis) {
   if (usageGithubRepository(repo) === null) return unavailable(empty('Pull requests are read only for a GitHub repository. Pick a repository recorded as github.com/owner/name.', 'Pick a repository', 'usageRepo'));
   if (!read || !analysis) return unavailable(empty("Pull requests not loaded. Refresh pull requests to check this repository's access.", 'Refresh pull requests now', 'usagePrLoad'));
   const { scoped, cohort: { merged, withUsage, unpriced, costs, priced: plotted, partial, summary } } = analysis;
-  const checked = usagePrCheckedText(read, state.usage.pullRequests.status === 'updating');
+  const checkedText = usagePrCheckedText(read, state.usage.pullRequests.status === 'updating');
+  const checked = checkedText && ` ${checkedText}`;
   const filtered = branch !== USAGE_FILTER_ALL ? ' for this branch' : runtime !== USAGE_FILTER_ALL ? ' for this tool' : '';
   const exclusion = unpriced ? `${unpriced.toLocaleString()} excluded with only unpriced Turns` : '';
   const coverage = merged === 0
     ? html`<p class="usage-view-empty" id="usagePrCostCoverage">${range.preset === 'all'
       ? 'No pull request in the loaded list has merged since the first recorded Turn. Refresh pull requests again once one has merged.'
-      : 'No pull request was merged in the picked range. Widen the range or pick All time.'} ${checked}</p>${range.preset === 'all' ? focusButton('Refresh pull requests now', 'usagePrLoad') : focusButton('Go to More ranges', 'usageRangeMore')}`
-    : html`<p id="usagePrCostCoverage">${withUsage} of ${plural(merged, 'merged pull request')} ${merged === 1 ? 'has' : 'have'} recorded usage${filtered}. ${checked}${unpriced && !plotted.length ? ` ${exclusion}.` : ''}</p>`;
+      : 'No pull request was merged in the picked range. Widen the range or pick All time.'}${checked}</p>${range.preset === 'all' ? focusButton('Refresh pull requests now', 'usagePrLoad') : focusButton('Go to More ranges', 'usageRangeMore')}`
+    : html`<p id="usagePrCostCoverage">${withUsage} of ${plural(merged, 'merged pull request')} ${merged === 1 ? 'has' : 'have'} recorded usage${filtered}.${checked}${unpriced && !plotted.length ? ` ${exclusion}.` : ''}</p>`;
   /** @param {number} usd */
   const amount = (usd) => usagePrCostAmount(usd, partial);
   const restrictedFilters = branch !== USAGE_FILTER_ALL || runtime !== USAGE_FILTER_ALL;
@@ -20844,7 +20870,8 @@ function usageFlowAvailability(usage, read, recordedTokens, message) {
   const recovery = read ? '' : github
     ? html`<button type="button" class="btn btn-ghost" data-usage-focus="usagePrLoad">Refresh pull requests now</button>`
     : html`<button type="button" class="btn btn-ghost" data-usage-focus="usageRepo">Pick a repository</button>`;
-  const matching = read ? html`<p class="usage-view-sub">${usagePrCheckedText(read, load.status === 'updating')} ${load.error}</p>` : html`
+  const checked = read ? [usagePrCheckedText(read, load.status === 'updating'), load.error].filter(Boolean).join(' ') : '';
+  const matching = read ? checked && html`<p class="usage-view-sub">${checked}</p>` : html`
     <p class="usage-view-empty">${!github ? 'Pick a GitHub repository to show where these tokens went.'
       : load.status === 'unavailable' ? 'Pull request matching is unavailable.'
         : 'Refresh pull requests to show where these tokens went'}</p>`;
@@ -21271,6 +21298,8 @@ function usageRenderRepository(summary, message) {
 
 /** @param {UsagePullRequestRead|null} read @param {UsagePullRequest} pr */
 function usageRepositoryPrLink(read, pr) {
+  // The sample's repository does not exist, so its titles link nowhere.
+  if (usageSampleHeld()) return html`#${pr.number} ${pr.title}`;
   // A PR link is rendered only from scoped results admitted against this same read.
   return html`<a href="https://github.com/${/** @type {UsagePullRequestRead} */ (read).repository.nameWithOwner}/pull/${pr.number}" target="_blank" rel="noopener noreferrer">#${pr.number} ${pr.title}</a>`;
 }
@@ -21660,7 +21689,10 @@ function usageRenderSessions(summary, message) {
     const repositoryLabels = [...repositories].filter(key => key !== null).sort().map(usageGroupLabel);
     const labels = repositories.has(null) ? [...repositoryLabels, usageGroupLabel(null)] : repositoryLabels;
     const expanded = index === open;
-    const row = html`<tr tabindex="-1"><th scope="row"><button type="button" class="btn btn-ghost usage-session-toggle" data-usage-session="${index}" aria-expanded="${String(expanded)}"${expanded ? html` aria-controls="usageSessionDetail"` : ''}>${icon('chevron-right', 'sm')}${usageSessionStart(first)}</button></th><td><span class="usage-session-tags">${chips}</span></td><td><span class="usage-session-tags">${pills}</span></td><td>${labels.join(', ')}</td>${usageQuantityCells(tally)}</tr>`;
+    const start = usageSessionStart(first);
+    // The sample holds no session's detail to open.
+    const toggle = usageSampleHeld() ? start : html`<button type="button" class="btn btn-ghost usage-session-toggle" data-usage-session="${index}" aria-expanded="${String(expanded)}"${expanded ? html` aria-controls="usageSessionDetail"` : ''}>${icon('chevron-right', 'sm')}${start}</button>`;
+    const row = html`<tr tabindex="-1"><th scope="row">${toggle}</th><td><span class="usage-session-tags">${chips}</span></td><td><span class="usage-session-tags">${pills}</span></td><td>${labels.join(', ')}</td>${usageQuantityCells(tally)}</tr>`;
     return expanded ? [row, html`<tr class="usage-session-detail" id="usageSessionDetail"><td colspan="${head.length}">${opened}</td></tr>`] : [row];
   });
   setHtml(result, html`${goneNote}<div class="usage-table-wrap" id="usageSessionTable">${usageTable('Sessions', head, rows, message, { note, tallies: shown.map(({ tally }) => tally), headCell: (label, column) => html`<th scope="col"${column > 2 ? html` class="usage-num"` : ''}>${label}</th>` })}</div>`);
@@ -21720,7 +21752,7 @@ function usageRenderPeriodTable(usage, dayMessage) {
   const table = /** @type {HTMLElement} */ (document.getElementById('usagePeriodTable'));
   const rows = periods.map((period) => {
     const date = granularity.name(period.start);
-    const label = costPeriod === 'day'
+    const label = costPeriod === 'day' && !usageSampleHeld()
       ? html`<button type="button" class="btn btn-ghost chart-list-btn" data-usage-cost-day="${period.start.getTime()}" aria-label="View sessions on ${date}">${date}</button>`
       : html`${date}${period.partial ? html` <span class="usage-period-partial">${usagePartialText(period)}</span>` : ''}`;
     return usagePeriodRow(label, period.tally);
@@ -21844,9 +21876,10 @@ function usageRenderTrendCharts(usage, days) {
   const { costPeriod } = state.usage;
   const granularity = USAGE_COST_GRANULARITY[costPeriod];
   const periods = usageCostPeriods(usage, days, costPeriod);
-  const daily = costPeriod === 'day';
+  // The sample holds no day's sessions to open.
+  const opensDay = costPeriod === 'day' && !usageSampleHeld();
   const canvas = /** @type {HTMLCanvasElement} */ (document.getElementById('usageCostTrendChart'));
-  if (daily) canvas.tabIndex = -1;
+  if (opensDay) canvas.tabIndex = -1;
   else canvas.removeAttribute('tabindex');
   canvas.style.cursor = '';
   const partial = periods.some((period) => period.partial);
@@ -21854,7 +21887,7 @@ function usageRenderTrendCharts(usage, days) {
 
   // The notes under the chart, one span each; the key's swatch wears the partial bars' fill and border.
   const notes = /** @type {HTMLElement} */ (document.getElementById('usageCostPeriodNotes'));
-  setHtml(notes, html`${partial ? html`<span class="usage-chart-note"><span class="usage-partial-swatch" aria-hidden="true"></span>${USAGE_PARTIAL_KEY}</span>` : ''}${costPeriod === 'week' ? html`<span class="usage-chart-note">Weeks start on Monday</span>` : ''}${daily ? html`<span class="usage-chart-note">Select a day in the chart or View data to see sessions</span>` : ''}`);
+  setHtml(notes, html`${partial ? html`<span class="usage-chart-note"><span class="usage-partial-swatch" aria-hidden="true"></span>${USAGE_PARTIAL_KEY}</span>` : ''}${costPeriod === 'week' ? html`<span class="usage-chart-note">Weeks start on Monday</span>` : ''}${opensDay ? html`<span class="usage-chart-note">Select a day in the chart or View data to see sessions</span>` : ''}`);
   const swatch = /** @type {HTMLElement|null} */ (notes.querySelector('.usage-partial-swatch'));
   if (swatch) Object.assign(swatch.style, { background: chartAccentRgba(0.3), borderColor: chartAccentHex() });
 
@@ -21864,7 +21897,7 @@ function usageRenderTrendCharts(usage, days) {
     data: { labels: periods.map((period) => period.start.toLocaleDateString(undefined, granularity.tick)), datasets: [{ label: 'Equivalent cost', data: periods.map(({ tally }) => tally.cost), ...bar, backgroundColor: periods.map((period) => chartAccentRgba(period.partial ? 0.3 : 0.75)) }] },
     options: {
       responsive: true, maintainAspectRatio: false, interaction: { mode: 'index', intersect: false },
-      ...(daily ? {
+      ...(opensDay ? {
         onClick: (/** @type {unknown} */ _event, /** @type {{index: number}[]} */ [hit]) => {
           if (hit) usageOpenCostDay(periods[hit.index].start, 'chart');
         },
@@ -22340,7 +22373,7 @@ function usageRenderComparison(after, comparison) {
 function usageRepaintHeld(draw) {
   const { summary, summaryKey } = state.usage;
   // A selection the held summary does not answer, after a new day or a dropped Cost trend day, is asked for again.
-  const held = usageSummaryRequest(new Date()).key === summary?.key && summaryKey === summary.key ? summary : null;
+  const held = usageSummaryRequest(usageNow()).key === summary?.key && summaryKey === summary.key ? summary : null;
   if (!held?.figures.days || !held.figures.total.turns) {
     renderUsageView();
     return;
@@ -23268,6 +23301,155 @@ function mountBoardSync() {
     sync.step = 0;
     boardSyncAttempt(sync);
   });
+}
+// ── SAMPLE USAGE — the hosted demo's made-up answers to the Usage view's questions ────────────
+// The hosted demo has no usage file, so its Usage view asks this piece in place of the desktop bridge. The answers are a
+// static file of the same shape, for one repository and 30 days, that ties to the sample board and to no other.
+
+const USAGE_SAMPLE_URL = 'fixtures/demo_usage_summary.json';
+
+/**
+ * @typedef {{schema: 1, asOf: string, extent: Omit<UsageExtent, 'revision'>, summary: DesktopAnswers['usage_summary'],
+ *   pullRequests: UsagePullRequestRead}} UsageSample
+ */
+
+// `file` is the fetch, shared by everyone who asks and dropped when it fails, so the next ask fetches again. `held` is the
+// file's sample at the dates of the board shifted by `weeks`.
+/** @type {{file: Promise<unknown>|null, held: {weeks: number, sample: UsageSample}|null}} */
+const usageSample = { file: null, held: null };
+
+function usageSampleBuild() {
+  return isHostedDemo();
+}
+
+// The loaded sample while the board it belongs to is the one loaded, else null.
+/** @returns {UsageSample|null} */
+function usageSampleHeld() {
+  const { held } = usageSample;
+  return held !== null && held.weeks === state.sampleWeeks ? held.sample : null;
+}
+
+// The clock the Usage view reads: noon on the sample's last day, so its 30 days are the period, or the real time.
+function usageNow() {
+  const sample = usageSampleHeld();
+  return sample ? new Date(`${sample.asOf}T12:00:00`) : new Date();
+}
+
+/** @returns {Promise<unknown>} */
+function usageSampleFile() {
+  usageSample.file ??= (async () => {
+    const res = await fetch(USAGE_SAMPLE_URL, { signal: AbortSignal.timeout(30_000) });
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    return res.json();
+  })().catch((err) => {
+    usageSample.file = null;
+    throw err;
+  });
+  return usageSample.file;
+}
+
+// The file's dates are the sample CSV's own, without a zone. Each moves by the board's whole weeks in UTC, so a clock change
+// cannot bend it, and is then read as the visitor's local time, as the board's dates are: a day stays a day, a `resets`
+// entry becomes seconds, an `…Ms` field milliseconds and an `…At` field an ISO instant.
+/** @param {unknown} value @param {number} weeks @param {string} [field] @returns {unknown} */
+function usageSampleDated(value, weeks, field = '') {
+  if (Array.isArray(value)) return value.map((item) => usageSampleDated(item, weeks, field === 'resets' ? field : ''));
+  if (value !== null && typeof value === 'object') {
+    return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, usageSampleDated(item, weeks, key)]));
+  }
+  if (typeof value !== 'string') return value;
+  /** @param {string} stamp */
+  const moved = (stamp) => new Date(Date.parse(stamp + 'Z') + weeks * 7 * MS_PER_DAY).toISOString().slice(0, 23);
+  if (/^\d{4}-\d{2}-\d{2}$/.test(value)) return moved(`${value}T00:00:00.000`).slice(0, 10);
+  if (field === 'resets') return Date.parse(moved(value)) / 1000;
+  if (field.endsWith('Ms')) return Date.parse(moved(value));
+  if (field.endsWith('At')) return new Date(moved(value)).toISOString();
+  return value;
+}
+
+// Holds the sample at the loaded board's dates, or throws when the file cannot be fetched or is not the sample.
+/** @param {number} weeks @returns {Promise<UsageSample>} */
+async function usageSampleLoad(weeks) {
+  const file = await usageSampleFile();
+  if (usageSample.held?.weeks !== weeks) {
+    const sample = /** @type {UsageSample} */ (usageSampleDated(file, weeks));
+    if (Object(sample).schema !== 1 || !usagePullRequestReadValid(sample.pullRequests, Object(sample.pullRequests).repository)) throw new Error('the response is not the sample usage');
+    usageSample.held = { weeks, sample };
+  }
+  return usageSample.held.sample;
+}
+
+// Answers usage_extent and usage_summary as the desktop does, and rejects with a kind usageShowFailure words. The view's
+// decoder first reads a copy, so a malformed file is a failure and never a half-drawn page; it is then dropped with the
+// repository seeded from it, so Try again starts from a new fetch.
+/**
+ * @template {'usage_extent'|'usage_summary'|'usage_page'} C
+ * @param {C} cmd @returns {Promise<DesktopAnswers[C]>}
+ */
+async function usageSampleAnswer(cmd) {
+  const weeks = state.sampleWeeks;
+  if (weeks === null) return Promise.reject({ kind: 'sample-other-board' });
+  /** @type {unknown} */
+  let answer;
+  try {
+    const { extent, summary } = await usageSampleLoad(weeks);
+    if (cmd === 'usage_extent') answer = { ...extent, revision: 1 };
+    else if (cmd === 'usage_summary') {
+      const request = usageSummaryRequest(usageNow());
+      answer = usageSampleSummary(summary, request.query.runtime);
+      usageReceiveToolSummaries(structuredClone(/** @type {DesktopAnswers['usage_summary']} */ (answer)), request);
+    } else throw new Error(`the sample usage does not answer ${cmd}`);
+  } catch (err) {
+    console.error(err);
+    Object.assign(usageSample, { file: null, held: null });
+    state.usage.repoSeeded = false;
+    return Promise.reject({ kind: 'sample-unreadable' });
+  }
+  return /** @type {DesktopAnswers[C]} */ (answer);
+}
+
+// The file's answer is All tools' with each tool's beside it. The view asks for the tool picked and gets the others beside it.
+/** @param {DesktopAnswers['usage_summary']} summary @param {string|null} runtime @returns {DesktopAnswers['usage_summary']} */
+function usageSampleSummary(summary, runtime) {
+  const { toolSummaries, ...all } = structuredClone(summary);
+  /** @type {DesktopAnswers['usage_summary']['toolSummaries']} */
+  const tools = [[null, all], ...toolSummaries];
+  const picked = /** @type {(typeof tools)[number]} */ (tools.find(([name]) => name === runtime));
+  return { ...picked[1], toolSummaries: tools.filter((tool) => tool !== picked) };
+}
+
+// Moves controls that need the desktop app out of sight, focus and the accessibility tree. They stay in the document,
+// because the view's sync functions look them up by id.
+/** @param {Element} parent @param {(Element|null)[]} controls */
+function usageSampleSetAside(parent, controls) {
+  const aside = document.createElement('div');
+  aside.hidden = true;
+  aside.inert = true;
+  aside.append(.../** @type {Element[]} */ (controls));
+  parent.append(aside);
+}
+
+// The view's fixed parts on the demo: marked as a sample, without what needs the desktop app.
+/** @param {HTMLElement} section */
+function usageSampleFrame(section) {
+  if (!usageSampleBuild()) return;
+  const head = /** @type {HTMLElement} */ (section.querySelector('.usage-view-head'));
+  head.classList.add('usage-sample-head');
+  insertHtml(/** @type {HTMLElement} */ (head.querySelector('h2')), 'afterend', html`<span class="board-switcher-source">Sample</span>`);
+  insertHtml(head, 'afterend', html`<p class="usage-view-sub usage-sample-note">Made-up usage for the made-up sample board. Nothing was read from your computer. Flowgauge Desktop builds this view from your own Claude Code, Codex and Antigravity logs.</p>`);
+  usageSampleSetAside(section, [
+    ...['#usageSubnavRight', '#usagePrControls', '#usageDataPrivacy', '#usageDataActions', '#usageDataStatus', '#usageTelemetry'].map((id) => section.querySelector(id)),
+    /** @type {HTMLElement} */ (section.querySelector('#usageDeleteOpen')).closest('details'),
+  ]);
+}
+
+// The figures' controls on the demo: one line states the fixed scope, and the Tool pills stay.
+function usageSampleControls() {
+  const sample = usageSampleHeld();
+  if (!sample) return;
+  const controls = /** @type {HTMLElement} */ (document.getElementById('usageViewControls'));
+  usageSampleSetAside(controls, ['.usage-scope-fields', '#usageRangePills', '.usage-range-more', '#usageFromField'].map((selector) => controls.querySelector(selector)));
+  insertHtml(controls, 'afterbegin', html`<p class="usage-view-sub">30 days to ${fmtFullDate(usageNow())}, repository ${sample.pullRequests.repository.nameWithOwner}, all branches.</p>`);
 }
 // ============================================================================
 // USAGE ANALYTICS (privacy-safe, WEB-ONLY, anonymous event counts)
@@ -25302,8 +25484,8 @@ const DEFAULT_LAYOUT = {
 
 // The single allowlist both persisted activeTab read paths (localStorage in
 // 11-rendering.js, snapshot restore in 03b-settings-restoration.js) gate against.
-// Usage is a tab on the desktop only.
-const TAB_IDS = new Set(['now', 'risk', 'forecast', 'coach', ...(IS_DESKTOP ? ['usage'] : [])]);
+// Usage is a tab on the desktop and, with sample figures, on the hosted demo.
+const TAB_IDS = new Set(['now', 'risk', 'forecast', 'coach', ...(IS_DESKTOP || isHostedDemo() ? ['usage'] : [])]);
 
 /**
  * @typedef {{from: Date|null, to: Date|null}} ForecastDateWindow
@@ -25341,7 +25523,7 @@ const TAB_IDS = new Set(['now', 'risk', 'forecast', 'coach', ...(IS_DESKTOP ? ['
  *   statusOverridesStorageKey: string, workflowDefStorageKey: string, workflowConfirmedStorageKey: string,
  *   pendingStatusOverrides: unknown, pendingWorkflowDefinition: unknown, pendingGithubLabelTypes: unknown,
  *   githubLabelTypes: {projectId: string, map: Map<string, string>}|null,
- *   rawRows: RawIssueRow[], columns: string[], currentCsvText: string|null, currentCsvName: string|null,
+ *   rawRows: RawIssueRow[], columns: string[], currentCsvText: string|null, currentCsvName: string|null, sampleWeeks: number|null,
  *   githubProject: GithubProjectSource|null, githubRepository: GithubRepositorySource|null,
  *   githubLoad: {generation: number, busy: boolean, ciRetryBusy: boolean, ciRetry: {at: number, timer: number}|null,
  *     stagedRead: GithubStagedReadRun|null,
@@ -25400,6 +25582,7 @@ const state = {
   // would snapshot the wrong CSV after load-a-snapshot-then-save.
   currentCsvText: null,
   currentCsvName: null,
+  sampleWeeks: null,                // The whole weeks loadSampleData moved the sample board's dates by, or null while any other dataset is loaded. Written by commitDataset; the sample AI usage shows only while it is set, moved by the same weeks
   filters: {},       // {colName: Set of selected values}
   filterableCols: [], // columns chosen for filtering
   dateRange: { from: null, to: null },
@@ -25521,7 +25704,7 @@ const state = {
   // Blocker age-bucket boundaries. The last bucket is
   // implicit and open-ended (14+ by default). Tweakable.
   blockerAgeBuckets: [3, 7, 14],
-  activeTab: 'now',                 // 'now' (standup prep) | 'risk' (retro prep) | 'forecast' (planning) | 'coach' (guidance) | 'usage' (desktop only) — persisted to localStorage; validated on read against TAB_IDS
+  activeTab: 'now',                 // 'now' (standup prep) | 'risk' (retro prep) | 'forecast' (planning) | 'coach' (guidance) | 'usage' (desktop and hosted demo) — persisted to localStorage; validated on read against TAB_IDS
   coachView: 'findings',            // 'findings' (fired signals) | 'guides' (the explanation library) — persisted to localStorage as flowDash.coachView
   coachGuideSel: 'lead-time',       // id of the guide the Guides view is reading; a COACH_GUIDES id, validated on read against COACH_GUIDE_IDS — persisted to localStorage as flowDash.coachGuideSel
   coachHighlight: null,             // session-only: the chart a coach chat Show me press opened, {chart, keys, missing}: the item keys ringed on it and the action's keys it no longer plots. Cleared by clearCoachHighlight on refresh(), a breakdown chip toggle and a new conversation
@@ -26087,7 +26270,7 @@ function restoreDatasetSettings(stash) {
  * @typedef {{rawRows: RawIssueRow[], columns: string[], liveBoardConfig: unknown,
  *   githubProject: GithubProjectSource|null, githubRepository?: GithubRepositorySource|null, liveActive: boolean,
  *   csvParseErrors: unknown[], currentCsvText: string|null, currentCsvName: string|null,
- *   fresh?: boolean, view?: DatasetView|null, blockedFor?: (row: NormalizedIssue) => unknown,
+ *   fresh?: boolean, view?: DatasetView|null, sampleWeeks?: number, blockedFor?: (row: NormalizedIssue) => unknown,
  *   causeTags?: {key: string|null, tags: Record<string, string[]>, readIssue: ForecastState['causeTagsReadIssue']}}} DatasetCommit
  */
 
@@ -26246,7 +26429,8 @@ function restoreDatasetStash(stash) {
 //                       exclusion leaves a restored Snapshot's `tasks-by-name` for the default
 //         view,         state fields in force for this dataset; put back if it is refused
 //         blockedFor,   row => blocked intervals, attached after normalizeRows
-//         causeTags }   { key, tags, readIssue }, written after beginNewDataset
+//         causeTags,    { key, tags, readIssue }, written after beginNewDataset
+//         sampleWeeks } the weeks the sample board's dates moved by; only loadSampleData supplies it
 // Returns { ok: true }, or { ok: false, hadPrior, error } with the previous dataset back whole
 // (error is null for a zero-row refusal). Never awaits: an await past a pull's last generation
 // check reopens the overwrite race.
@@ -26302,6 +26486,7 @@ function commitDataset(next) {
   // After the refusal branch: a refused dataset leaves the shown one, and its repository read, running.
   githubStagedReadRetire();
   state.githubLoad.stagedRead = null;
+  state.sampleWeeks = next.sampleWeeks ?? null;
   beginNewDataset();
   if (next.causeTags) {
     state.causeTagsKey = next.causeTags.key;
@@ -26314,8 +26499,8 @@ function commitDataset(next) {
 // Returns true only when its commit landed: Papa parses a string synchronously, so the
 // callback has run by the time parse() returns. A caller reads success from this, never from
 // state.rows.length, which a refused load leaves at the kept dataset's count.
-/** @param {string} text @param {string} fileName @param {boolean} persist @param {{fresh?: boolean, view?: DatasetView|null}} [options] @returns {boolean} */
-function parseCSVFromText(text, fileName, persist, { fresh = false, view = null } = {}) {
+/** @param {string} text @param {string} fileName @param {boolean} persist @param {{fresh?: boolean, view?: DatasetView|null, sampleWeeks?: number}} [options] @returns {boolean} */
+function parseCSVFromText(text, fileName, persist, { fresh = false, view = null, sampleWeeks } = {}) {
   let committed = false;
   Papa.parse(text, {
     header: true,
@@ -26342,6 +26527,7 @@ function parseCSVFromText(text, fileName, persist, { fresh = false, view = null 
           currentCsvName: fileName,
           fresh,
           view,
+          sampleWeeks,
         });
         if (!outcome.ok) {
           // A snapshot restore that refuses routes through here too, but loadSnapshot
@@ -55602,18 +55788,23 @@ const SAMPLE_CSV = { url: 'fixtures/jira_demo_showcase.csv', name: 'sample-team-
 // Format-targeted: the generator emits every date as YYYY-MM-DDTHH:mm:ss.SSS,
 // offsetless (synthetic data carries no real timezone provenance), so one regex
 // covers them all and can't touch issue keys or labels.
+const SAMPLE_STAMP = /\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}/g;
+// The weeks to shift by; 0 leaves the dates as they are.
 /** @param {string} csvText @param {number} [nowMs] */
-function shiftSampleDatesWholeWeeks(csvText, nowMs) {
-  const WEEK = 7 * MS_PER_DAY;
-  const STAMP = /\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}/g;
+function sampleWeeksElapsed(csvText, nowMs) {
   let newest = -Infinity;
-  for (const m of csvText.match(STAMP) || []) {
+  for (const m of csvText.match(SAMPLE_STAMP) || []) {
     const ms = Date.parse(m + 'Z');
     if (Number.isFinite(ms) && ms > newest) newest = ms;
   }
-  const weeks = Math.floor(((nowMs ?? Date.now()) - newest) / WEEK);
-  if (!Number.isFinite(weeks) || weeks <= 0) return csvText;
-  return csvText.replace(STAMP, m => {
+  const weeks = Math.floor(((nowMs ?? Date.now()) - newest) / (7 * MS_PER_DAY));
+  return Number.isFinite(weeks) ? Math.max(0, weeks) : 0;
+}
+/** @param {string} csvText @param {number} [nowMs] */
+function shiftSampleDatesWholeWeeks(csvText, nowMs) {
+  const weeks = sampleWeeksElapsed(csvText, nowMs);
+  if (!weeks) return csvText;
+  return csvText.replace(SAMPLE_STAMP, m => {
     // Parse and re-emit in UTC space: a naive (offsetless) stamp has no real
     // instant to preserve, so treating it as UTC for the arithmetic keeps a
     // whole-week shift exact and DST-proof, while the emitted string still
@@ -55623,7 +55814,7 @@ function shiftSampleDatesWholeWeeks(csvText, nowMs) {
     // through untouched — new Date(NaN).toISOString() would THROW and surface
     // as a bogus "could not load" banner.
     if (!Number.isFinite(ms)) return m;
-    return new Date(ms + weeks * WEEK).toISOString().slice(0, 23);
+    return new Date(ms + weeks * 7 * MS_PER_DAY).toISOString().slice(0, 23);
   });
 }
 async function loadSampleData({ automatic = false } = {}) {
@@ -55639,7 +55830,9 @@ async function loadSampleData({ automatic = false } = {}) {
   try {
     const res = await fetch(SAMPLE_CSV.url, { signal: abort.signal });
     if (!res.ok) throw new Error('HTTP ' + res.status);
-    const text = shiftSampleDatesWholeWeeks(await res.text());
+    const fixture = await res.text();
+    const now = Date.now();
+    const text = shiftSampleDatesWholeWeeks(fixture, now);
     if (superseded()) return;
     // A host can answer this address with a web page and HTTP 200: refuse it before the upload parser sees it.
     const header = text.split('\n', 1)[0];
@@ -55662,7 +55855,10 @@ async function loadSampleData({ automatic = false } = {}) {
     // so it counts as confirmed for the tour — mirrors the user clicking "looks right".
     // Only when its own commit landed: a refused load keeps whatever was loaded before,
     // so the row count cannot tell the sample from that dataset, and confirming would mark a board the visitor never confirmed.
-    if (parseCSVFromText(text, SAMPLE_CSV.name, /* persist */ false, { fresh: true, view: { slashDateOverride: null } })) confirmInferredCategories();
+    if (!parseCSVFromText(text, SAMPLE_CSV.name, /* persist */ false, { fresh: true, view: { slashDateOverride: null }, sampleWeeks: sampleWeeksElapsed(fixture, now) })) return;
+    confirmInferredCategories();
+    // Fetched now so that opening Usage later needs no network; a failure is told, and retried, when Usage opens.
+    if (usageSampleBuild()) usageSampleFile().catch(() => {});
   } catch (err) {
     if (!superseded()) showError(`Could not load the sample dataset (${/** @type {Error} */ (err).message}). It ships next to index.html at ${SAMPLE_CSV.url}.`);
   } finally {
@@ -55769,10 +55965,13 @@ if (IS_DESKTOP) {
   secondaryActions.classList.replace('empty-state-ctas', 'connect-secondary-actions');
   /** @type {HTMLElement} */ (document.getElementById('loadSampleBtn')).classList.replace('btn-primary', 'btn-ghost');
   /** @type {HTMLElement} */ (document.getElementById('liveConnectStack')).append(secondaryActions);
-  insertHtml(/** @type {HTMLElement} */ (document.getElementById('tabStrip')), 'beforeend',
-    html`<button type="button" data-tab="usage" aria-pressed="false">${icon('bar-chart', 'sm')}Usage</button>`);
   if (window.__FLOWGAUGE_OS__ === 'linux') document.documentElement.dataset.chrome = 'opaque';
   /** @type {HTMLElement} */ (document.getElementById('headerUploadBtn')).remove();
+}
+// Before the sample board loads and wireTabStrip runs, so the tab can be restored and pressed.
+if (IS_DESKTOP || isHostedDemo()) {
+  insertHtml(/** @type {HTMLElement} */ (document.getElementById('tabStrip')), 'beforeend',
+    html`<button type="button" data-tab="usage" aria-pressed="false">${icon('bar-chart', 'sm')}Usage</button>`);
 }
 // The hosted demo is a sample-board showcase: no CSV upload control exists on it, the
 // primary action is the desktop download, and it opens on the sample board.

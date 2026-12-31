@@ -38,8 +38,8 @@ const DEFAULT_LAYOUT = {
 
 // The single allowlist both persisted activeTab read paths (localStorage in
 // 11-rendering.js, snapshot restore in 03b-settings-restoration.js) gate against.
-// Usage is a tab on the desktop only.
-const TAB_IDS = new Set(['now', 'risk', 'forecast', 'coach', ...(IS_DESKTOP ? ['usage'] : [])]);
+// Usage is a tab on the desktop and, with sample figures, on the hosted demo.
+const TAB_IDS = new Set(['now', 'risk', 'forecast', 'coach', ...(IS_DESKTOP || isHostedDemo() ? ['usage'] : [])]);
 
 /**
  * @typedef {{from: Date|null, to: Date|null}} ForecastDateWindow
@@ -77,7 +77,7 @@ const TAB_IDS = new Set(['now', 'risk', 'forecast', 'coach', ...(IS_DESKTOP ? ['
  *   statusOverridesStorageKey: string, workflowDefStorageKey: string, workflowConfirmedStorageKey: string,
  *   pendingStatusOverrides: unknown, pendingWorkflowDefinition: unknown, pendingGithubLabelTypes: unknown,
  *   githubLabelTypes: {projectId: string, map: Map<string, string>}|null,
- *   rawRows: RawIssueRow[], columns: string[], currentCsvText: string|null, currentCsvName: string|null,
+ *   rawRows: RawIssueRow[], columns: string[], currentCsvText: string|null, currentCsvName: string|null, sampleWeeks: number|null,
  *   githubProject: GithubProjectSource|null, githubRepository: GithubRepositorySource|null,
  *   githubLoad: {generation: number, busy: boolean, ciRetryBusy: boolean, ciRetry: {at: number, timer: number}|null,
  *     stagedRead: GithubStagedReadRun|null,
@@ -136,6 +136,7 @@ const state = {
   // would snapshot the wrong CSV after load-a-snapshot-then-save.
   currentCsvText: null,
   currentCsvName: null,
+  sampleWeeks: null,                // The whole weeks loadSampleData moved the sample board's dates by, or null while any other dataset is loaded. Written by commitDataset; the sample AI usage shows only while it is set, moved by the same weeks
   filters: {},       // {colName: Set of selected values}
   filterableCols: [], // columns chosen for filtering
   dateRange: { from: null, to: null },
@@ -257,7 +258,7 @@ const state = {
   // Blocker age-bucket boundaries. The last bucket is
   // implicit and open-ended (14+ by default). Tweakable.
   blockerAgeBuckets: [3, 7, 14],
-  activeTab: 'now',                 // 'now' (standup prep) | 'risk' (retro prep) | 'forecast' (planning) | 'coach' (guidance) | 'usage' (desktop only) — persisted to localStorage; validated on read against TAB_IDS
+  activeTab: 'now',                 // 'now' (standup prep) | 'risk' (retro prep) | 'forecast' (planning) | 'coach' (guidance) | 'usage' (desktop and hosted demo) — persisted to localStorage; validated on read against TAB_IDS
   coachView: 'findings',            // 'findings' (fired signals) | 'guides' (the explanation library) — persisted to localStorage as flowDash.coachView
   coachGuideSel: 'lead-time',       // id of the guide the Guides view is reading; a COACH_GUIDES id, validated on read against COACH_GUIDE_IDS — persisted to localStorage as flowDash.coachGuideSel
   coachHighlight: null,             // session-only: the chart a coach chat Show me press opened, {chart, keys, missing}: the item keys ringed on it and the action's keys it no longer plots. Cleared by clearCoachHighlight on refresh(), a breakdown chip toggle and a new conversation
