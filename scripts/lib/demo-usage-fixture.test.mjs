@@ -217,3 +217,24 @@ test('a sample usage file whose parts disagree is refused and fetched again', as
     });
   }
 });
+
+test('a sample usage file with an answer that ends on another day is refused and fetched again', async (t) => {
+  const dayBefore = (day) => new Date(Date.parse(`${day}T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
+  const endDamage = {
+    'All tools': (file) => { file.summary.figures.end = dayBefore(file.summary.figures.end); },
+    'one tool': (file) => {
+      const [, codex] = file.summary.toolSummaries.find(([tool]) => tool === 'codex');
+      codex.figures.end = dayBefore(codex.figures.end);
+    },
+  };
+  for (const [name, damage] of Object.entries(endDamage)) {
+    await t.test(name, async () => {
+      const page = samplePage();
+      damage(page.served);
+      await assert.rejects(askAsView(page), { kind: 'sample-unreadable' });
+      page.served = fixture();
+      await askAsView(page);
+      assert.equal(page.fetches, 2, 'the refused file is forgotten and fetched again');
+    });
+  }
+});
