@@ -34837,10 +34837,12 @@ function aiTextOf(content) {
 const AI_ITEM_KEY = /[\w.-]{1,39}\/[\w.-]{1,100}#\d+|[A-Za-z][A-Za-z0-9_]{0,49}-\d+/g;
 
 // The two forms Flowgauge itself writes a date in when it sends one: a tool's YYYY-MM-DD
-// (aiLocalDate, and the dates a filter names) and a finding's formatScopeDate ("05 Sept 26").
-// A date in any other form is read as numbers. A match is a date only as a whole token: one that
-// runs on into a decimal or a thousands group is left for the figure check.
-const AI_DATE = /(?:\b\d{4}-\d{2}-\d{2}\b|\b\d{2} (?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sept?|Oct|Nov|Dec) \d{2}\b)(?![.,]\d)/g;
+// (aiLocalDate, and the dates a filter names) and a finding's formatScopeDate ("05 Sept 26",
+// or "05 Sept ’26" where the Unicode data marks the year; a straight apostrophe is read too, and
+// the mark is dropped when names are compared). A date in any other form is read as numbers. A
+// match is a date only as a whole token: one that runs on into a decimal or a thousands group is
+// left for the figure check.
+const AI_DATE = /(?:\b\d{4}-\d{2}-\d{2}\b|\b\d{2} (?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sept?|Oct|Nov|Dec) [’']?\d{2}\b)(?![.,]\d)/g;
 // The characters Unicode names a hyphen besides the keyboard one. A model often writes a key with
 // U+2011 so it cannot break across lines. A dash or a minus sign is left alone: it also separates
 // a word from a figure.
@@ -34902,7 +34904,7 @@ function aiUngroundedFigures(text, sources, itemKeys, nameSources = []) {
         const whole = !/[\w./#-]/.test(s.charAt(offset - 1)) && !/^(?:[\w#/-]|[.,]\d)/.test(s.slice(offset + key.length, offset + key.length + 2));
         return whole && isName(key.toLowerCase()) ? ' ' : key;
       })
-      .replace(AI_DATE, date => (isName(date.toLowerCase()) ? ' ' : date));
+      .replace(AI_DATE, date => (isName(date.replace(/[’']/, '').toLowerCase()) ? ' ' : date));
   };
   for (const src of sources) {
     const figures = read(src, name => { named.add(name); return true; });
