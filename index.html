@@ -7056,7 +7056,7 @@ limitations under the License.
           <p>That read then reads, for each selected repository, the newest 300 deployments with their commit, environment and creation time, the statuses of its production deployments, the newest 300 closed pull requests with their numbers, dates and merge commits, and the commit times of up to 100 deployed pull requests, at most 250 commits each. Those answers also carry the accounts GitHub attaches to them, such as who created each deployment, each closed pull request’s author, assignees, requested reviewers and who turned on auto-merge, and who wrote and committed each commit, and free text such as deployment descriptions and payloads, pull request titles, bodies, labels and branch names, and commit messages; Rust keeps only the numbers, identifiers, environment names, production flags and times it needs and drops the rest as it arrives. A repository Snapshot also stores, for each merged pull request read, its number, merge date, whether and when a production deployment shipped it and its commits' times, never a commit identifier, message, environment name or person; for each production deployment read, when it first succeeded and whether it had more statuses than were read; and, for each repository, how many deployments and pull requests were read and whether those reads stopped, or why deployments could not be read and when to try again. A Project load makes the same review read and deployment read, once its merged pull requests are read, for each repository that holds one of its issues or pull requests, under the same limits and with the same handling of accounts and free text; GitHub names those repositories in the Project read, so the check of selected repositories does not apply. Those reads cover the pull requests and deployments of those repositories whether or not they relate to the Project, and a Project Snapshot also stores each of those repositories’ identity and name and the same review and deployment evidence a repository Snapshot stores.</p>
         </details>
         <h3>Coach and AI providers</h3>
-        <p>If you start a coach conversation on the Coach tab, what goes to the AI provider or local server you chose, under your own key if it needs one, is the coach’s fired findings as it words them, including any label, status, issue type or cause name a finding mentions, its explanation cards and guides (for a Local server, only the cards for those findings and the guides it looks up), the questions you type, and the figures it computes for you, which can carry item keys, titles, issue types, statuses, assignee names, project keys, labels, dates, day figures, ages and whether an item is flagged as blocked and, when you ask about one item, its description, never a raw export row; none of that goes to any provider or server unless you do. Before that, only two buttons send a request: Connect checks the provider or server you chose, with your key if you gave one, and Find models asks a Local server on this computer for its model list, with no key and no board data.</p>
+        <p>If you start a coach conversation on the Coach tab, what goes to the AI provider or local server you chose, under your own key if it needs one, is the coach’s fired findings as it words them, including any label, status, issue type or cause name a finding mentions, its explanation cards and guides (for a Local server, only the cards for those findings and the guides it looks up), the questions you type, and the figures it computes for you, which can carry item keys, titles, issue types, statuses, assignee names, project keys, labels, dates, day figures, ages and whether an item is flagged as blocked and, when the coach looks up an item, its description, never a raw export row; none of that goes to any provider or server unless you do. Before that, only two buttons send a request: Connect checks the provider or server you chose, with your key if you gave one, and Find models asks a Local server on this computer for its model list, with no key and no board data.</p>
         <p>AI provider keys remain session-only.</p>
         <h3>Usage tab</h3>
         <p>The Usage tab reads your own Claude Code transcripts, Codex session logs and Antigravity conversation logs, the folder each Antigravity conversation recorded, and the git settings of the folders they ran in, on this machine. The first read starts when you open the Usage tab with a board loaded; starting the app or loading a board before then reads nothing. After that, the app reads new logs each time it starts. Once the app records that you deleted your usage data, nothing is read again and the app does not listen for token reports until you press Regenerate, even if a file could not be deleted. If the delete is refused or cannot be recorded, nothing is deleted, and reading and listening can continue. It writes one usage file of token counts with each turn’s model, time, folder path, branch and repository, session start type when recorded, and the name you type if any, never conversation text. For Codex work item attribution, the app saves a repository-scoped issue reference, a Jira key, or Unattributed. Raw remote URLs, command text and results stay out of the usage file. Nothing is uploaded. The app saves the weekly allowance percentage reported by Codex, its observation time, and the reset time when provided. The usage file is a database on this machine; a usage.jsonl from an earlier version is kept beside it as an untouched backup. Turn on Pause tracking under Data &amp; privacy to stop reading logs; saved usage stays viewable and exportable.</p>
@@ -34455,8 +34455,9 @@ function renderCoachPane() {
    PRIVACY BOUNDARY (docs/PRIVACY.md): the briefing is cardId + severity +
    coachSignalDetail's own sentence, built field by field. Tool results are
    built from 07d's field allowlist and CAN carry item keys, titles, statuses,
-   assignee names, labels, ages and, on request, one item's description; the
-   show-before-send disclosure says so. Never the whole board, never a raw row.
+   assignee names, labels, ages and, when the coach looks up an item, its
+   description; the show-before-send disclosure says so. Never the whole board,
+   never a raw row.
 
    HOSTILE INPUT: the provider's answer is external data with no more standing
    than a pasted file. Its text is escaped on the way to the DOM, a tool call it
@@ -35037,7 +35038,7 @@ function aiErrorWording() {
     // said as the rule it broke and the shape of an address that would pass.
     ['endpoint-malformed', `That base URL is not a web address Flowgauge can use. Type the full address including https:// (or http:// for a server on this machine), for example ${p.endpointExample}.`],
     ['endpoint-insecure', `A base URL must use https, unless the server runs on this machine (localhost, a 127.x address or [::1]), where http is allowed.`],
-    ['endpoint-extra', `Leave the user name, password, query and fragment out of the base URL; only the address and path are used.`],
+    ['endpoint-extra', AI_ENDPOINT_EXTRA],
     ['invalid-model', `Type a model name: a short single token with no spaces, for example gpt-5.6-terra or qwen3:8b.`],
     ['network-error', `Could not reach ${dest}. Check your connection, then try again.`],
     ['cancelled', `Cancelled. ${dest} may still charge for the request that was already sent.`],
@@ -35059,6 +35060,7 @@ function aiErrorWording() {
   const floor = `Something went wrong talking to ${dest}. Try again.`;
   return { kinds, floor };
 }
+const AI_ENDPOINT_EXTRA = 'Leave the user name, password, query and fragment out of the base URL; only the address and path are used.';
 // The ways Rust refuses a Local address, said the same by Find models and by Connect.
 /** @returns {[string, string][]} */
 function aiLocalAddressWording() {
@@ -35066,6 +35068,7 @@ function aiLocalAddressWording() {
   return [
     ['endpoint-not-local', notLocal],
     ['endpoint-insecure', notLocal],
+    ['endpoint-extra', AI_ENDPOINT_EXTRA],
     ['endpoint-malformed', `That base URL is not an address Flowgauge can use. Type it in full, for example ${AI_PROVIDERS.local.endpointExample}.`],
   ];
 }
@@ -35089,7 +35092,7 @@ function aiDiscoveryStatus() {
   const dest = aiDestination();
   if (status === 'looking') return `Looking for models at ${dest}…`;
   if (status !== 'done') return '';
-  if (models.length) return `Found ${plural(models.length, 'model')} at ${dest}. ${omitted ? 'Others are not shown; type a name to use one.' : 'Choose one.'}`;
+  if (models.length) return `Found ${plural(models.length, 'model')} at ${dest}. ${omitted ? 'Some are not shown. Choose one, or type a model name with no spaces.' : 'Choose one.'}`;
   return omitted
     ? `${dest} listed models, but none has a name Flowgauge can use.`
     : `${dest} answered but offers no models. Load or download a model in the server, then find models again.`;
@@ -35281,6 +35284,7 @@ async function aiFindModels() {
   aiPanel.discovery = answer;
   aiPanel.openKeyBox = wantsKey;
   renderCoachAiPanel();
+  aiRevealFocus();
 }
 
 // Disconnect. The panel returns to the connect form FIRST: the credential is already
@@ -35534,9 +35538,10 @@ function aiRenderTurns(log, conv) {
 }
 
 // Show-before-send. It names what the findings carry, what the tool results can carry
-// (item text, on request one description), the destination this session actually reaches (the
-// vendor and its host, the typed host and the shape it speaks, or the Local server, which may pass
-// the data on), and what is NOT sent. It is a gate, not a notice: nothing is
+// (item text, one description when the coach looks up an item), the destination
+// this session actually reaches (the vendor and its host, the typed host and the
+// shape it speaks, or the Local server, which may pass the data on), and what is
+// NOT sent. It is a gate, not a notice: nothing is
 // dispatched until the "Send to" button is pressed.
 /** @param {number} fired @returns {SafeHtml} */
 function aiDisclosureHtml(fired) {
@@ -35549,7 +35554,7 @@ function aiDisclosureHtml(fired) {
       ? html`Flowgauge also sends the coach's explanation card for each finding, any guide the coach looks up, and each question you type. `
       : html`Flowgauge also sends the coach's explanation cards and guides, and each question you type. `,
     html`To answer, the coach may ask Flowgauge to compute figures for a scope you name. Those results leave too, and can carry item keys, titles, issue types, statuses, assignee names, project keys, labels, dates, day figures, ages and whether an item is flagged as blocked, `,
-    html`and, when you ask about one item, its description from your export. `,
+    html`and, when the coach looks up an item, its description from your export. `,
     local
       ? html`It goes to ${aiDestination()}, a server on this computer, ${withKey}. If that server passes requests on, as Ollama does for its cloud models, your data leaves this computer too. `
       : html`It goes to ${aiDestination()} ${aiPanel.session.endpoint ? `(an ${aiProviderLabel()}-compatible endpoint you typed)` : `(${aiProviderHost()})`} ${withKey}. `,
@@ -35815,6 +35820,7 @@ function renderCoachAiPanel() {
       if (localForm || provider.value === 'local') {
         aiPanel.form = { provider: provider.value, endpoint: provider.value === 'local' ? AI_LOCAL_PRESETS[0].endpoint : '', model: AI_PROVIDERS[provider.value].model };
         aiPanel.discovery = aiDiscovery();
+        state._coachAi = aiPanelState();
         renderCoachAiPanel();
         return;
       }

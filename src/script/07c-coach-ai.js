@@ -25,8 +25,9 @@
    PRIVACY BOUNDARY (docs/PRIVACY.md): the briefing is cardId + severity +
    coachSignalDetail's own sentence, built field by field. Tool results are
    built from 07d's field allowlist and CAN carry item keys, titles, statuses,
-   assignee names, labels, ages and, on request, one item's description; the
-   show-before-send disclosure says so. Never the whole board, never a raw row.
+   assignee names, labels, ages and, when the coach looks up an item, its
+   description; the show-before-send disclosure says so. Never the whole board,
+   never a raw row.
 
    HOSTILE INPUT: the provider's answer is external data with no more standing
    than a pasted file. Its text is escaped on the way to the DOM, a tool call it
@@ -607,7 +608,7 @@ function aiErrorWording() {
     // said as the rule it broke and the shape of an address that would pass.
     ['endpoint-malformed', `That base URL is not a web address Flowgauge can use. Type the full address including https:// (or http:// for a server on this machine), for example ${p.endpointExample}.`],
     ['endpoint-insecure', `A base URL must use https, unless the server runs on this machine (localhost, a 127.x address or [::1]), where http is allowed.`],
-    ['endpoint-extra', `Leave the user name, password, query and fragment out of the base URL; only the address and path are used.`],
+    ['endpoint-extra', AI_ENDPOINT_EXTRA],
     ['invalid-model', `Type a model name: a short single token with no spaces, for example gpt-5.6-terra or qwen3:8b.`],
     ['network-error', `Could not reach ${dest}. Check your connection, then try again.`],
     ['cancelled', `Cancelled. ${dest} may still charge for the request that was already sent.`],
@@ -629,6 +630,7 @@ function aiErrorWording() {
   const floor = `Something went wrong talking to ${dest}. Try again.`;
   return { kinds, floor };
 }
+const AI_ENDPOINT_EXTRA = 'Leave the user name, password, query and fragment out of the base URL; only the address and path are used.';
 // The ways Rust refuses a Local address, said the same by Find models and by Connect.
 /** @returns {[string, string][]} */
 function aiLocalAddressWording() {
@@ -636,6 +638,7 @@ function aiLocalAddressWording() {
   return [
     ['endpoint-not-local', notLocal],
     ['endpoint-insecure', notLocal],
+    ['endpoint-extra', AI_ENDPOINT_EXTRA],
     ['endpoint-malformed', `That base URL is not an address Flowgauge can use. Type it in full, for example ${AI_PROVIDERS.local.endpointExample}.`],
   ];
 }
@@ -659,7 +662,7 @@ function aiDiscoveryStatus() {
   const dest = aiDestination();
   if (status === 'looking') return `Looking for models at ${dest}…`;
   if (status !== 'done') return '';
-  if (models.length) return `Found ${plural(models.length, 'model')} at ${dest}. ${omitted ? 'Others are not shown; type a name to use one.' : 'Choose one.'}`;
+  if (models.length) return `Found ${plural(models.length, 'model')} at ${dest}. ${omitted ? 'Some are not shown. Choose one, or type a model name with no spaces.' : 'Choose one.'}`;
   return omitted
     ? `${dest} listed models, but none has a name Flowgauge can use.`
     : `${dest} answered but offers no models. Load or download a model in the server, then find models again.`;
@@ -851,6 +854,7 @@ async function aiFindModels() {
   aiPanel.discovery = answer;
   aiPanel.openKeyBox = wantsKey;
   renderCoachAiPanel();
+  aiRevealFocus();
 }
 
 // Disconnect. The panel returns to the connect form FIRST: the credential is already
@@ -1104,9 +1108,10 @@ function aiRenderTurns(log, conv) {
 }
 
 // Show-before-send. It names what the findings carry, what the tool results can carry
-// (item text, on request one description), the destination this session actually reaches (the
-// vendor and its host, the typed host and the shape it speaks, or the Local server, which may pass
-// the data on), and what is NOT sent. It is a gate, not a notice: nothing is
+// (item text, one description when the coach looks up an item), the destination
+// this session actually reaches (the vendor and its host, the typed host and the
+// shape it speaks, or the Local server, which may pass the data on), and what is
+// NOT sent. It is a gate, not a notice: nothing is
 // dispatched until the "Send to" button is pressed.
 /** @param {number} fired @returns {SafeHtml} */
 function aiDisclosureHtml(fired) {
@@ -1119,7 +1124,7 @@ function aiDisclosureHtml(fired) {
       ? html`Flowgauge also sends the coach's explanation card for each finding, any guide the coach looks up, and each question you type. `
       : html`Flowgauge also sends the coach's explanation cards and guides, and each question you type. `,
     html`To answer, the coach may ask Flowgauge to compute figures for a scope you name. Those results leave too, and can carry item keys, titles, issue types, statuses, assignee names, project keys, labels, dates, day figures, ages and whether an item is flagged as blocked, `,
-    html`and, when you ask about one item, its description from your export. `,
+    html`and, when the coach looks up an item, its description from your export. `,
     local
       ? html`It goes to ${aiDestination()}, a server on this computer, ${withKey}. If that server passes requests on, as Ollama does for its cloud models, your data leaves this computer too. `
       : html`It goes to ${aiDestination()} ${aiPanel.session.endpoint ? `(an ${aiProviderLabel()}-compatible endpoint you typed)` : `(${aiProviderHost()})`} ${withKey}. `,
@@ -1385,6 +1390,7 @@ function renderCoachAiPanel() {
       if (localForm || provider.value === 'local') {
         aiPanel.form = { provider: provider.value, endpoint: provider.value === 'local' ? AI_LOCAL_PRESETS[0].endpoint : '', model: AI_PROVIDERS[provider.value].model };
         aiPanel.discovery = aiDiscovery();
+        state._coachAi = aiPanelState();
         renderCoachAiPanel();
         return;
       }
