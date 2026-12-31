@@ -343,9 +343,11 @@ function usageStoreChanged(failure) {
   return /** @type {LiveFailure|null|undefined} */ (failure)?.kind === 'usage-changed';
 }
 
-// The open's two calls carry its id, so Rust reports the open's read under the same id as the page's report.
-/** @param {number} id @param {UsageOpenTiming} timing @returns {Promise<void>} */
-async function usageReadAndMount(id, timing) {
+// The open's two calls carry its id, so Rust reports the open's read under the same id as the page's report. A store that
+// changed is read again at once, as the save that changed it is most likely over; `readAgain` says this open has done so,
+// and it pauses before any later new read.
+/** @param {number} id @param {UsageOpenTiming} timing @param {boolean} [readAgain] @returns {Promise<void>} */
+async function usageReadAndMount(id, timing, readAgain = false) {
   usageShowReadNotice('Reading the usage file…');
   const current = () => usageReadIsCurrent(id);
   const waiting = () => usageShowReadNotice(USAGE_WAITING);
@@ -378,7 +380,7 @@ async function usageReadAndMount(id, timing) {
     // A run that ended after this extent was read may have saved the first Turns.
     if (state.usage.refreshDue) {
       state.usage.refreshDue = false;
-      return usageReadAndMount(id, timing);
+      return usageReadAndMount(id, timing, readAgain);
     }
     const { refreshFailure } = state.usage;
     state.usage.refreshFailure = null;
@@ -398,9 +400,9 @@ async function usageReadAndMount(id, timing) {
     if (!changed) usageShowFailure(failure, refresh);
   });
   if (changed) {
-    await usagePauseWhileBusy(timing, performance.now() - timing.busyWaitMs);
+    if (readAgain) await usagePauseWhileBusy(timing, performance.now() - timing.busyWaitMs);
     if (!latest()) return;
-    return usageReadAndMount(id, timing);
+    return usageReadAndMount(id, timing, true);
   }
   if (!reply) return;
   timing.addUpMs = reply.ms;
@@ -628,7 +630,7 @@ function renderUsageView() {
 
 // Asks for the summary of a changed selection. The held figures stay, marked busy, until the reply paints; a reply that a
 // later request, read, refresh or close superseded is dropped. A store that changed since the held extent is read again from
-// it, which answers this selection too.
+// it, which answers this selection too. The number sent as `selection` lets Rust stop the read this one supersedes.
 /** @param {ReturnType<typeof usageSummaryRequest>} request @returns {Promise<boolean>} */
 async function usageRequestSummary(request) {
   const { query, inventory, revision, key } = request;
@@ -640,7 +642,7 @@ async function usageRequestSummary(request) {
   usageSetViewStatus(USAGE_UPDATING, false);
   usageDropPendingSections();
   usageSetBusy(true);
-  const reply = await usageAskWhileBusy('usage_summary', { query, revision, open: null }, { busyWaitMs: 0, busyPolls: 0 }, latest,
+  const reply = await usageAskWhileBusy('usage_summary', { query, revision, open: null, selection: seq }, { busyWaitMs: 0, busyPolls: 0 }, latest,
     () => usageSetViewStatus(USAGE_WAITING, false),
     (failure, refresh) => { if (usageStoreChanged(failure)) usageRefreshFigures(); else usageShowFailure(failure, refresh); });
   if (!reply || !latest()) return false;

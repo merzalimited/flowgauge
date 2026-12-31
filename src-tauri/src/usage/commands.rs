@@ -9,7 +9,8 @@ use super::summary::{self, PageList, UsageExtent, UsageQuery};
 use super::{single_flight, tauri_error, UsageLocks};
 
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, Weak};
 use std::time::Instant;
 
 use crate::diagnostics::event_line;
@@ -27,7 +28,38 @@ pub struct UsageState {
     locks: UsageLocks,
     // The last read's stage times and sizes, held for the page's next open report to print.
     last_read: Mutex<Option<NativeRead>>,
+    selections: SelectionReads,
     telemetry: Arc<TelemetryListener>,
+}
+
+// Every unfinished selection read, by the page's number for it, with the flag that stops it. The read
+// owns its flag, so a finished read's no longer upgrades.
+#[derive(Default)]
+pub(super) struct SelectionReads(Mutex<Vec<(u64, Weak<AtomicBool>)>>);
+
+impl SelectionReads {
+    // The flag a summary read stops on, held for as long as the read runs. A selection stops every
+    // unfinished one with a lower number, in whatever order they arrived. One with a lower or equal number
+    // stops none of them and is not stopped on arrival: calls can arrive out of order, and a reloaded page
+    // counts from the start again. A read with no number, an open's or a refresh's, stops nothing and is
+    // never stopped.
+    pub(super) fn begin(&self, selection: Option<u64>) -> Arc<AtomicBool> {
+        let stop = Arc::new(AtomicBool::new(false));
+        if let Some(selection) = selection {
+            let mut reads = lock_field(&self.0);
+            reads.retain(|(number, read)| {
+                let Some(read) = read.upgrade() else {
+                    return false;
+                };
+                if *number < selection {
+                    read.store(true, Ordering::Relaxed);
+                }
+                *number >= selection
+            });
+            reads.push((selection, Arc::downgrade(&stop)));
+        }
+        stop
+    }
 }
 
 // What the native side measured of one open of the Usage view: the extent read's stage times and
@@ -99,8 +131,8 @@ pub(super) fn extent_measured(
 
 // Answers the summary of `query` with its tool variants as JSON text, refused as usage-changed when
 // the store no longer holds `revision`. The slot measures the complete answer, including tool
-// variants, only for the matching open. A busy, refused or failed read clears that figure so the
-// report never shows an earlier answer's size.
+// variants, only for the matching open. A busy, refused, stopped or failed read clears that figure so
+// the report never shows an earlier answer's size. A read told to `stop` answers `cancelled`.
 pub(super) fn summary_measured(
     locks: &UsageLocks,
     store: &Path,
@@ -108,13 +140,14 @@ pub(super) fn summary_measured(
     revision: u64,
     open: Option<u64>,
     last_read: &Mutex<Option<NativeRead>>,
+    stop: &AtomicBool,
 ) -> Result<String, UsageFailure> {
     let summary = read_snapshot(
         locks,
         data_folder(store),
         true,
         Some(revision),
-        |conn, _| summary::tool_summaries(conn, query),
+        |conn, _| summary::tool_summaries(conn, query, stop),
     )
     // All numeric values are finite.
     .map(|summary| {
@@ -313,14 +346,18 @@ pub async fn usage_extent(
 }
 
 // The selection and its tool variants, answered as `usage_extent` answers. The page sends
-// `open` so the answer's size is recorded against that open's extent.
+// `open` so the answer's size is recorded against that open's extent, and `selection` to number a
+// read of a changed selection.
 #[tauri::command]
-pub async fn usage_summary(
-    app: AppHandle,
+pub async fn usage_summary<R: tauri::Runtime>(
+    app: AppHandle<R>,
     query: UsageQuery,
     revision: u64,
     open: Option<u64>,
+    selection: Option<u64>,
 ) -> Result<tauri::ipc::Response, UsageFailure> {
+    // Numbered before the read is queued, so a later selection stops this one even while it waits.
+    let stop = app.state::<UsageState>().selections.begin(selection);
     tauri::async_runtime::spawn_blocking(move || {
         let store = app
             .path()
@@ -335,6 +372,7 @@ pub async fn usage_summary(
             revision,
             open,
             &usage.last_read,
+            &stop,
         )
         .map(tauri::ipc::Response::new)
     })

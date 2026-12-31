@@ -2,6 +2,7 @@ use super::*;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::AtomicBool;
 
 use crate::telemetry::TelemetryListener;
 use crate::test_support::TempDir;
@@ -546,7 +547,15 @@ pub(super) fn reads(
     let last_read = Mutex::new(None);
     [
         extent_measured(locks, &file, None, &last_read),
-        summary_measured(locks, &file, &query, revision, None, &last_read),
+        summary_measured(
+            locks,
+            &file,
+            &query,
+            revision,
+            None,
+            &last_read,
+            &AtomicBool::new(false),
+        ),
         page_measured(locks, &file, &query, &sessions, 0, revision),
     ]
 }

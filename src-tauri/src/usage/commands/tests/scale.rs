@@ -2,11 +2,13 @@ use super::{default_query_json, page_answer, sizes_printed};
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
+use std::sync::atomic::AtomicBool;
 use std::sync::Mutex;
+use std::time::Instant;
 
 use crate::test_support::TempDir;
 use crate::usage::commands::{extent_measured, summary_measured};
-use crate::usage::database::{create_store, save, StoreUpdate};
+use crate::usage::database::{create_store, save, StoreUpdate, STORE_FILE};
 use crate::usage::repositories::RepositoryRule;
 use crate::usage::store::USAGE_FILE;
 use crate::usage::summary::UsageQuery;
@@ -143,14 +145,63 @@ fn scale_store() -> (TempDir, PathBuf) {
     (tmp, file)
 }
 
-// The page's default selection with its window moved to the last 30 days of the store, the 30 days
-// before them as the baseline.
-fn scale_query_json() -> Value {
+// The page's default selection over `range` and its `baseline`, on the store's last day.
+fn selection_json(range: Value, baseline: Value) -> Value {
     let mut query = default_query_json(json!(20));
-    query["range"] = json!({ "kind": "between", "from": "2027-12-06", "to": "2028-01-04" });
-    query["baseline"] = json!({ "kind": "between", "from": "2027-11-06", "to": "2027-12-05" });
+    query["range"] = range;
+    query["baseline"] = baseline;
     query["today"] = json!("2028-01-04");
     query
+}
+
+fn between(from: &str, to: &str) -> Value {
+    json!({ "kind": "between", "from": from, "to": to })
+}
+
+// The window is the last 30 days of the store, the 30 days before them the baseline.
+fn scale_query_json() -> Value {
+    selection_json(
+        between("2027-12-06", "2028-01-04"),
+        between("2027-11-06", "2027-12-05"),
+    )
+}
+
+// All time, which the page compares with no baseline.
+fn all_query_json() -> Value {
+    selection_json(json!({ "kind": "all" }), Value::Null)
+}
+
+// `query` with a connected board of 500 delivered cohort items, none of which a Turn names.
+fn with_board(mut query: Value) -> Value {
+    const REPOSITORY: &str = "github.com/acme/repository-00";
+    query["workItems"] = json!({
+        "source": "github",
+        "startType": null,
+        "items": (0..500)
+            .map(|i| json!({ "key": format!("item-{i}"), "delivered": true, "inCohort": true }))
+            .collect::<Vec<_>>(),
+        "refs": (0..500)
+            .map(|i| json!([format!("{REPOSITORY}#{i}"), i]))
+            .collect::<Vec<_>>(),
+        "parents": [],
+        "projectRepositories": [REPOSITORY],
+    });
+    query
+}
+
+// Makes `call` five times, printing each one's milliseconds, since the first is the coldest, and
+// answers the last. No time is asserted.
+fn timed(label: &str, mut call: impl FnMut() -> String) -> String {
+    let mut answer = String::new();
+    let millis: Vec<u128> = (0..5)
+        .map(|_| {
+            let started = Instant::now();
+            answer = call();
+            started.elapsed().as_millis()
+        })
+        .collect();
+    println!("{label}: {millis:?} ms");
+    answer
 }
 
 fn query_of(json: Value) -> UsageQuery {
@@ -158,9 +209,11 @@ fn query_of(json: Value) -> UsageQuery {
 }
 
 // The initial open of a 1,200,000-Turn store: the extent and then the summary at the page's
-// default selection answer under one megabyte with exact figures, and the lists continue to their
-// totals a page at a time. Every expectation is the generator's arithmetic, worked out in comments;
-// cost is not asserted, which the parity and price tests own. Run explicitly with `--ignored`.
+// default selection answer under one megabyte with exact figures, All is exact too, and the lists
+// continue to their totals a page at a time. Every expectation is the generator's arithmetic, worked
+// out in comments; cost is not asserted, which the parity and price tests own. The store's size and
+// the time of each range, with and without a loaded board, are printed. Run explicitly with
+// `--ignored --nocapture`.
 #[test]
 #[ignore = "1.2M-Turn scale test: slow, run it explicitly"]
 fn a_store_of_1_2_million_turns_opens_under_one_megabyte_with_exact_figures_and_pages() {
@@ -168,9 +221,41 @@ fn a_store_of_1_2_million_turns_opens_under_one_megabyte_with_exact_figures_and_
     let locks = UsageLocks::default();
     let last_read = Mutex::new(None);
     let revision = stored_revision(&file);
-    let extent = extent_measured(&locks, &file, Some(1), &last_read).unwrap();
+    let store = file.with_file_name(STORE_FILE);
+    let wal = file.with_file_name(format!("{STORE_FILE}-wal"));
+    let wal_bytes = if wal.exists() {
+        std::fs::metadata(&wal).unwrap().len()
+    } else {
+        0
+    };
+    println!(
+        "store: {} bytes, {wal_bytes} of them the write-ahead log",
+        std::fs::metadata(&store).unwrap().len() + wal_bytes
+    );
+    let summarise = |label: &str, query: &UsageQuery, open: Option<u64>| {
+        timed(label, || {
+            summary_measured(
+                &locks,
+                &file,
+                query,
+                revision,
+                open,
+                &last_read,
+                &AtomicBool::new(false),
+            )
+            .unwrap()
+        })
+    };
+    let extent = timed("extent", || {
+        extent_measured(&locks, &file, Some(1), &last_read).unwrap()
+    });
+    let week = query_of(selection_json(
+        between("2027-12-29", "2028-01-04"),
+        between("2027-12-22", "2027-12-28"),
+    ));
+    summarise("7 days", &week, None);
     let query = query_of(scale_query_json());
-    let summary = summary_measured(&locks, &file, &query, revision, Some(1), &last_read).unwrap();
+    let summary = summarise("30 days", &query, Some(1));
     assert!(
         extent.len() + summary.len() < 1_000_000,
         "the open answered {} + {} bytes",
@@ -178,6 +263,16 @@ fn a_store_of_1_2_million_turns_opens_under_one_megabyte_with_exact_figures_and_
         summary.len()
     );
     assert!(sizes_printed(1, &last_read).ends_with("over_budget=false"));
+    let quarter = query_of(selection_json(
+        between("2027-10-07", "2028-01-04"),
+        between("2027-07-09", "2027-10-06"),
+    ));
+    summarise("90 days", &quarter, None);
+    let all = summarise("All", &query_of(all_query_json()), None);
+    let board = query_of(with_board(scale_query_json()));
+    let board = summarise("30 days with board", &board, None);
+    let all_board = query_of(with_board(all_query_json()));
+    let all_board = summarise("All with board", &all_board, None);
 
     // Day 0 is 2026-12-01 = 1,796,083,200 s (20,788 days after the epoch); the last Turn is day 399
     // (2028-01-04) at (2,999 * 28) s = 83,972 s into it, so 1,796,083,200 + 399 * 86,400 + 83,972.
@@ -239,6 +334,21 @@ fn a_store_of_1_2_million_turns_opens_under_one_megabyte_with_exact_figures_and_
     let baseline = &summary["baseline"]["total"];
     assert_eq!(baseline["turns"], 90_000);
     assert_eq!(baseline["tokens"]["input"].as_f64(), Some(134_958_000.0));
+
+    // All is every Turn: 1,200 whole input cycles of 1,499,500 and day 340's 3,000 extra tokens make
+    // 1,799,403,000; 120,000 output cycles of 2,045 make 245,400,000; 1,200,000 Turns of 5,000 cache
+    // reads make 6,000,000,000; 1,200,000 / 25 = 48,000 sessions.
+    let all: Value = serde_json::from_str(&all).unwrap();
+    let total = &all["figures"]["total"];
+    assert_eq!(total["turns"], 1_200_000);
+    assert_eq!(total["tokens"]["input"].as_f64(), Some(1_799_403_000.0));
+    assert_eq!(total["tokens"]["output"].as_f64(), Some(245_400_000.0));
+    assert_eq!(total["tokens"]["cacheRead"].as_f64(), Some(6_000_000_000.0));
+    assert_eq!(total["sessions"], 48_000);
+    for (answer, turns) in [(board, 90_000), (all_board, 1_200_000)] {
+        let answer: Value = serde_json::from_str(&answer).unwrap();
+        assert_eq!(answer["figures"]["total"]["turns"], turns);
+    }
 
     // Session s holds Turns 25s..25s+25, so the window's sessions are 44,400..48,000 and take every
     // branch s % 2000, each named feature/b-NNNN.

@@ -178,7 +178,7 @@ pub(super) fn parse_store(bytes: &[u8]) -> Result<UsageStore, UsageFailure> {
 // The only (outputRecorded, outputSource) pairs the writer produces: neither key on a row written
 // before they existed, a transcript count on any runtime, and on a Claude Code row a placeholder or
 // a telemetry recovery. Any other pair contradicts itself.
-fn output_flags_admissible(row: &UsageRow) -> bool {
+pub(super) fn output_flags_admissible(row: &UsageRow) -> bool {
     let claude_code = row.runtime == RUNTIME_CLAUDE_CODE;
     match (row.output_recorded, row.output_source) {
         (None, None) | (Some(true), Some(OutputSource::Transcript)) => true,
