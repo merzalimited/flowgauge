@@ -3,7 +3,10 @@ use std::collections::{BTreeMap, BTreeSet};
 use rusqlite::{params, params_from_iter, Connection};
 use serde_json::{json, Value};
 
-use super::{usage_extent, usage_summary, Cost, Scan, UsageQuery, UsageSummary};
+use super::{
+    usage_extent, usage_summary, Cost, Scan, UsageQuery, UsageSummary, DAY_TOOL_TURNS,
+    DISTRIBUTED_SESSIONS,
+};
 use crate::test_support::TempDir;
 use crate::usage::database::{create_store, save, write_usage_jsonl, StoreUpdate};
 use crate::usage::failure::UsageFailure;
@@ -643,6 +646,75 @@ fn session_turns_count_every_session_before_the_limit() {
         found.is_empty(),
         "sessionTurns differs:\n{}",
         found.join("\n")
+    );
+}
+
+// A store's answer to `query` as the wire carries it, with the Turns it tallied by day and tool and
+// the sessions it counted into the Turn distribution.
+fn answer_and_work(conn: &Connection, query: &UsageQuery) -> (Value, (usize, usize)) {
+    DAY_TOOL_TURNS.set(0);
+    DISTRIBUTED_SESSIONS.set(0);
+    let summary = usage_summary(conn, query);
+    let work = (DAY_TOOL_TURNS.get(), DISTRIBUTED_SESSIONS.get());
+    let summary = summary.expect("the case is summarised");
+    let answer = serde_json::to_value(summary.wire(query)).expect("the summary serialises");
+    (answer, work)
+}
+
+#[test]
+fn only_the_selected_period_builds_the_breakdowns() {
+    // The Turns and sessions of each case's selection alone: usage-tab-delivery also has a
+    // baseline, compare-custom a baseline and a comparison, and cost-day-sessions a Cost trend day.
+    let mismatches: Vec<String> = [
+        ("usage-tab-delivery", (8, 3)),
+        ("compare-custom", (5, 5)),
+        ("cost-day-sessions", (7, 6)),
+    ]
+    .into_iter()
+    .filter_map(|(name, selected)| {
+        let case = case(name);
+        let (_tmp, conn) = store_of(&case);
+        let (_, work) = answer_and_work(&conn, &query_of(&case["query"]));
+        (work != selected)
+            .then(|| format!("{name}: (Turns, sessions) expected {selected:?}, counted {work:?}"))
+    })
+    .collect();
+    assert!(mismatches.is_empty(), "{}", mismatches.join("\n"));
+}
+
+// The case holds 3 Turns on 2026-10-05 in 2 sessions. 2021-10-02 to that day is 1,830 days
+// inclusive and 2021-10-01 to it is 1,831.
+#[test]
+fn per_tool_days_are_built_only_within_the_day_limit() {
+    let mixed = case("daily-cost-mixed-tools");
+    let (_tmp, conn) = store_of(&mixed);
+    let from = |from: &str| {
+        let mut query = mixed["query"].clone();
+        query["range"] = json!({"kind": "between", "from": from, "to": "2026-10-05"});
+        answer_and_work(&conn, &query_of(&query))
+    };
+
+    let (answer, (day_tool_turns, _)) = from("2021-10-02");
+    assert_eq!(answer["figures"]["dayCount"], json!(1830));
+    assert_eq!(
+        answer["dailyByTool"]
+            .as_array()
+            .expect("dailyByTool is an array")
+            .len(),
+        2
+    );
+    assert_eq!(
+        day_tool_turns, 3,
+        "Turns tallied by day and tool at 1,830 days"
+    );
+
+    let (answer, (day_tool_turns, _)) = from("2021-10-01");
+    assert_eq!(answer["figures"]["dayCount"], json!(1831));
+    assert_eq!(answer.get("dailyByTool"), Some(&Value::Null));
+    assert_eq!(answer["sessionTurns"], json!([[1, 1], [2, 1]]));
+    assert_eq!(
+        day_tool_turns, 0,
+        "Turns tallied by day and tool at 1,831 days"
     );
 }
 

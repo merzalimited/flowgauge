@@ -11,7 +11,6 @@ use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::hash::Hash;
 use std::io;
-use std::mem;
 use std::ptr;
 use std::sync::LazyLock;
 
@@ -40,6 +39,13 @@ const MAX_DAYS: i64 = 1830;
 const PREFILTER_DAYS: i64 = 2;
 // Sorts after every timestamp whose year has four digits: ':' follows '9'.
 const AFTER_YEAR_9999: &str = "999:";
+
+// The breakdown work done on this thread, counted because no answer shows work that was discarded.
+#[cfg(test)]
+thread_local! {
+    static DAY_TOOL_TURNS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    static DISTRIBUTED_SESSIONS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
 
 // A local calendar date as a count of days since 1970-01-01. A query date is `YYYY-MM-DD` and
 // never before 1970; a Turn's local date can be 1969-12-31 in a zone west of UTC.
@@ -956,9 +962,14 @@ struct Figures {
     tokens_processed: f64,
     cache_hit_ratio: Option<f64>,
     average_cost_per_day: Option<f64>,
-    // Answered at the top level for the selected period alone.
-    #[serde(skip)]
+}
+
+// The breakdowns the summary answers for the selected period alone.
+#[derive(Default)]
+struct Breakdowns {
     daily_by_tool: Option<Vec<DailyTool>>,
+    // `[turns, sessions]` pairs by ascending Turn count, over every session.
+    session_turns: Vec<(u64, usize)>,
 }
 
 // One tool's Turns on one local day: its processed tokens and priced cost, the cost complete only
@@ -996,16 +1007,13 @@ struct RankedSession {
     work_items: Vec<String>,
 }
 
-// The sessions, costliest first, cut to a limit, none cutting nothing; the counts, and the
-// `[turns, sessions]` pairs by ascending Turn count, are of every session.
+// The sessions, costliest first, cut to a limit, none cutting nothing; the counts are of every
+// session.
 #[derive(Serialize)]
 struct Sessions {
     ranked: Vec<RankedSession>,
     count: usize,
     unpriced: usize,
-    // Answered at the top level for the selected period alone.
-    #[serde(skip)]
-    by_turns: Vec<(u64, usize)>,
 }
 
 impl Sessions {
@@ -1019,10 +1027,6 @@ impl Sessions {
             .iter()
             .filter(|(_, session)| session.tally.all_unpriced())
             .count();
-        let mut by_turns: BTreeMap<u64, usize> = BTreeMap::new();
-        for (_, session) in &ranked {
-            *by_turns.entry(session.tally.turns).or_default() += 1;
-        }
         ranked.sort_by(|(id, session), (other_id, other)| {
             let (tally, other_tally) = (&session.tally, &other.tally);
             tally
@@ -1059,7 +1063,6 @@ impl Sessions {
             ranked,
             count,
             unpriced,
-            by_turns: by_turns.into_iter().collect(),
         }
     }
 }
@@ -1255,12 +1258,14 @@ fn summaries(
         .transpose()?;
     let mut answers = Vec::with_capacity(tools.len());
     for (&tool, branches) in tools.iter().zip(branches) {
-        let mut figures = figures(
+        let mut breakdowns = Breakdowns::default();
+        let figures = figures(
             query,
             bounds,
             selected.for_tool(tool),
             query.comparison_cost,
             query.session_limit,
+            Some(&mut breakdowns),
         );
         let paths = figures
             .by_repository
@@ -1269,8 +1274,8 @@ fn summaries(
             .map(|(repository, tally)| (repository.clone(), sorted(&tally.working_directories)))
             .collect();
         answers.push(UsageSummary {
-            daily_by_tool: figures.daily_by_tool.take(),
-            session_turns: mem::take(&mut figures.sessions.by_turns),
+            daily_by_tool: breakdowns.daily_by_tool,
+            session_turns: breakdowns.session_turns,
             figures,
             baseline: None,
             comparison: None,
@@ -1296,6 +1301,7 @@ fn summaries(
                 before.for_tool(tool),
                 false,
                 query.session_limit,
+                None,
             );
             answer.baseline = Some(Baseline {
                 tokens_processed: period.tokens_processed,
@@ -1312,6 +1318,7 @@ fn summaries(
                 comparison.for_tool(tool),
                 true,
                 query.session_limit,
+                None,
             ));
         }
     }
@@ -1329,7 +1336,7 @@ fn summaries(
         .transpose()?;
     for (&tool, answer) in tools.iter().zip(&mut answers) {
         if let Some(day) = &day {
-            let period = figures(query, day.bounds, day.for_tool(tool), false, None);
+            let period = figures(query, day.bounds, day.for_tool(tool), false, None, None);
             answer.cost_day = Some(CostDay {
                 total: period.total,
                 sessions: period.sessions,
@@ -1765,17 +1772,20 @@ fn in_bounds(bounds: Option<(i64, i64)>, day: i64) -> bool {
 }
 
 // The period figures of the selected Turns, between the first and last local dates of `bounds`,
-// its ranked sessions cut to `session_limit`.
+// its ranked sessions cut to `session_limit`, filling `breakdowns` when they are asked for.
 fn figures<'a>(
     query: &UsageQuery,
     bounds: Option<(i64, i64)>,
     turns: impl Iterator<Item = &'a Turn>,
     comparison_cost: bool,
     session_limit: Option<u32>,
+    breakdowns: Option<&mut Breakdowns>,
 ) -> Figures {
+    let day_count = bounds.map_or(0, |(start, end)| end - start + 1);
     let mut total = Tally::default();
     let mut by_day: HashMap<i64, Tally> = HashMap::new();
-    let mut by_day_tool: HashMap<i64, HashMap<String, Tally>> = HashMap::new();
+    let mut by_day_tool: Option<HashMap<i64, HashMap<String, Tally>>> =
+        (breakdowns.is_some() && day_count <= MAX_DAYS).then(HashMap::new);
     let mut by_week: Groups<Day> = Groups::default();
     let mut by_month: Groups<Day> = Groups::default();
     let mut by_model: Groups<String> = Groups::default();
@@ -1823,12 +1833,16 @@ fn figures<'a>(
         // 1970-01-01 was a Thursday; weekdays count from Sunday and weeks start on Monday.
         let weekday = (day + 4).rem_euclid(7);
         by_day.entry(day).or_default().add(&fact);
-        by_day_tool
-            .entry(day)
-            .or_default()
-            .entry(row.runtime.clone())
-            .or_default()
-            .add(&fact);
+        if let Some(by_day_tool) = &mut by_day_tool {
+            by_day_tool
+                .entry(day)
+                .or_default()
+                .entry(row.runtime.clone())
+                .or_default()
+                .add(&fact);
+            #[cfg(test)]
+            DAY_TOOL_TURNS.set(DAY_TOOL_TURNS.get() + 1);
+        }
         by_week.entry(Day(day - (weekday + 6) % 7)).add(&fact);
         by_month
             .entry(Day(days_from_civil(
@@ -1872,7 +1886,6 @@ fn figures<'a>(
             .add(&fact);
         by_weekday_hour[weekday as usize][(local.rem_euclid(DAY_MS) / HOUR_MS) as usize] += 1;
     }
-    let day_count = bounds.map_or(0, |(start, end)| end - start + 1);
     let dates = || {
         bounds
             .into_iter()
@@ -1884,27 +1897,36 @@ fn figures<'a>(
             .map(|day| (Day(day), by_day.remove(&day).unwrap_or_default()))
             .collect()
     });
-    // Each day's tools in UTF-16 code-unit order of their ids.
-    let daily_by_tool = (day_count <= MAX_DAYS).then(|| {
-        dates()
-            .flat_map(|day| {
-                let mut tools: Vec<(String, Tally)> = by_day_tool
-                    .remove(&day)
-                    .unwrap_or_default()
-                    .into_iter()
-                    .collect();
-                tools.sort_by_cached_key(|(runtime, _)| code_units(runtime));
-                tools.into_iter().map(move |(runtime, tally)| DailyTool {
-                    day: Day(day),
-                    runtime,
-                    turns: tally.turns,
-                    tokens: tally.tokens.processed(),
-                    cost: tally.cost,
-                    cost_complete: !tally.lower_bound(),
+    if let Some(breakdowns) = breakdowns {
+        // Each day's tools in UTF-16 code-unit order of their ids.
+        breakdowns.daily_by_tool = by_day_tool.map(|mut by_day_tool| {
+            dates()
+                .flat_map(|day| {
+                    let mut tools: Vec<(String, Tally)> = by_day_tool
+                        .remove(&day)
+                        .unwrap_or_default()
+                        .into_iter()
+                        .collect();
+                    tools.sort_by_cached_key(|(runtime, _)| code_units(runtime));
+                    tools.into_iter().map(move |(runtime, tally)| DailyTool {
+                        day: Day(day),
+                        runtime,
+                        turns: tally.turns,
+                        tokens: tally.tokens.processed(),
+                        cost: tally.cost,
+                        cost_complete: !tally.lower_bound(),
+                    })
                 })
-            })
-            .collect()
-    });
+                .collect()
+        });
+        let mut by_turns: BTreeMap<u64, usize> = BTreeMap::new();
+        for (_, session) in &sessions.entries {
+            *by_turns.entry(session.tally.turns).or_default() += 1;
+            #[cfg(test)]
+            DISTRIBUTED_SESSIONS.set(DISTRIBUTED_SESSIONS.get() + 1);
+        }
+        breakdowns.session_turns = by_turns.into_iter().collect();
+    }
     let prompt = total.tokens.prompt();
     Figures {
         start: bounds.map(|(start, _)| Day(start)),
@@ -1926,7 +1948,6 @@ fn figures<'a>(
         by_weekday_hour,
         by_tool_work_item_cost,
         comparison_cost,
-        daily_by_tool,
     }
 }
 
