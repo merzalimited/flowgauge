@@ -192,6 +192,10 @@
     display: flex; align-items: baseline; gap: var(--space-1); font-size: var(--fs-xs); }
   .coach-ai-hint { margin: 0; font-size: var(--fs-xs); color: var(--text-faint); line-height: var(--lh-normal); }
   .coach-ai-ask input { flex: 1 1 220px; }
+  /* The hosted demo's sample conversation (07e-coach-sample.js): a card in the page, its content in the chat's
+     760px reading column. */
+  .coach-sample { display: flex; flex-direction: column; gap: var(--space-3); max-width: 760px; }
+  .coach-sample-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-2); }
 
   /* Guides library: a persistent index beside a reading pane. The two-column split is the
      point — selecting a guide changes only the right column, so the reader never loses their
