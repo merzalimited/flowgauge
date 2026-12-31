@@ -8,7 +8,7 @@ Use this guide to build a local, content-free usage file from your Claude Code t
 
 ## Starting state and prerequisites
 
-- **Flowgauge desktop app**: Usage tracking is desktop-only and absent from the web build.
+- **Flowgauge desktop app**: Usage tracking is desktop-only. The hosted web demo shows made-up sample usage.
 - **At least one local log folder**:
   - **Claude Code**: a root with a `projects` folder (checks your typed override, then `CLAUDE_CONFIG_DIR`, then `~/.claude` or `%USERPROFILE%\.claude`).
   - **Codex**: a root with `sessions` or `archived_sessions` holding `rollout-*.jsonl` logs (checks your typed override, then `CODEX_HOME`, then `~/.codex`).

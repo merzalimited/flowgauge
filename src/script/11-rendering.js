@@ -856,7 +856,7 @@ function persistLayout() {
 
 // .tab-strip is a PERSISTENT shell node (inside #viewmodeStrip, outside
 // #dashboardContent, never rebuilt by renderDashboard's innerHTML rewrite), so init
-// attaches its click listeners once, after the desktop's Usage tab joins the strip.
+// attaches its click listeners once, after the Usage tab, where there is one, joins the strip.
 function wireTabStrip() {
   /** @type {NodeListOf<HTMLElement>} */ (document.querySelectorAll('.tab-strip button')).forEach(btn => {
     btn.addEventListener('click', () => {

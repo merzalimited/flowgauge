@@ -3,7 +3,7 @@ import fs from 'fs';
 import path from 'path';
 import { figure, INDEX_HTML, installUsageStub, pickUsageSubview, type UsageScript } from './_helpers';
 
-// THE USAGE VIEW, desktop only: 01f-usage-view.js owns the section, opener and controls;
+// THE USAGE VIEW on the desktop: 01f-usage-view.js owns the section, opener and controls;
 // 01g-usage-results.js owns the reader and figures. A section of <main> beside the storefront and the
 // dashboard, shown by the desktop's fifth view tab, Usage, which reads the usage store's extent and summary through usage_extent and usage_summary on every open and
 // shows the three headline tiles for the picked range. Pinned against the plan's copy and hand sums, never the page's own output.
