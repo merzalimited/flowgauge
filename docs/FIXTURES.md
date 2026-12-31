@@ -349,6 +349,12 @@ NOT captured from the implementation; re-derive them by hand if you touch a file
 
 The three `fixtures/usage-store/` files are hand-written **SYNTHETIC** legacy store files, never real usage.
 
+### Sample usage for the hosted demo (`fixtures/demo_usage_summary.json`)
+
+| File | Generator | Regenerate | When |
+|---|---|---|---|
+| `demo_usage_summary.json`, **SYNTHETIC** AI usage and pull requests for items of `jira_demo_showcase.csv`, published with the hosted demo | `generate-demo-usage.mjs`, seeded/deterministic | `node fixtures/generate-demo-usage.mjs` | the sample CSV, the usage contract, or a price of a model the generator names, within its priced period, changes (`scripts/lib/demo-usage-fixture.test.mjs` fails when the file differs from a fresh run) |
+
 ### Price conformance snapshot (`fixtures/usage_price_conformance.json`)
 
 Hand-written `origin: "synthetic"` Turns, one for each pricing case the engines distinguish; no Turn comes from real usage. Each Turn's `js` is the JavaScript engine's price for it: `scripts/lib/usage-model.test.mjs` fails when the engine's answer changes, printing the new one, and `src-tauri/src/usage/prices/tests.rs` holds the Rust catalogue to it. Turns are never re-derived from newer usage; when a price change alters a Turn's answer, replace that Turn's `js` with the printed one.
