@@ -10,7 +10,9 @@
    only): it opens on the SAME fired signals this panel surfaces, so the panel is
    the oracle its opening read gets checked against, and every figure it states
    comes from the engine through 07d's tools. Because every figure this panel utters
-   comes from a detector and never an LLM, it cannot hallucinate a number.
+   comes from a detector and never an LLM, it cannot hallucinate a number. The hosted
+   demo's sample conversation (07e-coach-sample.js) is the exception: its figures are written
+   in advance.
 
    IP FIREWALL (non-negotiable — locked decisions,
    RESEARCH-ku-license-boundary.md): COACH_CARDS and COACH_GUIDES prose is
@@ -1613,6 +1615,7 @@ function renderCoachPane() {
     switchHtml,
     state.githubRepository ? html`<p class="card-empty">${GITHUB_REPOSITORY_NO_STAGES}</p>` : '',
     html`<div class="coach-view" data-coach-view-body="findings"${state.coachView === 'findings' ? '' : ' hidden'}>`,
+    coachSampleHtml(),
     signals.length ? html`<div class="coach-cards">${firedHtml}</div>` : emptyHtml,
     plannedHtml,
     html`</div>`,

@@ -147,8 +147,8 @@ async function usageAskWhileBusy(cmd, args, timing, current, waiting, fail) {
   for (let paused = false; ; paused = true) {
     const attemptStart = performance.now();
     try {
-      // Opening the desktop-only view establishes the bridge; a missing bridge still fails in this catch.
-      const answer = await /** @type {TauriInvoke} */ (tauriInvoke())(cmd, args);
+      // The hosted demo's sample answers in place of the desktop bridge; on desktop a missing bridge fails in this catch.
+      const answer = await (usageSampleBuild() ? usageSampleAnswer(cmd) : /** @type {TauriInvoke} */ (tauriInvoke())(cmd, args));
       return { answer, ms: performance.now() - attemptStart };
     } catch (rejection) {
       const failure = /** @type {{kind?: unknown}|null|undefined} */ (rejection);
@@ -386,9 +386,9 @@ async function usageReadAndMount(id, timing) {
     usageShowNotice('The usage file has no Turns yet. Use Claude Code or Codex, then Regenerate.', false, [['Regenerate usage file', () => usageViewRegenerate()]]);
     setHtml(allowance, usageAllowanceFrame());
     timing.outcome = 'empty';
-    return usageRenderAllowance(usageEmptyAllowance(new Date()));
+    return usageRenderAllowance(usageEmptyAllowance(usageNow()));
   }
-  const request = usageSummaryRequest(new Date());
+  const request = usageSummaryRequest(usageNow());
   const seq = ++state.usage.summarySeq;
   state.usage.summaryKey = request.key;
   const latest = () => current() && state.usage.summarySeq === seq;
@@ -485,7 +485,7 @@ async function usageRefreshFigures() {
     }
     const gone = usageGonePicks(extent);
     if (usageExtentEmpty(extent) || gone.runtime || gone.repo) return usageLoad();
-    const request = usageSummaryRequest(new Date(), extent);
+    const request = usageSummaryRequest(usageNow(), extent);
     const reply = await usageAskWhileBusy('usage_summary', { query: request.query, revision: request.revision, open: null }, timing, latest, () => {}, fail);
     if (!latest()) return null;
     if (usageStoreChanged(failure) && timing.busyPolls < USAGE_WAIT_POLLS) {
@@ -494,7 +494,7 @@ async function usageRefreshFigures() {
       continue;
     }
     if (reply?.answer == null) return usageRefreshFailed(failure);
-    if (usageSummaryRequest(new Date(), extent).key !== request.key) continue;
+    if (usageSummaryRequest(usageNow(), extent).key !== request.key) continue;
     usageResetPages();
     // A selection still being read was asked for under the old extent, so its reply is dropped.
     state.usage.summarySeq++;
@@ -605,7 +605,7 @@ const USAGE_UPDATING = 'Updating the figures…';
 // selection already asked for resolves false at once, as its own reply paints, and so does a paint a newer one dropped.
 /** @returns {Promise<boolean>} */
 function renderUsageView() {
-  const request = usageSummaryRequest(new Date());
+  const request = usageSummaryRequest(usageNow());
   const { summary, summaryKey } = state.usage;
   if (request.key !== summary?.key) {
     const next = summary?.toolSummaries.get(request.query.runtime);
@@ -1215,12 +1215,14 @@ function usageRenderAllowance({ start, end, dayCount, days }) {
   const latestHits = new Intl.ListFormat().format(hits.slice(0, 3).map(({ day }) => usageAllowanceDate(day)));
   const remaining = hits.length - 3;
   const missing = dayCount - observed.length;
+  // The sample has no logs to regenerate from.
+  const regenerate = usageSampleHeld() ? '' : USAGE_ALLOWANCE_REGENERATE;
   const notes = /** @type {HTMLElement} */ (document.getElementById('usageAllowanceNotes'));
   setHtml(notes, html`
     ${observed.length ? html`<span class="usage-chart-note">Dashed line marks 100%.</span>` : ''}
     ${observed.length && missing ? html`<span class="usage-chart-note">${missing.toLocaleString()} ${missing === 1 ? 'day appears as a gap' : 'days appear as gaps'} because no reading was saved.</span>` : ''}
     ${hits.length ? html`<span class="usage-chart-note">Limit reached on ${latestHits}${remaining > 0 ? ` plus ${remaining.toLocaleString()} more` : ''}.</span>` : ''}
-    ${(scoped || !days) && unavailable.length ? html`<span class="usage-chart-note">${unavailable.join(' ')} ${USAGE_ALLOWANCE_REGENERATE}</span>` : ''}`);
+    ${(scoped || !days) && unavailable.length ? html`<span class="usage-chart-note">${[...unavailable, regenerate].filter(Boolean).join(' ')}</span>` : ''}`);
 
   const details = /** @type {HTMLDetailsElement} */ (document.getElementById('usageAllowanceData'));
   const table = /** @type {HTMLElement} */ (document.getElementById('usageAllowanceTable'));
@@ -1232,7 +1234,7 @@ function usageRenderAllowance({ start, end, dayCount, days }) {
     usageMoreBlocks.get('allowanceReadings')?.remove();
     const message = !days ? { lead: `This range spans ${dayCount.toLocaleString()} days, more than the ${USAGE_MAX_DAYS.toLocaleString()} days the day-by-day breakdowns show.`, rest: 'Pick a shorter range.' }
       : !tools.length ? { lead: `${usageFlowTool(/** @type {string} */ (runtime))} logs no weekly allowance readings.`, rest: 'Pick Claude Code, Codex or All tools to see them.' }
-      : !scoped ? { lead: unavailable.join(' '), rest: USAGE_ALLOWANCE_REGENERATE }
+      : !scoped ? { lead: unavailable.join(' '), rest: regenerate }
         : { lead: 'No weekly allowance readings in this range.', rest: 'Widen the range or pick All time.' };
     renderEmpty(USAGE_ALLOWANCE_CHART, canvas, message);
     return;
@@ -1291,7 +1293,9 @@ function usageRenderAllowance({ start, end, dayCount, days }) {
 function usageCostTrendFrame() {
   const viewData = html`<details class="talking-preview" id="usageCostData"><summary>${icon('chevron-right', 'sm')}View data</summary><div class="usage-table-wrap" id="usagePeriodTable" role="region" aria-label="Cost trend data"></div></details>`;
   const notes = html`<div class="usage-chart-notes"><span id="usageCostPeriodNotes"></span><div id="usageCostReasons"></div></div>`;
-  const options = Object.entries(USAGE_COST_GRANULARITY).map(([value, { label }]) => /** @type {[string, string]} */ ([value, label]));
+  // The sample moves by whole weeks, so its calendar months hold no whole period.
+  const options = Object.entries(USAGE_COST_GRANULARITY).filter(([value]) => value !== 'month' || !usageSampleHeld())
+    .map(([value, { label }]) => /** @type {[string, string]} */ ([value, label]));
   return html`<div class="grid usage-breakdowns">
     ${usageChartCard('usageCostTrendChart', 'Cost trend', USAGE_COST_LABEL, USAGE_COST_GRANULARITY[state.usage.costPeriod].description, true, 'h3', html`${notes}${viewData}`, usageSwitch('usageCostPeriodSwitch', 'Cost trend period', options))}
   </div>`;
@@ -1419,9 +1423,11 @@ function usageSortPrTable(key) {
   usagePaintPrRows();
 }
 
-// When the pull request list was read, as the repository summary and the cost card both say it.
+// When the pull request list was read, as the repository summary and the cost card both say it; '' for the sample's, which
+// was read from nowhere.
 /** @param {UsagePullRequestRead} read @param {boolean} updating */
 function usagePrCheckedText(read, updating) {
+  if (usageSampleHeld()) return '';
   return `${updating ? 'Last checked' : 'Checked'} ${new Date(read.readAt).toLocaleString()}${updating ? '; updating now' : ''}.`;
 }
 
@@ -1438,14 +1444,15 @@ function usagePrCostReadout(usage, read, analysis) {
   if (usageGithubRepository(repo) === null) return unavailable(empty('Pull requests are read only for a GitHub repository. Pick a repository recorded as github.com/owner/name.', 'Pick a repository', 'usageRepo'));
   if (!read || !analysis) return unavailable(empty("Pull requests not loaded. Refresh pull requests to check this repository's access.", 'Refresh pull requests now', 'usagePrLoad'));
   const { scoped, cohort: { merged, withUsage, unpriced, costs, priced: plotted, partial, summary } } = analysis;
-  const checked = usagePrCheckedText(read, state.usage.pullRequests.status === 'updating');
+  const checkedText = usagePrCheckedText(read, state.usage.pullRequests.status === 'updating');
+  const checked = checkedText && ` ${checkedText}`;
   const filtered = branch !== USAGE_FILTER_ALL ? ' for this branch' : runtime !== USAGE_FILTER_ALL ? ' for this tool' : '';
   const exclusion = unpriced ? `${unpriced.toLocaleString()} excluded with only unpriced Turns` : '';
   const coverage = merged === 0
     ? html`<p class="usage-view-empty" id="usagePrCostCoverage">${range.preset === 'all'
       ? 'No pull request in the loaded list has merged since the first recorded Turn. Refresh pull requests again once one has merged.'
-      : 'No pull request was merged in the picked range. Widen the range or pick All time.'} ${checked}</p>${range.preset === 'all' ? focusButton('Refresh pull requests now', 'usagePrLoad') : focusButton('Go to More ranges', 'usageRangeMore')}`
-    : html`<p id="usagePrCostCoverage">${withUsage} of ${plural(merged, 'merged pull request')} ${merged === 1 ? 'has' : 'have'} recorded usage${filtered}. ${checked}${unpriced && !plotted.length ? ` ${exclusion}.` : ''}</p>`;
+      : 'No pull request was merged in the picked range. Widen the range or pick All time.'}${checked}</p>${range.preset === 'all' ? focusButton('Refresh pull requests now', 'usagePrLoad') : focusButton('Go to More ranges', 'usageRangeMore')}`
+    : html`<p id="usagePrCostCoverage">${withUsage} of ${plural(merged, 'merged pull request')} ${merged === 1 ? 'has' : 'have'} recorded usage${filtered}.${checked}${unpriced && !plotted.length ? ` ${exclusion}.` : ''}</p>`;
   /** @param {number} usd */
   const amount = (usd) => usagePrCostAmount(usd, partial);
   const restrictedFilters = branch !== USAGE_FILTER_ALL || runtime !== USAGE_FILTER_ALL;
@@ -2025,7 +2032,8 @@ function usageFlowAvailability(usage, read, recordedTokens, message) {
   const recovery = read ? '' : github
     ? html`<button type="button" class="btn btn-ghost" data-usage-focus="usagePrLoad">Refresh pull requests now</button>`
     : html`<button type="button" class="btn btn-ghost" data-usage-focus="usageRepo">Pick a repository</button>`;
-  const matching = read ? html`<p class="usage-view-sub">${usagePrCheckedText(read, load.status === 'updating')} ${load.error}</p>` : html`
+  const checked = read ? [usagePrCheckedText(read, load.status === 'updating'), load.error].filter(Boolean).join(' ') : '';
+  const matching = read ? checked && html`<p class="usage-view-sub">${checked}</p>` : html`
     <p class="usage-view-empty">${!github ? 'Pick a GitHub repository to show where these tokens went.'
       : load.status === 'unavailable' ? 'Pull request matching is unavailable.'
         : 'Refresh pull requests to show where these tokens went'}</p>`;
@@ -2452,6 +2460,8 @@ function usageRenderRepository(summary, message) {
 
 /** @param {UsagePullRequestRead|null} read @param {UsagePullRequest} pr */
 function usageRepositoryPrLink(read, pr) {
+  // The sample's repository does not exist, so its titles link nowhere.
+  if (usageSampleHeld()) return html`#${pr.number} ${pr.title}`;
   // A PR link is rendered only from scoped results admitted against this same read.
   return html`<a href="https://github.com/${/** @type {UsagePullRequestRead} */ (read).repository.nameWithOwner}/pull/${pr.number}" target="_blank" rel="noopener noreferrer">#${pr.number} ${pr.title}</a>`;
 }
@@ -2841,7 +2851,10 @@ function usageRenderSessions(summary, message) {
     const repositoryLabels = [...repositories].filter(key => key !== null).sort().map(usageGroupLabel);
     const labels = repositories.has(null) ? [...repositoryLabels, usageGroupLabel(null)] : repositoryLabels;
     const expanded = index === open;
-    const row = html`<tr tabindex="-1"><th scope="row"><button type="button" class="btn btn-ghost usage-session-toggle" data-usage-session="${index}" aria-expanded="${String(expanded)}"${expanded ? html` aria-controls="usageSessionDetail"` : ''}>${icon('chevron-right', 'sm')}${usageSessionStart(first)}</button></th><td><span class="usage-session-tags">${chips}</span></td><td><span class="usage-session-tags">${pills}</span></td><td>${labels.join(', ')}</td>${usageQuantityCells(tally)}</tr>`;
+    const start = usageSessionStart(first);
+    // The sample holds no session's detail to open.
+    const toggle = usageSampleHeld() ? start : html`<button type="button" class="btn btn-ghost usage-session-toggle" data-usage-session="${index}" aria-expanded="${String(expanded)}"${expanded ? html` aria-controls="usageSessionDetail"` : ''}>${icon('chevron-right', 'sm')}${start}</button>`;
+    const row = html`<tr tabindex="-1"><th scope="row">${toggle}</th><td><span class="usage-session-tags">${chips}</span></td><td><span class="usage-session-tags">${pills}</span></td><td>${labels.join(', ')}</td>${usageQuantityCells(tally)}</tr>`;
     return expanded ? [row, html`<tr class="usage-session-detail" id="usageSessionDetail"><td colspan="${head.length}">${opened}</td></tr>`] : [row];
   });
   setHtml(result, html`${goneNote}<div class="usage-table-wrap" id="usageSessionTable">${usageTable('Sessions', head, rows, message, { note, tallies: shown.map(({ tally }) => tally), headCell: (label, column) => html`<th scope="col"${column > 2 ? html` class="usage-num"` : ''}>${label}</th>` })}</div>`);
@@ -2901,7 +2914,7 @@ function usageRenderPeriodTable(usage, dayMessage) {
   const table = /** @type {HTMLElement} */ (document.getElementById('usagePeriodTable'));
   const rows = periods.map((period) => {
     const date = granularity.name(period.start);
-    const label = costPeriod === 'day'
+    const label = costPeriod === 'day' && !usageSampleHeld()
       ? html`<button type="button" class="btn btn-ghost chart-list-btn" data-usage-cost-day="${period.start.getTime()}" aria-label="View sessions on ${date}">${date}</button>`
       : html`${date}${period.partial ? html` <span class="usage-period-partial">${usagePartialText(period)}</span>` : ''}`;
     return usagePeriodRow(label, period.tally);
@@ -3025,9 +3038,10 @@ function usageRenderTrendCharts(usage, days) {
   const { costPeriod } = state.usage;
   const granularity = USAGE_COST_GRANULARITY[costPeriod];
   const periods = usageCostPeriods(usage, days, costPeriod);
-  const daily = costPeriod === 'day';
+  // The sample holds no day's sessions to open.
+  const opensDay = costPeriod === 'day' && !usageSampleHeld();
   const canvas = /** @type {HTMLCanvasElement} */ (document.getElementById('usageCostTrendChart'));
-  if (daily) canvas.tabIndex = -1;
+  if (opensDay) canvas.tabIndex = -1;
   else canvas.removeAttribute('tabindex');
   canvas.style.cursor = '';
   const partial = periods.some((period) => period.partial);
@@ -3035,7 +3049,7 @@ function usageRenderTrendCharts(usage, days) {
 
   // The notes under the chart, one span each; the key's swatch wears the partial bars' fill and border.
   const notes = /** @type {HTMLElement} */ (document.getElementById('usageCostPeriodNotes'));
-  setHtml(notes, html`${partial ? html`<span class="usage-chart-note"><span class="usage-partial-swatch" aria-hidden="true"></span>${USAGE_PARTIAL_KEY}</span>` : ''}${costPeriod === 'week' ? html`<span class="usage-chart-note">Weeks start on Monday</span>` : ''}${daily ? html`<span class="usage-chart-note">Select a day in the chart or View data to see sessions</span>` : ''}`);
+  setHtml(notes, html`${partial ? html`<span class="usage-chart-note"><span class="usage-partial-swatch" aria-hidden="true"></span>${USAGE_PARTIAL_KEY}</span>` : ''}${costPeriod === 'week' ? html`<span class="usage-chart-note">Weeks start on Monday</span>` : ''}${opensDay ? html`<span class="usage-chart-note">Select a day in the chart or View data to see sessions</span>` : ''}`);
   const swatch = /** @type {HTMLElement|null} */ (notes.querySelector('.usage-partial-swatch'));
   if (swatch) Object.assign(swatch.style, { background: chartAccentRgba(0.3), borderColor: chartAccentHex() });
 
@@ -3045,7 +3059,7 @@ function usageRenderTrendCharts(usage, days) {
     data: { labels: periods.map((period) => period.start.toLocaleDateString(undefined, granularity.tick)), datasets: [{ label: 'Equivalent cost', data: periods.map(({ tally }) => tally.cost), ...bar, backgroundColor: periods.map((period) => chartAccentRgba(period.partial ? 0.3 : 0.75)) }] },
     options: {
       responsive: true, maintainAspectRatio: false, interaction: { mode: 'index', intersect: false },
-      ...(daily ? {
+      ...(opensDay ? {
         onClick: (/** @type {unknown} */ _event, /** @type {{index: number}[]} */ [hit]) => {
           if (hit) usageOpenCostDay(periods[hit.index].start, 'chart');
         },
@@ -3521,7 +3535,7 @@ function usageRenderComparison(after, comparison) {
 function usageRepaintHeld(draw) {
   const { summary, summaryKey } = state.usage;
   // A selection the held summary does not answer, after a new day or a dropped Cost trend day, is asked for again.
-  const held = usageSummaryRequest(new Date()).key === summary?.key && summaryKey === summary.key ? summary : null;
+  const held = usageSummaryRequest(usageNow()).key === summary?.key && summaryKey === summary.key ? summary : null;
   if (!held?.figures.days || !held.figures.total.turns) {
     renderUsageView();
     return;

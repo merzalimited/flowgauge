@@ -154,7 +154,7 @@ function prepareSnapshotSettings(settings) {
   // The native constructor accepts any stored input; it produces a Date or throws.
   const SavedDate = /** @type {new(value: unknown) => Date} */ (Date);
   /** @type {ReadonlySet<unknown>} */
-  const tabs = TAB_IDS;
+  const tabs = tabIds();
   /** @type {DatasetView} */
   const view = {
     completionRule: s.completionRule || state.completionRule,

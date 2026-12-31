@@ -27,18 +27,23 @@ const SAMPLE_CSV = { url: 'fixtures/jira_demo_showcase.csv', name: 'sample-team-
 // Format-targeted: the generator emits every date as YYYY-MM-DDTHH:mm:ss.SSS,
 // offsetless (synthetic data carries no real timezone provenance), so one regex
 // covers them all and can't touch issue keys or labels.
+const SAMPLE_STAMP = /\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}/g;
+// The weeks to shift by; 0 leaves the dates as they are.
 /** @param {string} csvText @param {number} [nowMs] */
-function shiftSampleDatesWholeWeeks(csvText, nowMs) {
-  const WEEK = 7 * MS_PER_DAY;
-  const STAMP = /\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}/g;
+function sampleWeeksElapsed(csvText, nowMs) {
   let newest = -Infinity;
-  for (const m of csvText.match(STAMP) || []) {
+  for (const m of csvText.match(SAMPLE_STAMP) || []) {
     const ms = Date.parse(m + 'Z');
     if (Number.isFinite(ms) && ms > newest) newest = ms;
   }
-  const weeks = Math.floor(((nowMs ?? Date.now()) - newest) / WEEK);
-  if (!Number.isFinite(weeks) || weeks <= 0) return csvText;
-  return csvText.replace(STAMP, m => {
+  const weeks = Math.floor(((nowMs ?? Date.now()) - newest) / (7 * MS_PER_DAY));
+  return Number.isFinite(weeks) ? Math.max(0, weeks) : 0;
+}
+/** @param {string} csvText @param {number} [nowMs] */
+function shiftSampleDatesWholeWeeks(csvText, nowMs) {
+  const weeks = sampleWeeksElapsed(csvText, nowMs);
+  if (!weeks) return csvText;
+  return csvText.replace(SAMPLE_STAMP, m => {
     // Parse and re-emit in UTC space: a naive (offsetless) stamp has no real
     // instant to preserve, so treating it as UTC for the arithmetic keeps a
     // whole-week shift exact and DST-proof, while the emitted string still
@@ -48,7 +53,7 @@ function shiftSampleDatesWholeWeeks(csvText, nowMs) {
     // through untouched — new Date(NaN).toISOString() would THROW and surface
     // as a bogus "could not load" banner.
     if (!Number.isFinite(ms)) return m;
-    return new Date(ms + weeks * WEEK).toISOString().slice(0, 23);
+    return new Date(ms + weeks * 7 * MS_PER_DAY).toISOString().slice(0, 23);
   });
 }
 async function loadSampleData({ automatic = false } = {}) {
@@ -64,7 +69,9 @@ async function loadSampleData({ automatic = false } = {}) {
   try {
     const res = await fetch(SAMPLE_CSV.url, { signal: abort.signal });
     if (!res.ok) throw new Error('HTTP ' + res.status);
-    const text = shiftSampleDatesWholeWeeks(await res.text());
+    const fixture = await res.text();
+    const now = Date.now();
+    const text = shiftSampleDatesWholeWeeks(fixture, now);
     if (superseded()) return;
     // A host can answer this address with a web page and HTTP 200: refuse it before the upload parser sees it.
     const header = text.split('\n', 1)[0];
@@ -87,7 +94,10 @@ async function loadSampleData({ automatic = false } = {}) {
     // so it counts as confirmed for the tour — mirrors the user clicking "looks right".
     // Only when its own commit landed: a refused load keeps whatever was loaded before,
     // so the row count cannot tell the sample from that dataset, and confirming would mark a board the visitor never confirmed.
-    if (parseCSVFromText(text, SAMPLE_CSV.name, /* persist */ false, { fresh: true, view: { slashDateOverride: null } })) confirmInferredCategories();
+    if (!parseCSVFromText(text, SAMPLE_CSV.name, /* persist */ false, { fresh: true, view: { slashDateOverride: null }, sampleWeeks: sampleWeeksElapsed(fixture, now) })) return;
+    confirmInferredCategories();
+    // Fetched now so that opening Usage later needs no network; a failure is told, and retried, when Usage opens.
+    if (usageSampleBuild()) usageSampleFile().catch(() => {});
   } catch (err) {
     if (!superseded()) showError(`Could not load the sample dataset (${/** @type {Error} */ (err).message}). It ships next to index.html at ${SAMPLE_CSV.url}.`);
   } finally {
@@ -194,10 +204,13 @@ if (IS_DESKTOP) {
   secondaryActions.classList.replace('empty-state-ctas', 'connect-secondary-actions');
   /** @type {HTMLElement} */ (document.getElementById('loadSampleBtn')).classList.replace('btn-primary', 'btn-ghost');
   /** @type {HTMLElement} */ (document.getElementById('liveConnectStack')).append(secondaryActions);
-  insertHtml(/** @type {HTMLElement} */ (document.getElementById('tabStrip')), 'beforeend',
-    html`<button type="button" data-tab="usage" aria-pressed="false">${icon('bar-chart', 'sm')}Usage</button>`);
   if (window.__FLOWGAUGE_OS__ === 'linux') document.documentElement.dataset.chrome = 'opaque';
   /** @type {HTMLElement} */ (document.getElementById('headerUploadBtn')).remove();
+}
+// Before the sample board loads and wireTabStrip runs, so the tab can be restored and pressed.
+if (IS_DESKTOP || isHostedDemo()) {
+  insertHtml(/** @type {HTMLElement} */ (document.getElementById('tabStrip')), 'beforeend',
+    html`<button type="button" data-tab="usage" aria-pressed="false">${icon('bar-chart', 'sm')}Usage</button>`);
 }
 // The hosted demo is a sample-board showcase: no CSV upload control exists on it, the
 // primary action is the desktop download, and it opens on the sample board.
@@ -213,6 +226,7 @@ if (isHostedDemo()) {
   /** @type {HTMLElement} */ (document.getElementById('loadSampleBtn')).classList.replace('btn-primary', 'btn-ghost');
   setHtml(/** @type {Element} */ (document.querySelector('.empty-state-intro')), html`<p>Use Flowgauge Desktop with your own Jira, GitHub, CSV exports and local AI usage. Installers are not published yet, but you can build it from source today.</p><a href="https://github.com/merzalimited/flowgauge/blob/main/docs/BUILD-FROM-SOURCE.md">Build Flowgauge from source</a>`);
   /** @type {HTMLElement} */ (document.getElementById('localPill')).dataset.iconTip = 'This demo opens on a made-up sample board. Nothing is uploaded.';
+  insertHtml(/** @type {HTMLElement} */ (document.getElementById('localPill')), 'afterend', html`<span class="board-switcher-source" id="sampleChip" hidden>Sample</span>`);
   loadSampleData({ automatic: true });
 }
 wireTabStrip();

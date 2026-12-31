@@ -91,8 +91,10 @@
   .file-chip__eject { position: relative; width: 24px; height: 24px; margin: 0; flex: 0 0 auto; font-size: var(--fs-sm); }
   /* Pre-data the header's primary action (Upload CSV, or the download link on the
      hosted demo) competes with the storefront's amber CTA. Hide it until
-     renderDashboard() sets body.has-data, where it returns as persistent chrome. */
-  body:not(.has-data) #headerUploadBtn, body:not(.has-data) #headerDesktopLink { display: none; }
+     renderDashboard() sets body.has-data, where it returns as persistent chrome. The demo's
+     Sample chip is hidden there too, and on any board but the sample. */
+  body:not(.has-data) #headerUploadBtn, body:not(.has-data) #headerDesktopLink,
+  body:not(.has-data) #sampleChip, #sampleChip[hidden] { display: none; }
   /* Beside the wordmark on a phone, the header link reads "Download Desktop". */
   @media (max-width: 560px) { #headerDesktopLink .desktop-link-brand { display: none; } }
   /* Brand wordmark — the Flowgauge dial-o lockup, locked top-left. The two

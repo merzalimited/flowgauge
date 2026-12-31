@@ -90,6 +90,7 @@ test('public CI: only reviewed tests and protected main Pages deployment are all
               'mkdir "$RUNNER_TEMP/pages/fixtures"',
               'cp index.html dist/LICENSE dist/NOTICE dist/THIRD-PARTY-LICENSES.txt "$RUNNER_TEMP/pages/"',
               'cp fixtures/jira_demo_showcase.csv "$RUNNER_TEMP/pages/fixtures/"',
+              'cp fixtures/demo_usage_summary.json "$RUNNER_TEMP/pages/fixtures/"',
               'printf "%s\\n" "$GITHUB_SHA" > "$RUNNER_TEMP/pages/release.txt"',
               '',
             ].join('\n'),

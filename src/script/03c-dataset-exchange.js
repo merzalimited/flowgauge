@@ -5,7 +5,7 @@
  * @typedef {{rawRows: RawIssueRow[], columns: string[], liveBoardConfig: unknown,
  *   githubProject: GithubProjectSource|null, githubRepository?: GithubRepositorySource|null, liveActive: boolean,
  *   csvParseErrors: unknown[], currentCsvText: string|null, currentCsvName: string|null,
- *   fresh?: boolean, view?: DatasetView|null, blockedFor?: (row: NormalizedIssue) => unknown,
+ *   fresh?: boolean, view?: DatasetView|null, sampleWeeks?: number, blockedFor?: (row: NormalizedIssue) => unknown,
  *   causeTags?: {key: string|null, tags: Record<string, string[]>, readIssue: ForecastState['causeTagsReadIssue']}}} DatasetCommit
  */
 
@@ -164,7 +164,8 @@ function restoreDatasetStash(stash) {
 //                       exclusion leaves a restored Snapshot's `tasks-by-name` for the default
 //         view,         state fields in force for this dataset; put back if it is refused
 //         blockedFor,   row => blocked intervals, attached after normalizeRows
-//         causeTags }   { key, tags, readIssue }, written after beginNewDataset
+//         causeTags,    { key, tags, readIssue }, written after beginNewDataset
+//         sampleWeeks } the weeks the sample board's dates moved by; only loadSampleData supplies it
 // Returns { ok: true }, or { ok: false, hadPrior, error } with the previous dataset back whole
 // (error is null for a zero-row refusal). Never awaits: an await past a pull's last generation
 // check reopens the overwrite race.
@@ -220,6 +221,7 @@ function commitDataset(next) {
   // After the refusal branch: a refused dataset leaves the shown one, and its repository read, running.
   githubStagedReadRetire();
   state.githubLoad.stagedRead = null;
+  state.sampleWeeks = next.sampleWeeks ?? null;
   beginNewDataset();
   if (next.causeTags) {
     state.causeTagsKey = next.causeTags.key;
@@ -232,8 +234,8 @@ function commitDataset(next) {
 // Returns true only when its commit landed: Papa parses a string synchronously, so the
 // callback has run by the time parse() returns. A caller reads success from this, never from
 // state.rows.length, which a refused load leaves at the kept dataset's count.
-/** @param {string} text @param {string} fileName @param {boolean} persist @param {{fresh?: boolean, view?: DatasetView|null}} [options] @returns {boolean} */
-function parseCSVFromText(text, fileName, persist, { fresh = false, view = null } = {}) {
+/** @param {string} text @param {string} fileName @param {boolean} persist @param {{fresh?: boolean, view?: DatasetView|null, sampleWeeks?: number}} [options] @returns {boolean} */
+function parseCSVFromText(text, fileName, persist, { fresh = false, view = null, sampleWeeks } = {}) {
   let committed = false;
   Papa.parse(text, {
     header: true,
@@ -260,6 +262,7 @@ function parseCSVFromText(text, fileName, persist, { fresh = false, view = null 
           currentCsvName: fileName,
           fresh,
           view,
+          sampleWeeks,
         });
         if (!outcome.ok) {
           // A snapshot restore that refuses routes through here too, but loadSnapshot

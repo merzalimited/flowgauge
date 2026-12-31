@@ -775,7 +775,7 @@ function readStoredTab() {
   if (state.snapshotRestoreInProgress) return;
   try {
     const stored = localStorage.getItem('flowDash.activeTab');
-    if (TAB_IDS.has(/** @type {string} */ (stored))) {
+    if (tabIds().has(/** @type {string} */ (stored))) {
       state.activeTab = stored;
     }
   } catch (e) { /* localStorage unavailable */ }
@@ -788,6 +788,9 @@ function renderDashboard() {
   /** @type {HTMLElement} */ (document.getElementById('emptyState')).style.display = 'none';
   /** @type {HTMLElement} */ (document.getElementById('viewmodeStrip')).style.display = 'flex';
   document.body.classList.add('has-data');
+  // The hosted demo's header chip, which no other build has.
+  const sampleChip = document.getElementById('sampleChip');
+  if (sampleChip) sampleChip.hidden = state.sampleWeeks === null;
   const container = /** @type {HTMLElement} */ (document.getElementById('dashboardContent'));
   container.style.display = 'block';
   // The phone lens lives inside the drawer, which is about to be destroyed by the
@@ -856,7 +859,7 @@ function persistLayout() {
 
 // .tab-strip is a PERSISTENT shell node (inside #viewmodeStrip, outside
 // #dashboardContent, never rebuilt by renderDashboard's innerHTML rewrite), so init
-// attaches its click listeners once, after the desktop's Usage tab joins the strip.
+// attaches its click listeners once, after the Usage tab, where there is one, joins the strip.
 function wireTabStrip() {
   /** @type {NodeListOf<HTMLElement>} */ (document.querySelectorAll('.tab-strip button')).forEach(btn => {
     btn.addEventListener('click', () => {

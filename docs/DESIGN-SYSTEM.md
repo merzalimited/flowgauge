@@ -215,7 +215,7 @@ Each area below keeps every rule in one file, and a new rule joins its area's fi
 | Layout | `src/style/03b-layout.css` | The flat page canvas (`html` and `body`), `main`, the storefront's viewport fill, the dashboard grid, the page footer, the phone overrides for `main` and `body`, and the phone priority block and integrity cue. |
 | Empty state | `src/style/04-empty-state.css` | The storefront, its faded chart preview and entrance rise, the reload prompt, and the phone overrides for the storefront. |
 | Connect | `src/style/04a-connect.css` | Every selector naming `live-`, `github-` or `connect-`: the Connect a source card, the live Jira board, GitHub, their header chips, and the live-credential banner. |
-| Usage | `src/style/04b-usage.css` | Every selector naming `usage`, `#usage` or `body.usage-open`: the desktop Usage tab's view with its settings, the Usage switch, and the rule that hides the Flow Coach while Usage is open. |
+| Usage | `src/style/04b-usage.css` | Every selector naming `usage`, `#usage` or `body.usage-open`: the Usage tab's view with its Desktop settings and the hosted demo's sample note, the Usage switch, and the rule that hides the Flow Coach while Usage is open. |
 | Stage editor | `src/style/05-stage-editor.css` | The ordered stage editor, the override hint, intro and grid, and the stage-editor modal. |
 | Headline strip | `src/style/05a-headline-strip.css` | The KPI tiles, clusters and groups, the SLE headline, the KPI rise, KPI context, clickable tiles, KPI labels, segments and chips, the distribution tile, the strip row `#kpiRow` and the headline details. |
 | Cards | `src/style/05b-cards.css` | The card frame, header, title, body and empty states, the header count and controls, the Deployment Frequency header, subtitles, the unavailable state, and the phone override for header controls. |
@@ -227,12 +227,12 @@ Each area below keeps every rule in one file, and a new rule joins its area's fi
 | Analysis settings panel | `src/style/10-tweaks-panel.css` | The Analysis settings panel. |
 | Snapshots | `src/style/10a-snapshots.css` | The popover panel chrome every popover panel reuses, then the Snapshot panel header, body, rows, rename, save, empty state and quota. |
 | Export | `src/style/10b-export.css` | The Export panel tiles, chart-chip grid and chrome. |
-| Header | `src/style/11-header.css` | The sticky header wrapper, skip link, header bar, brand, privacy pill, file chip, the view-mode strip with its breakdown lens, the header's action buttons, the Tools panel, the Boards switcher and its panel, and the phone overrides for the header and strip. |
+| Header | `src/style/11-header.css` | The sticky header wrapper, skip link, header bar, brand, privacy pill, the hosted demo's Sample chip, file chip, the view-mode strip with its breakdown lens, the header's action buttons, the Tools panel, the Boards switcher and its panel, and the phone overrides for the header and strip. |
 | Inferred badge | `src/style/13-inferred-badge.css` | The inferred-status badge in the header: its dot and its confirmed state. |
 | Aging detail | `src/style/14-aging-detail.css` | The shared detail panel, aging details, talking preview, blocked list, cause chips and Epics. |
 | Blocker clusters | `src/style/14a-blocker-clusters.css` | The blocker clusters. |
 | Tabs | `src/style/15-tabs.css` | The tab strip, tab panes, pane intro and the phone tab strip. |
-| Flow Coach | `src/style/16-flow-coach.css` | The Flow Coach pane: the briefing list and its rows, the collapsible body, the Planned preview rows, the coach view switch, and the coach chat window and its provider picker. |
+| Flow Coach | `src/style/16-flow-coach.css` | The Flow Coach pane: the briefing list and its rows, the collapsible body, the Planned preview rows, the coach view switch, the coach chat window and its provider picker, and the hosted demo's sample conversation card. |
 | Quality cluster | `src/style/17-quality-cluster.css` | The quality cluster and its titles. |
 | Customise | `src/style/19-customise.css` | The customise bar, tile edit state, drag grip and reorder cues, tile and cluster controls, hidden-tile tray and saved cue. |
 | Appearance | `src/style/20-appearance.css` | The Appearance panel: its note, its width and its body layout. |
@@ -313,7 +313,7 @@ never a data hue; the other points are not dimmed. The outcome of the press sits
 
 **Header and Tools.** The top header keeps brand, the web privacy cue, the desktop Boards switcher, dataset identity and eject, web Upload (on the hosted demo, the Download Flowgauge Desktop link instead),
 Appearance and native window controls under their existing gates. The sticky strip keeps the view tabs, Usage
-fifth on desktop, live-source chips and breakdown lens, followed by Customise, Tools, Filters and Notifications;
+fifth on desktop and the hosted demo, live-source chips and breakdown lens, followed by Customise, Tools, Filters and Notifications;
 it is hidden until a board loads, and while Usage is shown it holds only the five view tabs.
 Customise stays direct so hidden tiles can always be restored. Filters and Notifications are permanently
 symbol-only; Tools keeps its readable caption at every width, including the 1180px collapse.
@@ -347,7 +347,7 @@ Escape, an outside click and focus leaving it. Each board is a row of a full-wid
 outside the button base, with `--space-2` padding, `--r-md`, a 24px minimum and `--accent-tint` on hover and focus,
 and a destructive Delete at its top right. A row reads the board's name in `--fs-sm` `--fw-semibold`, then the source as
 an informational `.board-switcher-source` chip beside the account, then a Project's repositories, the saved time and
-any reload note, each in `--fs-xs` `--text-dim`; every line wraps anywhere. The board on screen is a
+any reload note, each in `--fs-xs` `--text-dim`; every line wraps anywhere. The same informational chip, reading `Sample`, sits beside the heading of the hosted demo's sample Usage view and sample Coach card, and in the hosted demo's header while the sample board is loaded, because "sample" is a fact and not a warning. The board on screen is a
 `.board-switcher-current` row with `aria-current="true"`, `--selection-tint` and `--ring-selected`, reading `Showing now`;
 a saved copy instead reads its saved-copy sentence, and is a `.board-switcher-pick` button while it can load fresh.
 The panel's `role="status"` line is `--fs-sm` `--text-dim`, and `--bad` for an error.

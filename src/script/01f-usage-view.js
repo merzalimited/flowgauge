@@ -1,5 +1,6 @@
-// ── USAGE VIEW — the usage file as figures for a picked range, desktop only ────────────
-// Usage is mounted only on desktop and renders independently of the board. Each opening reads the extent and one
+// ── USAGE VIEW — the usage file as figures for a picked range ────────────
+// Usage is mounted on the desktop, where it renders independently of the board, and on the hosted demo, where a static
+// sample answers in place of the usage file (01j-usage-sample.js). Each opening reads the extent and one
 // summary covering all tools, and a run that ends while figures show reads them again in place. Leaving drops the
 // figures but keeps filter choices and the selected repository's GitHub-confirmed list until the scope or sign-in
 // changes.
@@ -303,6 +304,8 @@ function usageShowFailure(failure, afterRegenerate) {
   usageInterruptPullRequests();
   Object.assign(state.usage, { extent: null, summary: null, summaryKey: '', unreadable: failure });
   const kind = /** @type {LiveFailure|null|undefined} */ (failure)?.kind;
+  if (kind === 'sample-other-board') return usageShowNotice('The sample AI usage belongs to the sample board, and another board is open.', false, [['Load the sample board', () => loadSampleData()]]);
+  if (kind === 'sample-unreadable') return usageShowNotice('Could not load the sample AI usage. Check your connection, then try again.', true, [['Try again', usageLoad]]);
   /** @type {[string, () => unknown]} */
   const regenerate = ['Regenerate usage file', () => usageViewRegenerate()];
   const msg = usageFailureText(failure, afterRegenerate);
@@ -420,10 +423,18 @@ function usageKeepFilters(extent) {
 }
 
 // Once per board, Usage opens on the loaded board's one repository when the usage file records it, and on All
-// repositories for a board with none or several.
+// repositories for a board with none or several. The sample opens on its own repository, with its pull requests read.
 /** @param {UsageExtent} extent */
 function usageSeedRepository(extent) {
   state.usage.repoSeeded = true;
+  const sample = usageSampleHeld();
+  if (sample) {
+    const [repository] = extent.repositories;
+    const read = sample.pullRequests;
+    state.usage.repo = repository;
+    Object.assign(state.usage.pullRequests, { status: 'ready', offline: false, repository, choices: [], installationId: read.repository.installationId, read, error: '' });
+    return;
+  }
   const members = githubEngineeringMembers(state);
   const name = members.length === 1 ? `github.com/${members[0].nameWithOwner.toLowerCase()}` : null;
   const matches = name === null ? [] : extent.repositories.filter(recorded => recorded.toLowerCase() === name);
@@ -561,14 +572,14 @@ function usageSyncRange() {
   const input = /** @type {HTMLInputElement} */ (document.getElementById('usageFrom'));
   /** @type {HTMLElement} */ (document.getElementById('usageFromField')).hidden = preset !== 'from';
   input.min = USAGE_FIRST_DATE;
-  input.max = usageLocalDate(new Date());
+  input.max = usageLocalDate(usageNow());
   if (from) input.value = usageLocalDate(from);
 }
 
 // Compare is off limits in a file without Turns. The custom period's two dates show only for Custom period in a file with them.
 function usageSyncCompare() {
   const { extent, range, compare, compare: { mode, from, to } } = state.usage;
-  const bounds = usageFiguresBounds(range, new Date());
+  const bounds = usageFiguresBounds(range, usageNow());
   const previous = usageComparisonPeriod(range.preset, bounds, { ...compare, mode: 'previous' });
   const select = /** @type {HTMLSelectElement} */ (document.getElementById('usageCompare'));
   const { turns } = /** @type {UsageExtent} */ (extent);
@@ -576,7 +587,7 @@ function usageSyncCompare() {
   select.options[0].textContent = turns ? 'Off' : 'Unavailable until Turns are recorded';
   /** @param {Date} start @param {Date} end */
   const dates = (start, end) => {
-    const year = start.getFullYear() !== new Date().getFullYear() || start.getFullYear() !== end.getFullYear();
+    const year = start.getFullYear() !== usageNow().getFullYear() || start.getFullYear() !== end.getFullYear();
     const format = (/** @type {Date} */ day) => day.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: year ? 'numeric' : undefined });
     return format(start) + ' – ' + format(end);
   };
@@ -591,7 +602,7 @@ function usageSyncCompare() {
     const input = /** @type {HTMLInputElement} */ (document.getElementById(id));
     /** @type {HTMLElement} */ (document.getElementById(`${id}Field`)).hidden = !turns || mode !== 'between';
     input.min = USAGE_FIRST_DATE;
-    input.max = usageLocalDate(new Date());
+    input.max = usageLocalDate(usageNow());
     if (day) input.value = usageLocalDate(day);
   }
 }
@@ -727,7 +738,7 @@ function usageMountFigures() {
   /** @param {string} preset */
   const pickRange = (preset) => {
     state.usage.range.preset = /** @type {UsageRange['preset']} */ (preset);
-    if (preset === 'from' && !state.usage.range.from) state.usage.range.from = usageRangeBounds('30d', null, new Date()).start;
+    if (preset === 'from' && !state.usage.range.from) state.usage.range.from = usageRangeBounds('30d', null, usageNow()).start;
     usageSyncRange();
     usageSyncCompare();
     renderUsageView();
@@ -751,7 +762,7 @@ function usageMountFigures() {
     state.usage.compare.mode = /** @type {UsageState['compare']['mode']} */ (compare.value);
     if (compare.value === 'between' && !state.usage.compare.from) {
       // Compare is enabled only with Turns, so the figures' bounds are days.
-      const { start, end } = /** @type {{start: Date, end: Date}} */ (usageFiguresBounds(state.usage.range, new Date()));
+      const { start, end } = /** @type {{start: Date, end: Date}} */ (usageFiguresBounds(state.usage.range, usageNow()));
       const previous = usagePreviousRange(start, usageDayCount(start, end));
       Object.assign(state.usage.compare, { from: previous.from, to: previous.to });
     }
@@ -795,6 +806,7 @@ function usageMountFigures() {
     const at = rows.indexOf(/** @type {HTMLButtonElement} */ (document.activeElement)) + (event.key === 'ArrowDown' ? 1 : -1);
     rows[Math.min(rows.length - 1, Math.max(0, at))].focus();
   });
+  usageSampleControls();
   renderUsageView();
 }
 
@@ -1502,21 +1514,25 @@ function usageViewSection() {
   });
   /** @type {HTMLElement} */ (document.getElementById('dashboardContent')).after(section);
   usagePaintRun();
+  usageSampleFrame(section);
   return section;
 }
 
 // Run by applyActiveTab when the Usage tab is shown; `byReader` when the reader picked it, which lets the first read start.
+// The sample has no GitHub sign-in, Recording or telemetry behind it.
 /** @param {boolean} byReader */
 function usageActivate(byReader) {
   closeToolsPanel();
   const section = document.getElementById('usageView') || usageViewSection();
   state.usage.open = true;
-  /** @type {HTMLElement} */ (document.getElementById('usageGithubAuthHost')).append(/** @type {HTMLElement} */ (document.getElementById('githubAuthControls')));
+  const sampled = usageSampleBuild();
+  if (!sampled) /** @type {HTMLElement} */ (document.getElementById('usageGithubAuthHost')).append(/** @type {HTMLElement} */ (document.getElementById('githubAuthControls')));
   document.body.classList.add('usage-open');
   usageWatchScrollStops(section);
-  usageRefreshRecording();
+  if (!sampled) usageRefreshRecording();
   state.usage.firstRead = byReader ? 'wanted' : 'idle';
   usageLoadOpening();
+  if (sampled) return;
   usageTelemetryRefresh();
   if (usageTelemetryPoll.timer === null) usageTelemetryPoll.timer = setInterval(usageTelemetryRefresh, USAGE_TELEMETRY_POLL_MS);
 }
@@ -1561,7 +1577,7 @@ function usageDeactivate(resetScope) {
   if (!state.usage.open) return;
   const controls = document.getElementById('githubAuthControls');
   const restoreFocus = controls?.contains(document.activeElement);
-  /** @type {HTMLElement} */ (document.getElementById('githubAuthHome')).append(/** @type {HTMLElement} */ (controls));
+  if (controls) /** @type {HTMLElement} */ (document.getElementById('githubAuthHome')).append(controls);
   // A list GitHub confirmed stays for the next opening, and any other pull request read goes. The table rows hold local
   // usage tallies, so they always go.
   const load = state.usage.pullRequests;
