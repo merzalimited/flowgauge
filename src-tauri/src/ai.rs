@@ -5,9 +5,10 @@
 //
 // The host is chosen ONCE, at connect, and stored beside the credential: either a provider
 // constant below or a user-typed endpoint that validate_endpoint accepted. Every later
-// request is built from that stored base, so neither a body nor a command argument can move a
-// request off it: ai_connect is the only command that names an endpoint at all, and the byte
-// guard in the tests pins that.
+// request of the session is built from that stored base, so neither a body nor a command argument
+// can move one off it. Only one other command names an endpoint: ai_local_models asks a model
+// server on this machine what it offers, takes nothing but that address, and so has no key or
+// board data to send. The byte guard in the tests pins both signatures.
 //
 // Division of labour: Rust attaches the key and sends whatever request body page
 // JS built; every prompt, schema, and provider-shape decision lives in src/script/07c-coach-ai.js.
@@ -54,6 +55,8 @@ const MAX_MODEL_BYTES: usize = 128;
 const MAX_ENDPOINT_BYTES: usize = 2048;
 // Whatever program answers on a local port is untrusted, so its model list is read only this far.
 const MAX_MODEL_LIST_BYTES: usize = 1024 * 1024;
+// And only this many of its names are offered.
+const MAX_LOCAL_MODELS: usize = 200;
 // How often an in-flight completion looks at the cancel bit while the provider is still answering.
 const CANCEL_POLL: Duration = Duration::from_millis(50);
 
@@ -119,7 +122,8 @@ fn valid_key(key: &str) -> bool {
     !key.is_empty() && key.len() <= MAX_KEY_BYTES && key.bytes().all(|b| b.is_ascii_graphic())
 }
 
-// A user-typed endpoint, validated ONCE at connect and then the only host that session reaches.
+// A user-typed endpoint, validated before any request; at connect, ONCE, and then it is the only
+// host that session reaches.
 // The rules mirror valid_site's defence in depth in jira/validate.rs: https anywhere, plaintext http only
 // to this machine (a local model server), and never a URL carrying credentials, a query, or a
 // fragment that the transport would replay with the key attached. The Err is a kind and never
@@ -149,7 +153,8 @@ fn validate_endpoint(text: &str) -> Result<String, AiFailure> {
     Ok(url.as_str().trim_end_matches('/').to_string())
 }
 
-// Local's endpoint: the rules above, and then this machine only, for https as well as http.
+// Local's endpoint, for connect and discovery alike: the rules above, and then this machine only,
+// for https as well as http.
 fn validate_local_endpoint(text: &str) -> Result<String, AiFailure> {
     let endpoint = validate_endpoint(text)?;
     if !reqwest::Url::parse(&endpoint).is_ok_and(|url| is_loopback_host(&url)) {
@@ -381,6 +386,61 @@ pub async fn ai_connect(
         &key,
     )
     .await
+}
+
+// What a local server offers. `omitted` says the list is incomplete: an entry had no name this app
+// could send, or came after the last one offered.
+#[derive(Serialize)]
+pub(crate) struct AiLocalModels {
+    models: Vec<String>,
+    omitted: bool,
+}
+
+// The names in an OpenAI-shaped model list, in the server's order. A null list is an empty one
+// (some servers encode it so), a repeat is no loss, and an answer with no list is a failure rather
+// than an empty offer.
+fn local_model_list(list: &Value) -> Result<AiLocalModels, AiFailure> {
+    let entries = match list.get("data") {
+        Some(Value::Array(entries)) => entries.as_slice(),
+        Some(Value::Null) => &[],
+        _ => return Err(AiFailure::BadJson),
+    };
+    let mut models: Vec<String> = Vec::new();
+    let mut omitted = false;
+    for entry in entries {
+        match entry.get("id").and_then(Value::as_str) {
+            Some(id) if models.iter().any(|kept| kept == id) => {}
+            Some(id) if valid_model(id) && models.len() < MAX_LOCAL_MODELS => {
+                models.push(id.to_string());
+            }
+            _ => omitted = true,
+        }
+    }
+    Ok(AiLocalModels { models, omitted })
+}
+
+// One keyless read of a local server's model list, before any session exists. The impl takes the
+// client builder so the tests can inject a proxy; the command always passes http_client_builder.
+async fn ai_local_models_impl(
+    builder: reqwest::ClientBuilder,
+    endpoint: &str,
+) -> Result<AiLocalModels, AiFailure> {
+    let r = async {
+        let base = validate_local_endpoint(endpoint)?;
+        let client = ai_client_from(builder, &base)?;
+        let url = format!("{base}/models");
+        let get = reqwest::Method::GET;
+        let resp = ai_send(&client, get, &url, PROVIDER_LOCAL, "", None).await?;
+        local_model_list(&bounded_json(resp).await?)
+    }
+    .await;
+    log::info!("{}", event_line("ai local models", &result_detail(&r)));
+    r
+}
+
+#[tauri::command]
+pub async fn ai_local_models(endpoint: String) -> Result<AiLocalModels, AiFailure> {
+    ai_local_models_impl(http_client_builder(), &endpoint).await
 }
 
 // The one allowlist applied to a body (see the header): with no `tools` field the body is

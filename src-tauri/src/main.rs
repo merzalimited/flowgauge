@@ -82,6 +82,7 @@ fn main() {
             jira::oauth::jira_oauth_cancel,
             jira::oauth::jira_oauth_select_site,
             ai::ai_connect,
+            ai::ai_local_models,
             ai::ai_complete,
             ai::ai_cancel,
             ai::ai_session_status,
