@@ -25,7 +25,7 @@ function coachSampleHtml() {
   if (!isHostedDemo() || state.sampleWeeks === null) return '';
   return html`<div class="card"><div class="coach-sample">
     <div class="coach-sample-head"><h3 class="card-title">Sample Coach conversation</h3><span class="board-switcher-source">Sample</span></div>
-    <p class="coach-ai-sub">Written in advance about the whole sample board as it first opens. No AI runs on this page and it takes no questions. In Flowgauge Desktop, Coach answers your own questions with a provider key you supply.</p>
+    <p class="coach-ai-sub">Written in advance about the whole sample board as it first opens. No AI runs on this page and it takes no questions. In Flowgauge Desktop, Coach answers your own questions with a provider key you supply or a model server on your computer.</p>
     ${COACH_SAMPLE_TURNS.map(aiTurnHtml)}
   </div></div>`;
 }
