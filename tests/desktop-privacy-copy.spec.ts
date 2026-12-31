@@ -74,7 +74,8 @@ const NATIVE_INTRO_SENTENCES = Object.freeze([
   "A repository Snapshot also stores, for each merged pull request read, its number, merge date, whether and when a production deployment shipped it and its commits' times, never a commit identifier, message, environment name or person; for each production deployment read, when it first succeeded and whether it had more statuses than were read; and, for each repository, how many deployments and pull requests were read and whether those reads stopped, or why deployments could not be read and when to try again.",
   "A Project load makes the same review read and deployment read, once its merged pull requests are read, for each repository that holds one of its issues or pull requests, under the same limits and with the same handling of accounts and free text; GitHub names those repositories in the Project read, so the check of selected repositories does not apply.",
   "Those reads cover the pull requests and deployments of those repositories whether or not they relate to the Project, and a Project Snapshot also stores each of those repositories’ identity and name and the same review and deployment evidence a repository Snapshot stores.",
-  "If you start a coach conversation on the Coach tab, what goes to the AI provider you chose, under your own key, is the coach’s fired findings as it words them, including any label, status, issue type or cause name a finding mentions, its explanation cards and guides, the questions you type, and the figures it computes for you, which can carry item keys, titles, issue types, statuses, assignee names, project keys, labels, dates, day figures, ages and whether an item is flagged as blocked and, when you ask about one item, its description, never a raw export row; nothing goes to any provider unless you do.",
+  "If you start a coach conversation on the Coach tab, what goes to the AI provider or local server you chose, under your own key if it needs one, is the coach’s fired findings as it words them, including any label, status, issue type or cause name a finding mentions, its explanation cards and guides (for a Local server, only the cards for those findings and the guides it looks up), the questions you type, and the figures it computes for you, which can carry item keys, titles, issue types, statuses, assignee names, project keys, labels, dates, day figures, ages and whether an item is flagged as blocked and, when you ask about one item, its description, never a raw export row; none of that goes to any provider or server unless you do.",
+  "Before that, only two buttons send a request: Connect checks the provider or server you chose, with your key if you gave one, and Find models asks a Local server on this computer for its model list, with no key and no board data.",
   "The Usage tab reads your own Claude Code transcripts, Codex session logs and Antigravity conversation logs, the folder each Antigravity conversation recorded, and the git settings of the folders they ran in, on this machine. The first read starts when you open the Usage tab with a board loaded; starting the app or loading a board before then reads nothing. After that, the app reads new logs each time it starts. Once the app records that you deleted your usage data, nothing is read again and the app does not listen for token reports until you press Regenerate, even if a file could not be deleted. If the delete is refused or cannot be recorded, nothing is deleted, and reading and listening can continue.",
   "It writes one usage file of token counts with each turn’s model, time, folder path, branch and repository, session start type when recorded, and the name you type if any, never conversation text.",
   "Nothing is uploaded.",
@@ -138,7 +139,7 @@ const NATIVE_HOSTING_SENTENCES = Object.freeze([
   "GitHub credentials are never included in a Snapshot.",
   "Usage also offers an explicit Refresh pull requests action: it reads repository metadata, retaining identity and default branch, and pull request identities, titles, states, dates and head repository and branch names, and saves that list on this device so a later load asks GitHub only for what changed; Disconnect deletes it.",
   "Local usage is never uploaded.",
-  "A coach conversation you start on the Coach tab sends the coach’s findings as it words them, including any label, status, issue type or cause name a finding mentions, its explanation cards and guides, your questions, and the figures it computes for you, which can name individual items (at most 20 per list in a result), to the provider you chose, under your own key; never a raw export row.",
+  "A coach conversation you start on the Coach tab sends the coach’s findings as it words them, including any label, status, issue type or cause name a finding mentions, its explanation cards and guides, your questions, and the figures it computes for you, which can name individual items (at most 20 per list in a result), to the provider or local server you chose, under your own key if it needs one; never a raw export row.",
 ]);
 
 test('desktop privacy discloses saved Jira sign-ins and offline access', async ({ page, browser }) => {
@@ -500,10 +501,13 @@ test.describe('Desktop privacy copy is machine-accurate (not "in your browser")'
     await expect(intro).toContainText('never a raw export row');
     await expect(intro).toContainText('its description');
     await expect(intro).not.toContainText('sends only');
-    await expect(intro).toContainText('nothing goes to any provider unless you do');
+    await expect(intro).toContainText('what goes to the AI provider or local server you chose, under your own key if it needs one, is');
+    await expect(intro).toContainText('its explanation cards and guides (for a Local server, only the cards for those findings and the guides it looks up)');
+    await expect(intro).toContainText('none of that goes to any provider or server unless you do. Before that, only two buttons send a request: Connect checks the provider or server you chose, with your key if you gave one, and Find models asks a Local server on this computer for its model list, with no key and no board data.');
     const hosting = page.locator('#privacyHostingNote');
     await expect(hosting).toContainText('coach conversation');
     await expect(hosting).toContainText('under your own key');
+    await expect(hosting).toContainText('to the provider or local server you chose, under your own key if it needs one');
     await expect(hosting).toContainText('the figures it computes for you');
     await expect(hosting).toContainText('at most 20 per list in a result');
     await expect(hosting).toContainText('never a raw export row');
@@ -818,4 +822,6 @@ test('desktop: the privacy intro opens with a practical summary and labelled sec
   const hosting = fold(await page.locator('#privacyHostingNote').textContent());
   for (const sentence of NATIVE_INTRO_SENTENCES) expect(intro).toMatch(figure(sentence));
   for (const sentence of NATIVE_HOSTING_SENTENCES) expect(hosting).toMatch(figure(sentence));
+  // Read on the summary item alone, so the longer Coach section cannot stand in for it.
+  await expect(items.nth(1)).toContainText('to the AI provider you chose, under your own key. If you choose a Local server instead, it goes to that server on this computer, and leaves this machine only if that server passes it on.');
 });

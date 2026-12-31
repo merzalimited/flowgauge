@@ -6,7 +6,7 @@ import { serveRepoOverHttp, ejectToStart, loadDashboard, stubDesktopRuntime, CON
 // scripts/lib/coach-tools.test.mjs checks its figures against the Coach's own tools.
 
 const DEMO_ORIGIN = 'http://app.flowgauge.app';
-const NOTE = 'Written in advance about the whole sample board as it first opens. No AI runs on this page and it takes no questions. In Flowgauge Desktop, Coach answers your own questions with a provider key you supply.';
+const NOTE = 'Written in advance about the whole sample board as it first opens. No AI runs on this page and it takes no questions. In Flowgauge Desktop, Coach answers your own questions with a provider key you supply or a model server on your computer.';
 const FIRST_QUESTION = 'How long does our work usually take?';
 const FIRST_ANSWER = 'Half of your delivered items had a Cycle Time of 12.9 days or less, and 85% took 23 days or less. That is based on 388 delivered items. If someone asks how long a new item will take once started, 23 days is the safer answer.';
 const SECOND_QUESTION = 'What should we look at first in stand-up?';
