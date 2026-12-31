@@ -311,7 +311,7 @@ reusing the Guides "Show me on the dashboard" button grammar; when it names item
 `chartTheme.text` stroke `4px` outside the dot, with no fill and no motion, so it is a shape in the theme's ink and
 never a data hue; the other points are not dimmed. The outcome of the press sits in `.coach-ai-status`.
 
-**Header and Tools.** The top header keeps brand, the web privacy cue, the desktop Boards switcher, dataset identity and eject, web Upload,
+**Header and Tools.** The top header keeps brand, the web privacy cue, the desktop Boards switcher, dataset identity and eject, web Upload (on the hosted demo, the Download Flowgauge Desktop link instead),
 Appearance and native window controls under their existing gates. The sticky strip keeps the view tabs, Usage
 fifth on desktop, live-source chips and breakdown lens, followed by Customise, Tools, Filters and Notifications;
 it is hidden until a board loads, and while Usage is shown it holds only the five view tabs.
@@ -411,7 +411,7 @@ dataset replacement dismiss it. Ordinary phone refresh never detaches its contro
 **Page structure.** One `<h1>`, the app name, sits first in `<main id="main">` and is exposed through
 `.visually-hidden`, the one rule that hides text from sight while keeping it in the accessibility tree; pane titles are
 `<h2>` and card titles `<h3>`. A subordinate title such as Usage’s second plot uses `<h4>` and keeps `.card-title`. The view switcher is `<nav aria-label="Dashboard view">`. The first Tab stop is the skip
-link, `a.btn.btn-primary.skip-link` to `#main`, the one link that wears the button base: clipped inside the sticky
+link, `a.btn.btn-primary.skip-link` to `#main`, a link that wears the button base, as the hosted demo's download links do: clipped inside the sticky
 chrome until focused, then top centre on `--z-local`. `main` clears the chrome with
 `scroll-margin-top: var(--chrome-h, 0px)`. `tests/accessibility.spec.ts` pins the heading count, the landmark and the
 keyboard path.
@@ -971,7 +971,7 @@ The documented widths, each written as an inclusive `max-width` query:
 
 | Width | What turns |
 |---|---|
-| 560px | The Filters drawer goes full width, still starting below the sticky chrome as it does at every width (reading the measured `--chrome-h`, never a pixel constant); the view opening spans the full width and every headline card is one full strip width; the view tabs hide their icons so every label shows whole |
+| 560px | The Filters drawer goes full width, still starting below the sticky chrome as it does at every width (reading the measured `--chrome-h`, never a pixel constant); the view opening spans the full width and every headline card is one full strip width; the view tabs hide their icons so every label shows whole; the hosted demo's header link shortens to Download Desktop |
 | 640px | The per-group scatter small multiples (`.sm-grid`) go one column |
 | 700px | Header reflow, 16px gutters (`var(--space-4)`, pinned by `tests/responsive-narrow.spec.ts`), and [narrow-screen chart layout](ARCHITECTURE.md#charts-and-interaction); the view opening stacks, with Previous and Next right-aligned under the question; the Usage Token flow buttons go one column; the Aging chart's gutter holds ranks only and its band key shows |
 | 860px | The Coach guides library becomes the grouped accordion; the CSS rule and `coachNarrowGuidesMedia` in `src/script/07b-coach.js` stay the same width |

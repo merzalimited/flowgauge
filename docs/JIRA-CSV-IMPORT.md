@@ -8,7 +8,7 @@ Use this guide to export work items from Jira as a comma-separated values (CSV) 
 
 ## Starting state and prerequisites
 
-- **Flowgauge open**: open the Flowgauge Desktop start screen and choose **Upload a Jira CSV** (or drag and drop a `.csv` file onto the window). You can also upload a CSV in the [hosted web demo](https://app.flowgauge.app) without installing the desktop app.
+- **Flowgauge open**: open the Flowgauge Desktop start screen and choose **Upload a Jira CSV** (or drag and drop a `.csv` file onto the window). The [hosted web demo](https://app.flowgauge.app) shows a sample board only and takes no CSV.
 - **English Jira headers**: export with English column names (`Issue key`, `Issue Type`, `Status`, `Status Category`, `Created`, `Resolved`, `Updated`, `Status Category Changed`).
 - **Supported date formats**: use English three-letter month names (Jira's default `dd/MMM/yy`) or ISO 8601 (`YYYY-MM-DD`). Numeric slash dates also load, with a confirmation toggle when ambiguous.
 
@@ -24,7 +24,7 @@ Flowgauge detects the export shape automatically from the header row:
 1. **Export from Jira.**
    For a Snapshot import, use **Filters → your filter → Export → Export Excel CSV (all fields)**. For a Status Transition import, confirm the export includes `Status Transition.from`, `Status Transition.to`, and `Status Transition.date`.
 2. **Upload the CSV locally.**
-   Choose **Upload a Jira CSV** on the start screen (or in the header on the hosted web demo) and pick your file, or drag and drop the `.csv` file onto the window. Flowgauge caches your latest upload in local storage (`localStorage`) so reloading restores it. Press **Forget** on the start screen's reload prompt—or clear site storage—to delete the cached copy.
+   Choose **Upload a Jira CSV** on the start screen and pick your file, or drag and drop the `.csv` file onto the window. Flowgauge caches your latest upload in local storage (`localStorage`) so you can reload it from the start screen. Press **Forget** on the start screen's reload prompt—or clear site storage—to delete the cached copy.
 3. **Review workflow and stage categories.**
    Open the workflow stage editor to check how each status maps to **To Do**, **Active**, **Wait**, **Done**, or **Abandoned**.
    - On a **Status Transition** import, mark queue columns (such as Code Review or Ready for Release) as **Wait**; otherwise Wait Time reads low and Flow Efficiency reads high.

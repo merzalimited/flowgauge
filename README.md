@@ -12,10 +12,10 @@ Time, Cycle Time, Wait Time, and Work Item Age where the source supports them, w
 delivery flow alongside local artificial intelligence (AI) coding Usage lets you check whether shorter Cycle Time or higher
 Throughput came with rising Equivalent cost per repository, branch, or merged pull request.
 
-To try the dashboard in your browser with sample data or a Jira CSV, open the hosted
-[web demo](https://app.flowgauge.app) — no account needed. Live Jira Cloud boards, GitHub Projects
-and repositories, offline board copies, Coach conversations, and local Usage are in Flowgauge
-Desktop. [Report a bug or share feedback](mailto:support@flowgauge.app?subject=Flowgauge%20feedback).
+To explore the dashboard in your browser with a sample team board, open the hosted
+[web demo](https://app.flowgauge.app) — no account needed. Your own Jira CSV exports, live Jira Cloud
+boards, GitHub Projects and repositories, offline board copies, Coach conversations, and local Usage are
+in Flowgauge Desktop. [Report a bug or share feedback](mailto:support@flowgauge.app?subject=Flowgauge%20feedback).
 
 ## Download and availability
 
