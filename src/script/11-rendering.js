@@ -775,7 +775,7 @@ function readStoredTab() {
   if (state.snapshotRestoreInProgress) return;
   try {
     const stored = localStorage.getItem('flowDash.activeTab');
-    if (TAB_IDS.has(/** @type {string} */ (stored))) {
+    if (tabIds().has(/** @type {string} */ (stored))) {
       state.activeTab = stored;
     }
   } catch (e) { /* localStorage unavailable */ }

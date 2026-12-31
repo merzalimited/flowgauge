@@ -25489,7 +25489,10 @@ const DEFAULT_LAYOUT = {
 // The single allowlist both persisted activeTab read paths (localStorage in
 // 11-rendering.js, snapshot restore in 03b-settings-restoration.js) gate against.
 // Usage is a tab on the desktop and, with sample figures, on the hosted demo.
-const TAB_IDS = new Set(['now', 'risk', 'forecast', 'coach', ...(IS_DESKTOP || isHostedDemo() ? ['usage'] : [])]);
+// A function, not a load-time constant: isHostedDemo() lives in 02b-analytics.js, so evaluating it while this file loads would throw in any load that omits that piece.
+function tabIds() {
+  return new Set(['now', 'risk', 'forecast', 'coach', ...(IS_DESKTOP || isHostedDemo() ? ['usage'] : [])]);
+}
 
 /**
  * @typedef {{from: Date|null, to: Date|null}} ForecastDateWindow
@@ -25708,7 +25711,7 @@ const state = {
   // Blocker age-bucket boundaries. The last bucket is
   // implicit and open-ended (14+ by default). Tweakable.
   blockerAgeBuckets: [3, 7, 14],
-  activeTab: 'now',                 // 'now' (standup prep) | 'risk' (retro prep) | 'forecast' (planning) | 'coach' (guidance) | 'usage' (desktop and hosted demo) — persisted to localStorage; validated on read against TAB_IDS
+  activeTab: 'now',                 // 'now' (standup prep) | 'risk' (retro prep) | 'forecast' (planning) | 'coach' (guidance) | 'usage' (desktop and hosted demo) — persisted to localStorage; validated on read against tabIds()
   coachView: 'findings',            // 'findings' (fired signals) | 'guides' (the explanation library) — persisted to localStorage as flowDash.coachView
   coachGuideSel: 'lead-time',       // id of the guide the Guides view is reading; a COACH_GUIDES id, validated on read against COACH_GUIDE_IDS — persisted to localStorage as flowDash.coachGuideSel
   coachHighlight: null,             // session-only: the chart a coach chat Show me press opened, {chart, keys, missing}: the item keys ringed on it and the action's keys it no longer plots. Cleared by clearCoachHighlight on refresh(), a breakdown chip toggle and a new conversation
@@ -26114,7 +26117,7 @@ function prepareSnapshotSettings(settings) {
   // The native constructor accepts any stored input; it produces a Date or throws.
   const SavedDate = /** @type {new(value: unknown) => Date} */ (Date);
   /** @type {ReadonlySet<unknown>} */
-  const tabs = TAB_IDS;
+  const tabs = tabIds();
   /** @type {DatasetView} */
   const view = {
     completionRule: s.completionRule || state.completionRule,
@@ -37894,7 +37897,7 @@ function readStoredTab() {
   if (state.snapshotRestoreInProgress) return;
   try {
     const stored = localStorage.getItem('flowDash.activeTab');
-    if (TAB_IDS.has(/** @type {string} */ (stored))) {
+    if (tabIds().has(/** @type {string} */ (stored))) {
       state.activeTab = stored;
     }
   } catch (e) { /* localStorage unavailable */ }
