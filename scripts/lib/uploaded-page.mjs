@@ -31,6 +31,7 @@ function browserGlobals() {
       setItem: (/** @type {string} */ key, /** @type {unknown} */ value) => { stored.set(key, String(value)); },
       removeItem: (/** @type {string} */ key) => { stored.delete(key); },
     },
+    location: { hostname: '' },
     matchMedia: () => ({ matches: false, addEventListener() {} }),
     addEventListener() {},
   };
