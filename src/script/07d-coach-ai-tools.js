@@ -1,9 +1,9 @@
 /* ════════════════════════════════════════════════════════════════════════
    FLOW COACH — LAYER 3: the engine tools the chat's model calls
    ────────────────────────────────────────────────────────────────────────
-   The model decides WHAT to compute; Flowgauge's own code computes it. Every tool
-   here is a caller: it narrows the dashboard's current selection to the scope the
-   model named, hands those rows to the same resolvers and metric functions the
+   The model decides WHAT to compute; Flowgauge's own code computes it. Every
+   computing tool here is a caller: it narrows the dashboard's current selection to
+   the scope the model named, hands those rows to the same resolvers and metric functions the
    charts use (getCompleted, headlineLeadFigures, headlineCycleFigures,
    headlineItemCounts, getCycleTimeSeries, buildMCPoolCounts,
    monteCarloHowMany / monteCarloWhen, agingWipItems, flaggedWipRows,
@@ -11,7 +11,8 @@
    and no tool writes to state: the dashboard the reader is looking at never moves
    because the model asked a question. showOnChart only resolves which of the keys
    a chart plots and says why it refuses the rest; the reader's own press, in the
-   chat, is what opens the chart.
+   chat, is what opens the chart. readGuide, which only a Local session has, returns
+   one of the dashboard's own guides and reads nothing of the board's items.
 
    SCOPE RULE: a tool starts from the dashboard's CURRENT selection (state.filtered,
    or state.filteredNoDate narrowed to the window the tool names, exactly the
@@ -38,7 +39,7 @@
    ════════════════════════════════════════════════════════════════════════ */
 
 /**
- * @typedef {'filterBoard'|'percentileOf'|'forecast'|'agingAndBlocked'|'searchItems'|'readItem'|'calculate'|'showOnChart'} AiToolName
+ * @typedef {'filterBoard'|'percentileOf'|'forecast'|'agingAndBlocked'|'searchItems'|'readItem'|'calculate'|'showOnChart'|'readGuide'} AiToolName
  * @typedef {'leadScatter'|'cycleScatter'|'aging'|'throughput'|'cfd'|'abandoned'} AiShowableChart
  * @typedef {{assignee: string, type: string, label: string, project: string, from: string, to: string}} AiToolFilter
  * @typedef {{
@@ -50,13 +51,14 @@
  *   readItem: {key: string},
  *   calculate: {op: 'add'|'subtract'|'multiply'|'divide'|'percentChange', a: number, b: number},
  *   showOnChart: {chart: AiShowableChart, keys: string[]},
+ *   readGuide: {id: string},
  * }} AiToolInputs
  * @typedef {Record<string, unknown>} AiToolResult  What a handler returns: aiRunTool keeps only the AI_TOOL_RESULT_FIELDS names and serialises them.
  * @typedef {{type: string, description?: string, enum?: string[], items?: {type: string}, properties?: Record<string, AiToolSchema>, required?: string[], additionalProperties?: boolean}} AiToolSchema
  * @typedef {{name: AiToolName, description: string, strict: boolean, input_schema: AiToolSchema}} AiToolDefinition
  */
 
-// The one filter object every tool takes. Empty string = not set. Dates are
+// The one filter object every tool that takes a scope shares. Empty string = not set. Dates are
 // YYYY-MM-DD and bound the same anchor the charts use (completion date for delivered
 // work, Created for everything else).
 /** @type {AiToolSchema} */
@@ -89,8 +91,8 @@ const AI_SHOWABLE_CHARTS = {
 };
 
 // Strict tool definitions (provider contract: every property required,
-// additionalProperties false). The LAST tool carries the cache breakpoint, added by
-// the request builder, so this list stays order-stable.
+// additionalProperties false), sent to every session. The LAST tool carries the cache
+// breakpoint, added by the request builder, so this list stays order-stable.
 /** @type {AiToolDefinition[]} */
 const AI_TOOLS = [
   {
@@ -199,6 +201,27 @@ const AI_TOOLS = [
   },
 ];
 
+// A Local session is sent no guide pack, so it alone has this tool to look a guide up with.
+/** @type {AiToolDefinition} */
+const AI_GUIDE_TOOL = {
+  name: 'readGuide',
+  description: 'One of the dashboard\'s own plain-language guides, in full, by id. Call it before you explain a metric or a control.',
+  strict: true,
+  input_schema: {
+    type: 'object',
+    properties: { id: { type: 'string', enum: COACH_GUIDES.map(g => g.id) } },
+    required: ['id'],
+    additionalProperties: false,
+  },
+};
+const AI_LOCAL_TOOLS = [...AI_TOOLS, AI_GUIDE_TOOL];
+
+// The tools a session is sent, and the only ones aiRunTool runs for it.
+/** @param {AiSession} session */
+function aiToolsFor(session) {
+  return session.provider === 'local' ? AI_LOCAL_TOOLS : AI_TOOLS;
+}
+
 // The top-level keys each tool may return. aiRunTool passes every result through this
 // allowlist, so a field a handler did not mean to expose cannot leave, and the
 // anti-regression test scans the serialised result for the field names the
@@ -213,14 +236,15 @@ const AI_TOOL_RESULT_FIELDS = {
   readItem: ['key', 'title', 'type', 'status', 'statusCategory', 'assignee', 'project', 'labels', 'created', 'resolved', 'leadTimeDays', 'cycleTimeDays', 'cycleTimeUnavailable', 'ageDays', 'ageBasis', 'blocked', 'description', 'descriptionUnavailable', 'truncated'],
   calculate: ['op', 'a', 'b', 'result'],
   showOnChart: ['chart', 'title', 'tab', 'shown', 'notShown', 'unavailable', 'why'],
+  readGuide: ['id', 'title', 'summary', 'text'],
 };
 
 // The result fields that only repeat what the call named, per tool, each a path of one or two
 // names. The figure check does not read them (aiToolSupplied): a value the model chose is not a
 // figure Flowgauge supplied. They are still sent, so the model can quote the scope it asked for.
 // A field that repeats a fixed choice (`metric`, `kind`, `op`) holds no figure and is not
-// listed, and readItem's `key` is the found row's own. `scope.dates` is left off on purpose: a
-// date the call named for its window is read as a name, so an answer may repeat it whole, and
+// listed, and readItem's `key` is the found row's own. readGuide's `id` is listed, because a
+// guide's id could hold a number. `scope.dates` is left off on purpose: a date the call named for its window is read as a name, so an answer may repeat it whole, and
 // as a name its numerals ground nothing. A result field added later that repeats an input is
 // added here.
 const AI_TOOL_SCOPE_ECHOES = ['scope.assignee', 'scope.type', 'scope.label', 'scope.project'];
@@ -234,6 +258,7 @@ const AI_TOOL_ECHOES = {
   readItem: [],
   calculate: ['a', 'b'],
   showOnChart: ['shown', 'notShown'],
+  readGuide: ['id'],
 };
 
 // A successful result as the figure check reads it: without the fields that repeat its call.
@@ -537,15 +562,20 @@ const AI_TOOL_HANDLERS = {
     }
     return opened;
   },
+
+  readGuide({ id }) {
+    const guide = /** @type {CoachGuide} */ (COACH_GUIDES.find(g => g.id === id));   // the schema's enum is these ids
+    return { id, title: guide.title, summary: guide.summary, text: aiGuideText(guide) };
+  },
 };
 
-// Run one tool_use against the loaded state. Returns the provider's tool_result
-// content (a JSON string) and whether it is an error. Never throws: an unknown
+// Run one tool_use against the loaded state, from the tools `session` has. Returns the
+// provider's tool_result content (a JSON string) and whether it is an error. Never throws: an unknown
 // tool, a malformed input or an uncomputable answer is reported to the model as
 // data, with the reason, per the no-silent-fallback rule.
-/** @param {string} name @param {unknown} input @returns {{content: string, isError: boolean}} */
-function aiRunTool(name, input) {
-  const tool = AI_TOOLS.find(t => t.name === name);
+/** @param {string} name @param {unknown} input @param {AiSession} [session] @returns {{content: string, isError: boolean}} */
+function aiRunTool(name, input, session = aiPanel.session) {
+  const tool = aiToolsFor(session).find(t => t.name === name);
   if (!tool) return { content: JSON.stringify({ error: `no tool named ${name}` }), isError: true };
   const invalid = aiValidateToolInput(tool.input_schema, input);
   if (invalid) return { content: JSON.stringify({ error: invalid }), isError: true };
