@@ -228,6 +228,130 @@ async fn a_loopback_http_endpoint_connects_and_completes() {
     assert!(!status.contains(KEY), "status carries the key: {status}");
 }
 
+// Local is the OpenAI shape on this machine: the check and the completion go to the OpenAI paths,
+// the key is optional, and the status the page restores from says `local`. Whatever program
+// answers on that port is untrusted, so the check gives up on a model list over 1 MiB.
+#[tokio::test]
+async fn a_local_session_connects_completes_and_bounds_its_model_list() {
+    let answer = json!({ "choices": [{ "message": { "content": "ok" } }] });
+    let body = json!({
+        "model": "qwen3:8b",
+        "messages": [{ "role": "user", "content": "hi" }],
+        "tools": [{ "type": "function", "function": { "name": "calculate", "parameters": { "type": "object" } } }],
+    });
+    for (key, auth) in [
+        ("", None),
+        (
+            "local-key-0000",
+            Some("authorization: bearer local-key-0000"),
+        ),
+    ] {
+        let server = scripted_http_server(vec![
+            (
+                "GET /v1/models".to_string(),
+                json_response(200, &json!({ "data": [{ "id": "qwen3:8b" }] })),
+            ),
+            (
+                "POST /v1/chat/completions".to_string(),
+                json_response(200, &answer),
+            ),
+        ]);
+        let endpoint = format!("{}/v1", server.base);
+        let session = AiSession::default();
+        let connected = ai_connect_impl(
+            &session,
+            ANTHROPIC_API_BASE,
+            "local",
+            Some(&endpoint),
+            "qwen3:8b",
+            key,
+        )
+        .await;
+        if let Err(failure) = connected {
+            panic!(
+                "a local server connects, got {}",
+                serde_json::to_string(&failure).unwrap()
+            );
+        }
+        let status = serde_json::to_value(ai_session_status_impl(&session)).unwrap();
+        assert_eq!(status["connected"], json!(true));
+        assert_eq!(status["provider"], json!("local"));
+        assert_eq!(status["endpoint"], json!(endpoint));
+        assert_eq!(status["model"], json!("qwen3:8b"));
+
+        let result = ai_complete_impl(&session, "local", &body).await;
+        assert_eq!(result, Ok(answer.clone()));
+        assert_eq!(
+            server.request_lines(),
+            vec!["GET /v1/models", "POST /v1/chat/completions"]
+        );
+        let raw = server.raw_requests();
+        for request in &raw {
+            let (head, _) = request.split_once("\r\n\r\n").unwrap();
+            let head = head.to_ascii_lowercase();
+            match auth {
+                Some(header) => assert!(head.contains(header), "{head}"),
+                None => assert!(!head.contains("authorization"), "{head}"),
+            }
+            assert!(!head.contains("x-api-key"), "{head}");
+            assert!(!head.contains("anthropic-version"), "{head}");
+        }
+        let (_, sent) = raw[1].split_once("\r\n\r\n").unwrap();
+        assert_eq!(serde_json::from_str::<Value>(sent).unwrap(), body);
+    }
+
+    // Valid JSON, so only its size can refuse it.
+    let oversized = scripted_http_server(vec![(
+        "GET /v1/models".to_string(),
+        json_response(200, &json!({ "data": [{ "id": "m".repeat(1_048_577) }] })),
+    )]);
+    let session = AiSession::default();
+    let wire = on_the_wire(
+        ai_connect_impl(
+            &session,
+            ANTHROPIC_API_BASE,
+            "local",
+            Some(&format!("{}/v1", oversized.base)),
+            "qwen3:8b",
+            "",
+        )
+        .await,
+    );
+    assert_eq!(wire, "{\"kind\":\"bad-json\"}");
+    assert_eq!(oversized.request_lines(), vec!["GET /v1/models"]);
+    assert!(lock_field(&session.credential).is_none());
+}
+
+// Local means this machine for https too, lookalike hosts included, and it has no host of its own
+// to fall back on: with no address it is refused rather than sent to the fixed base.
+#[tokio::test]
+async fn a_local_session_refuses_every_address_off_this_machine_before_any_request() {
+    let fixed = scripted_http_server(vec![(
+        "GET /".to_string(),
+        json_response(200, &json!({ "data": [] })),
+    )]);
+    for (endpoint, kind) in [
+        (Some("https://models.invalid/v1"), "endpoint-not-local"),
+        (
+            Some("https://localhost.models.invalid/v1"),
+            "endpoint-not-local",
+        ),
+        (Some("http://models.invalid"), "endpoint-insecure"),
+        (None, "endpoint-malformed"),
+    ] {
+        let session = AiSession::default();
+        let wire = on_the_wire(
+            ai_connect_impl(&session, &fixed.base, "local", endpoint, "qwen3:8b", KEY).await,
+        );
+        assert_eq!(wire, format!("{{\"kind\":\"{kind}\"}}"), "{endpoint:?}");
+        assert!(
+            lock_field(&session.credential).is_none(),
+            "{endpoint:?} installed a credential"
+        );
+    }
+    assert!(fixed.request_lines().is_empty());
+}
+
 // The OpenAI shape: Bearer auth on the OpenAI paths, and none of Anthropic's headers.
 #[tokio::test]
 async fn openai_sends_bearer_and_the_openai_paths() {
@@ -713,6 +837,23 @@ async fn openai_shape_refuses_non_function_tools_and_web_search_options() {
         let (_, wire_body) = raw.last().unwrap().split_once("\r\n\r\n").unwrap();
         assert_eq!(wire_body, text);
     }
+}
+
+// Local speaks the OpenAI shape, so a page-defined tool says "function". Everything else, the
+// Anthropic spelling included, is refused.
+#[test]
+fn the_local_shape_refuses_tools_the_page_did_not_define() {
+    for body in [
+        json!({ "tools": [{ "type": "web_search", "name": "x" }] }),
+        json!({ "tools": [{ "type": "custom", "name": "x" }] }),
+        json!({ "web_search_options": {} }),
+        json!({ "plugins": [{ "id": "web" }] }),
+    ] {
+        assert!(!only_page_tools(&body, "local"), "allowed: {body}");
+    }
+    // Positive control: the page's own function tool is allowed.
+    let body = json!({ "tools": [{ "type": "function", "function": { "name": "calculate" } }] });
+    assert!(only_page_tools(&body, "local"), "refused: {body}");
 }
 
 #[tokio::test]
