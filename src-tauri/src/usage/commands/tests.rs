@@ -1,6 +1,7 @@
 use super::*;
 use std::fs;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use crate::test_support::TempDir;
 use crate::usage::database::{open_store, STORE_FILE};
@@ -680,7 +681,16 @@ fn a_report_for_another_open_prints_its_sizes_unavailable() {
     let query = default_query(json!(20));
     extent_measured(&locks, &file, Some(1), &last_read).unwrap();
     extent_measured(&locks, &file, Some(2), &last_read).unwrap();
-    summary_measured(&locks, &file, &query, revision, Some(1), &last_read).unwrap();
+    summary_measured(
+        &locks,
+        &file,
+        &query,
+        revision,
+        Some(1),
+        &last_read,
+        &AtomicBool::new(false),
+    )
+    .unwrap();
     let unavailable = "extent_bytes=unavailable wire_bytes=unavailable over_budget=unavailable";
     assert_eq!(sizes_printed(1, &last_read), unavailable);
     assert_eq!(
@@ -691,7 +701,16 @@ fn a_report_for_another_open_prints_its_sizes_unavailable() {
     );
     assert_eq!(sizes_printed(2, &last_read), unavailable);
     // The summary of the open the slot belongs to completes its sizes.
-    let answer = summary_measured(&locks, &file, &query, revision, Some(2), &last_read).unwrap();
+    let answer = summary_measured(
+        &locks,
+        &file,
+        &query,
+        revision,
+        Some(2),
+        &last_read,
+        &AtomicBool::new(false),
+    )
+    .unwrap();
     let extent_bytes = lock_field(&last_read).unwrap().extent_bytes;
     assert_eq!(
         sizes_printed(2, &last_read),
@@ -714,7 +733,16 @@ fn an_older_open_finishing_last_leaves_the_newer_opens_measurement() {
     let query = default_query(json!(20));
     extent_measured(&locks, &file, Some(2), &last_read).unwrap();
     extent_measured(&locks, &file, Some(1), &last_read).unwrap();
-    summary_measured(&locks, &file, &query, revision, Some(2), &last_read).unwrap();
+    summary_measured(
+        &locks,
+        &file,
+        &query,
+        revision,
+        Some(2),
+        &last_read,
+        &AtomicBool::new(false),
+    )
+    .unwrap();
     let held = lock_field(&last_read).expect("open 2's measurement is held");
     assert_eq!(held.open, 2);
     assert!(held.wire_bytes.is_some());
@@ -750,7 +778,16 @@ fn summary_returns_all_tool_slices() {
     let last_read = Mutex::new(None);
     let check = |query: &Value, expected: [(Option<&str>, u64, f64); 4]| {
         let selection = serde_json::from_value(query.clone()).unwrap();
-        let wire = summary_measured(&locks, &file, &selection, revision, None, &last_read).unwrap();
+        let wire = summary_measured(
+            &locks,
+            &file,
+            &selection,
+            revision,
+            None,
+            &last_read,
+            &AtomicBool::new(false),
+        )
+        .unwrap();
         let answer: Value = serde_json::from_str(&wire).unwrap();
         let others = answer["toolSummaries"]
             .as_array()
@@ -818,6 +855,7 @@ fn a_representative_open_answers_under_one_megabyte() {
         revision,
         Some(1),
         &last_read,
+        &AtomicBool::new(false),
     )
     .unwrap();
     assert!(
@@ -844,6 +882,7 @@ fn an_oversized_answer_keeps_exact_figures_and_is_flagged() {
         revision,
         None,
         &last_read,
+        &AtomicBool::new(false),
     )
     .unwrap();
     let extent = extent_measured(&locks, &file, Some(1), &last_read).unwrap();
@@ -854,6 +893,7 @@ fn an_oversized_answer_keeps_exact_figures_and_is_flagged() {
         revision,
         Some(1),
         &last_read,
+        &AtomicBool::new(false),
     )
     .unwrap();
     assert!(
@@ -900,7 +940,16 @@ fn every_long_list_answers_its_first_page_with_its_total() {
     let answer = |branch| -> Value {
         let query = long_lists_query(branch);
         serde_json::from_str(
-            &summary_measured(&locks, &file, &query, revision, None, &last_read).unwrap(),
+            &summary_measured(
+                &locks,
+                &file,
+                &query,
+                revision,
+                None,
+                &last_read,
+                &AtomicBool::new(false),
+            )
+            .unwrap(),
         )
         .unwrap()
     };
@@ -1382,6 +1431,89 @@ fn the_registered_usage_page_answers_a_page_busy_and_a_malformed_list() {
         refused.as_ref().is_some_and(Value::is_string),
         "a malformed list is refused with a message: {refused:?}"
     );
+}
+
+// A selection stops only the selection read begun before it: a read with no number is never stopped,
+// and a number no higher than the last stops nothing, as after a page reload. Mutations: remove the
+// check in `read_turns`; drop `number < selection`.
+#[test]
+fn a_later_selection_stops_only_the_read_before_it() {
+    let (_tmp, file) = synthesised_store(90, 9);
+    let locks = UsageLocks::default();
+    let revision = stored_revision(&file);
+    let last_read = Mutex::new(None);
+    let query = default_query(json!(20));
+    let read = |stop: &AtomicBool| {
+        summary_measured(&locks, &file, &query, revision, None, &last_read, stop)
+    };
+    let selections = SelectionReads::default();
+
+    let first = selections.begin(Some(1));
+    let unnumbered = selections.begin(None);
+    let second = selections.begin(Some(2));
+    assert!(matches!(read(&first), Err(UsageFailure::Cancelled)));
+    let answer = read(&unnumbered).expect("a read with no number answers");
+    assert_eq!(read(&second).expect("the latest selection answers"), answer);
+
+    let reloaded = selections.begin(Some(1));
+    assert_eq!(read(&reloaded).expect("the lower number answers"), answer);
+    assert_eq!(read(&second).expect("the higher number answers"), answer);
+}
+
+// The page's `selection` reaches the reads in progress through the registered handler, and a call
+// without one stops none. Mutation: pass `None` to `begin`.
+#[test]
+fn the_registered_usage_summary_stops_the_selection_before_it() {
+    let (_tmp, file) = synthesised_store(90, 9);
+    let revision = stored_revision(&file);
+    let mut context = tauri::test::mock_context(tauri::test::noop_assets());
+    context.config_mut().app.app_directories_override =
+        Some(tauri::utils::config::AppDirectoriesOverride::Root(
+            file.parent()
+                .expect("the usage file sits in the data folder")
+                .to_path_buf(),
+        ));
+    let app = tauri::test::mock_builder()
+        .manage(UsageState::default())
+        .invoke_handler(tauri::generate_handler![usage_summary])
+        .build(context)
+        .expect("the test app builds");
+    let webview = tauri::WebviewWindowBuilder::new(&app, "main", Default::default())
+        .build()
+        .expect("the main window builds");
+    let url = if cfg!(windows) {
+        "http://tauri.localhost/"
+    } else {
+        "tauri://localhost/"
+    };
+    let call = |selection: Option<u64>| {
+        let mut body = json!({
+            "query": default_query_json(json!(20)),
+            "revision": revision,
+            "open": null,
+        });
+        if let Some(selection) = selection {
+            body["selection"] = json!(selection);
+        }
+        tauri::test::get_ipc_response(
+            &webview,
+            tauri::webview::InvokeRequest {
+                cmd: "usage_summary".into(),
+                callback: tauri::ipc::CallbackFn(0),
+                error: tauri::ipc::CallbackFn(1),
+                url: url.parse().unwrap(),
+                body: tauri::ipc::InvokeBody::Json(body),
+                headers: Default::default(),
+                invoke_key: tauri::test::INVOKE_KEY.to_string(),
+            },
+        )
+    };
+    let earlier = app.state::<UsageState>().selections.begin(Some(1));
+
+    call(None).expect("a read with no number answers");
+    assert!(!earlier.load(Ordering::Relaxed));
+    call(Some(2)).expect("the numbered read answers");
+    assert!(earlier.load(Ordering::Relaxed));
 }
 
 // Mutation: call `listen` before the run.

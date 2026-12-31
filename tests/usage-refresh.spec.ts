@@ -342,6 +342,35 @@ test.describe('Refreshing over shown figures (desktop)', () => {
     expect(await callCount(page, 'usage_extent')).toBe(1);
   });
 
+  // new behaviour
+  // Mutations: send no `selection` with a changed selection; send one with the refresh's read.
+  test('a tool picked while a range is still read replaces it, and the stopped read shows nothing', async ({ page }) => {
+    await openDuringRun(page, FIRST, SECOND, { usage_summary: [{}, { hold: true }, { hold: true }, { repeat: true }] });
+    await expect(turns(page)).toHaveText('5');
+    await pickUsageRange(page, '7d');
+    await pickUsageTool(page, 'Codex');
+    await expect.poll(() => callCount(page, 'usage_summary'), 'the range and the tool are asked for').toBe(3);
+    const [opened, range, tool] = (await usageCallsOf(page, 'usage_summary')) as { selection?: number }[];
+    expect(opened).not.toHaveProperty('selection');
+    expect([range, tool].map((call) => Number.isInteger(call.selection)), 'the range and tool reads carry an integer selection').toEqual([true, true]);
+    expect(tool.selection).toBeGreaterThan(range.selection!);
+
+    // The run is held at index 0, the range at 1 and the tool at 2.
+    await page.evaluate(() => (window as unknown as { __desktop: { release: (index: number, err: unknown) => void } }).__desktop.release(1, { kind: 'cancelled' }));
+    await framesPainted(page);
+    await expect(turns(page)).toHaveText('5');
+    await expect(status(page)).toHaveText('Updating the figures…');
+    await expect(status(page)).not.toHaveClass(/live-connect-error/);
+    await expect(page.locator('#usageViewFigures')).toHaveAttribute('aria-busy', 'true');
+    await releaseUsage(page, 2);
+    await expect(turns(page)).toHaveText('1');
+    await releaseUsage(page, 0);
+    await expect(turns(page)).toHaveText('2');
+    const calls = await usageCallsOf(page, 'usage_summary');
+    expect(calls).toHaveLength(4);
+    expect(calls[3]).not.toHaveProperty('selection');
+  });
+
   // Mutation: commit the refresh's reply whatever the view now selects.
   test('a filter or tool picked during a refresh lands on the new figures', async ({ page }) => {
     const heldSummary: UsageScript = { usage_summary: [{ hold: true }, { repeat: true }] };

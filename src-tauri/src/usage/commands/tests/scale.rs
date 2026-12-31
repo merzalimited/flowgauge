@@ -2,6 +2,7 @@ use super::{default_query_json, page_answer, sizes_printed};
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
+use std::sync::atomic::AtomicBool;
 use std::sync::Mutex;
 use std::time::Instant;
 
@@ -233,7 +234,16 @@ fn a_store_of_1_2_million_turns_opens_under_one_megabyte_with_exact_figures_and_
     );
     let summarise = |label: &str, query: &UsageQuery, open: Option<u64>| {
         timed(label, || {
-            summary_measured(&locks, &file, query, revision, open, &last_read).unwrap()
+            summary_measured(
+                &locks,
+                &file,
+                query,
+                revision,
+                open,
+                &last_read,
+                &AtomicBool::new(false),
+            )
+            .unwrap()
         })
     };
     let extent = timed("extent", || {
