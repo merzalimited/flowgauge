@@ -1,6 +1,6 @@
 // ── SAMPLE COACH CONVERSATION — the hosted demo's read-only picture of the desktop coach chat ────
 // Written in advance about the whole sample board as it first opens: no AI runs and it takes no input. Its figures are
-// typed here, so tests/hosted-demo-coach.spec.ts checks each against the Coach's own tools.
+// typed here, so scripts/lib/coach-tools.test.mjs checks each against the Coach's own tools.
 
 /** @param {string[]} tools @param {string} text @returns {AiAssistantTurn} */
 function coachSampleAnswer(tools, text) {

@@ -3,7 +3,7 @@ import fs from 'fs';
 import { serveRepoOverHttp, ejectToStart, loadDashboard, stubDesktopRuntime, CONSTANT_CSV, SHOWCASE_CSV } from './_helpers';
 
 // THE HOSTED DEMO'S SAMPLE COACH CONVERSATION: written in advance about the sample board, and it takes no input.
-// Its figures are checked against the page's own Coach tool, which the written conversation does not feed.
+// scripts/lib/coach-tools.test.mjs checks its figures against the Coach's own tools.
 
 const DEMO_ORIGIN = 'http://app.flowgauge.app';
 const NOTE = 'Written in advance about the whole sample board as it first opens. No AI runs on this page and it takes no questions. In Flowgauge Desktop, Coach answers your own questions with a provider key you supply.';
@@ -64,64 +64,6 @@ test('the hosted demo shows a read-only sample Coach conversation', async ({ pag
   await expect(page.getByRole('textbox', { name: /key/i })).toHaveCount(0);
   expect(offSite).toEqual([]);
   expect(await page.evaluate(() => (window as unknown as { __sentBeacons: unknown[] }).__sentBeacons)).toEqual([]);
-});
-
-test('every figure in the sample Coach conversation matches the sample board', async ({ browser }) => {
-  for (const now of ['2026-12-31T12:00:00Z', '2027-04-15T12:00:00+01:00']) await test.step(now, async () => {
-    const context = await browser.newContext();
-    const page = await context.newPage();
-    await page.clock.setFixedTime(new Date(now));
-    await openDemoCoach(page);
-
-    const computed = await page.evaluate(() => {
-      const filter = { assignee: '', type: '', label: '', project: '', from: '', to: '' };
-      const read = (name: string, input: object) => {
-        const result = aiRunTool(name, input);
-        if (result.isError) throw new Error(result.content);
-        return JSON.parse(result.content);
-      };
-      const [p50, p85, p95] = ['50', '85', '95'].map((percentile) => read('percentileOf', { metric: 'cycle', percentile, filter }));
-      const aging = read('agingAndBlocked', { filter }) as {
-        items: { key: string; status: string; ageDays: number; blocked: boolean }[];
-        blocked: { key: string; status: string }[];
-      };
-      return { p50, p85, p95, aging };
-    });
-    const { p50, p85, p95, aging } = computed;
-    // The list ends with a count of the younger items it leaves out, which has no age.
-    const [oldest, second, third] = aging.items.filter((item) => item.ageDays !== undefined).sort((a, b) => b.ageDays - a.ageDays);
-
-    const answers = sampleCard(page).locator('.coach-ai-turn[data-role="assistant"] p:not(.coach-ai-computed)');
-    await expect(answers).toHaveCount(2);
-    const [first, standUp] = await answers.allInnerTexts();
-    const days = first.match(/Cycle Time of ([\d.]+) days or less, and (\d+)% took ([\d.]+) days or less\. That is based on (\d+) delivered items\..+ once started, ([\d.]+) days is the safer answer\./);
-    expect(days, first).not.toBeNull();
-    const [, median, share85, within85, delivered, safer] = days!.map(Number);
-    expect(first).toMatch(/^Half of your delivered items/);
-    expect(p50.percentile).toBe(50);
-    expect(median, 'days at 50 percent').toBe(p50.days);
-    expect(share85, 'the 85 percent share').toBe(p85.percentile);
-    expect(within85, 'days at 85 percent').toBe(p85.days);
-    expect(safer, 'the safer answer').toBe(p85.days);
-    expect(delivered, 'delivered items').toBe(p50.sample.delivered);
-    expect(delivered, 'items the percentile rests on').toBe(p50.sample.items);
-
-    const start = standUp.match(/^Start with (NOVA-\d+) and (NOVA-\d+)\. They are your two oldest items in progress, both are in (.+?) and both are flagged as blocked\. Each is already older than ([\d.]+) days, the Cycle Time that (\d+)% of your delivered items stayed within\. (NOVA-\d+) is blocked too, in (.+?)\. /);
-    expect(start, standUp).not.toBeNull();
-    const [, firstKey, secondKey, stage, within95, share95, otherKey, otherStage] = start!;
-    expect(firstKey, 'the oldest item').toBe(oldest.key);
-    expect(secondKey, 'the second oldest item').toBe(second.key);
-    expect(third.ageDays, 'no tie for second oldest').toBeLessThan(second.ageDays);
-    expect(Number(within95), 'days at 95 percent').toBe(p95.days);
-    expect(Number(share95), 'the 95 percent share').toBe(p95.percentile);
-    for (const item of [oldest, second]) {
-      expect(item.status, `${item.key} stage`).toBe(stage);
-      expect(item.blocked, `${item.key} blocked flag`).toBe(true);
-      expect(item.ageDays, `${item.key} age`).toBeGreaterThan(Number(within95));
-    }
-    expect(aging.blocked.find((item) => item.key === otherKey)?.status, `${otherKey} blocked in its stage`).toBe(otherStage);
-    await context.close();
-  });
 });
 
 test('the sample Coach conversation is absent with another board or off the hosted demo', async ({ page }) => {

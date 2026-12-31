@@ -224,3 +224,63 @@ describe('read-only tools over the constant-throughput board', () => {
     });
   });
 });
+
+// The hosted demo's written conversation (07e-coach-sample.js) types its figures in, and nothing feeds them from the
+// tools. The page moves every stamp by whole weeks so that the newest is at most seven days old, so the unshifted
+// board read at the newest stamp and just under seven days later spans every age the page can show.
+describe('the sample Coach conversation', () => {
+  test('every figure in the sample Coach conversation matches the sample board', async (t) => {
+    const csv = readFileSync('fixtures/jira_demo_showcase.csv', 'utf8');
+    const newest = Math.max(...csv.match(/\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}/g).map((stamp) => Date.parse(`${stamp}Z`)));
+    for (const now of [newest, newest + 7 * 86_400_000 - 60_000]) await t.test(new Date(now).toISOString(), () => {
+      const context = loadUploadedPage(null, undefined, { now });
+      // The two wait stages loadSampleData (25-init.js) sets before it parses the sample.
+      context.state.pendingStatusOverrides = {
+        'Code Review': { category: 'wait', name: 'Code Review' },
+        'Ready for Release': { category: 'wait', name: 'Ready for Release' },
+      };
+      assert.equal(context.parseCSVFromText(csv, 'sample-team-board.csv', false), true);
+
+      const read = (name, input) => {
+        const { isError, result } = run(context, name, input);
+        assert.equal(isError, false, result.error);
+        return result;
+      };
+      const [p50, p85, p95] = ['50', '85', '95'].map((percentile) => read('percentileOf', { metric: 'cycle', percentile, filter: NO_FILTER }));
+      const aging = read('agingAndBlocked', { filter: NO_FILTER });
+      // The list ends with a count of the younger items it leaves out, which has no age.
+      const [oldest, second, third] = aging.items.filter((item) => item.ageDays !== undefined).sort((a, b) => b.ageDays - a.ageDays);
+
+      const { COACH_SAMPLE_TURNS } = loadPage('', ['COACH_SAMPLE_TURNS'], context).page;
+      const answers = COACH_SAMPLE_TURNS.filter((turn) => turn.role === 'assistant').map((turn) => turn.text.replaceAll('**', ''));
+      assert.equal(answers.length, 2);
+      const [first, standUp] = answers;
+      const days = first.match(/Cycle Time of ([\d.]+) days or less, and (\d+)% took ([\d.]+) days or less\. That is based on (\d+) delivered items\..+ once started, ([\d.]+) days is the safer answer\./);
+      assert.notEqual(days, null, first);
+      const [, median, share85, within85, delivered, safer] = days.map(Number);
+      assert.match(first, /^Half of your delivered items/);
+      assert.equal(p50.percentile, 50);
+      assert.equal(median, p50.days, 'days at 50 percent');
+      assert.equal(share85, p85.percentile, 'the 85 percent share');
+      assert.equal(within85, p85.days, 'days at 85 percent');
+      assert.equal(safer, p85.days, 'the safer answer');
+      assert.equal(delivered, p50.sample.delivered, 'delivered items');
+      assert.equal(delivered, p50.sample.items, 'items the percentile rests on');
+
+      const start = standUp.match(/^Start with (NOVA-\d+) and (NOVA-\d+)\. They are your two oldest items in progress, both are in (.+?) and both are flagged as blocked\. Each is already older than ([\d.]+) days, the Cycle Time that (\d+)% of your delivered items stayed within\. (NOVA-\d+) is blocked too, in (.+?)\. /);
+      assert.notEqual(start, null, standUp);
+      const [, firstKey, secondKey, stage, within95, share95, otherKey, otherStage] = start;
+      assert.equal(firstKey, oldest.key, 'the oldest item');
+      assert.equal(secondKey, second.key, 'the second oldest item');
+      assert.ok(third.ageDays < second.ageDays, 'no tie for second oldest');
+      assert.equal(Number(within95), p95.days, 'days at 95 percent');
+      assert.equal(Number(share95), p95.percentile, 'the 95 percent share');
+      for (const item of [oldest, second]) {
+        assert.equal(item.status, stage, `${item.key} stage`);
+        assert.equal(item.blocked, true, `${item.key} blocked flag`);
+        assert.ok(item.ageDays > Number(within95), `${item.key} age`);
+      }
+      assert.equal(aging.blocked.find((item) => item.key === otherKey)?.status, otherStage, `${otherKey} blocked in its stage`);
+    });
+  });
+});
