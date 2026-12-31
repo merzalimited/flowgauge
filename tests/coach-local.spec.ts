@@ -9,7 +9,7 @@ const OLLAMA = 'http://localhost:11434/v1';
 const LM_STUDIO = 'http://localhost:1234/v1';
 const NOTHING_LISTENING: DesktopStep = { err: { kind: 'network-error' } };
 
-type Desktop = { release(which: number): void; script(updates: Record<string, DesktopStep | DesktopStep[]>): void };
+type Desktop = { release(which: number): void };
 type Call = { cmd: string; args: unknown };
 
 const provider = (page: Page) => page.locator('#coachAiProvider');
@@ -69,20 +69,24 @@ test('choosing Local or a preset fills the address and contacts nothing', async 
 
 test('Find models sends only the address, and the chosen model is what connects', async ({ page }) => {
   // new behaviour
+  const quoted = `quote"name'end`;
   await openLocalForm(page, {
-    ai_local_models: { ok: { models: ['qwen3:8b', 'bold<b>name</b>'], omitted: false } },
+    ai_local_models: { ok: { models: ['qwen3:8b', 'bold<b>name</b>', quoted], omitted: false } },
     ai_connect: [NOTHING_LISTENING, { err: { kind: 'auth-failed' } }],
   });
-  const expectList = () => expect(foundModels(page).locator('option')).toHaveText(['Choose a model', 'qwen3:8b', 'bold<b>name</b>']);
+  const expectList = () => expect(foundModels(page).locator('option')).toHaveText(['Choose a model', 'qwen3:8b', 'bold<b>name</b>', quoted]);
 
   await keyToggle(page).click();
   await key(page).fill('typed-before-finding');
   await findModels(page).click();
   await expectList();
-  await expectAnnounced(page, ['Found 2 models at localhost:11434. Choose one.']);
+  await expectAnnounced(page, ['Found 3 models at localhost:11434. Choose one.']);
   await expect(key(page)).toHaveValue('');
   expect(await argsOf(page, 'ai_local_models')).toEqual([{ endpoint: OLLAMA }]);
 
+  await expect(foundModels(page).locator('option').nth(3)).toHaveAttribute('value', quoted);
+  await foundModels(page).selectOption({ label: quoted });
+  await expect(model(page)).toHaveValue(quoted);
   await foundModels(page).selectOption({ label: 'bold<b>name</b>' });
   await expect(model(page)).toHaveValue('bold<b>name</b>');
   await foundModels(page).selectOption({ label: 'qwen3:8b' });

@@ -343,15 +343,15 @@ test('a Local request carries the rules and the guide tool, and no guide or card
 // new behaviour
 test('a Local turn sends the card for each finding it names and no other', async () => {
   const { calls, ask } = localCoach([chatAnswer('Finish started work first.'), chatAnswer('Start with the oldest item.')]);
-  await ask('What stands out?', [WIP_ENTRY]);
-  await ask('What should we do first?', [WIP_ENTRY]);
+  await ask('What stands out?', [WIP_ENTRY, SLE_ENTRY]);
+  await ask('What should we do first?', [WIP_ENTRY, SLE_ENTRY]);
   const cards = Object.values(constant('COACH_CARDS'));
   const cardsIn = (value) => cards.filter(c => JSON.stringify(value).includes(c.title)).map(c => c.id);
 
   const [first, second] = calls.map(call => call.body);
   assert.equal(first.messages.at(-1).role, 'user');
-  assert.deepEqual(cardsIn(first.messages.at(-1)), ['wipCreep']);
-  assert.deepEqual(cardsIn(first), ['wipCreep']);
+  assert.deepEqual(cardsIn(first.messages.at(-1)).sort(), ['sleBreachRisk', 'wipCreep']);
+  assert.deepEqual(cardsIn(first).sort(), ['sleBreachRisk', 'wipCreep']);
 
   // The findings have not changed, so the new turn repeats neither them nor their card.
   const followUp = second.messages.at(-1);
@@ -367,6 +367,16 @@ test('a guide a Local coach looks up is shown as read and grounds its figures af
   const lookedUp = await ask('What is a usual Flow Efficiency?');
   assert.deepEqual(lookedUp.tools, ['Read guide: Flow Efficiency']);
   assert.equal(calls[1].computed, 0);
+  // The model is sent the guide it asked for, once, as the answer to its call.
+  const results = calls[1].body.messages.filter(m => m.role === 'tool');
+  assert.equal(results.length, 1);
+  assert.equal(results[0].tool_call_id, 'call_1');
+  const guide = constant('COACH_GUIDES').find(g => g.id === 'flow-efficiency');
+  const sentGuide = JSON.parse(results[0].content);
+  assert.equal(sentGuide.summary, guide.summary);
+  const bullets = guide.sections.flatMap(s => s.bullets);
+  assert.ok(bullets.length > 0);
+  for (const bullet of bullets) assert.ok(sentGuide.text.includes(bullet), bullet);
   assert.deepEqual({ ungrounded: lookedUp.ungrounded, outdated: lookedUp.outdated }, { ungrounded: [], outdated: [] });
 
   const before = context.aiFilterStamp();

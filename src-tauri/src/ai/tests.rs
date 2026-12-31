@@ -271,11 +271,8 @@ async fn a_local_session_connects_completes_and_bounds_its_model_list() {
         "tools": [{ "type": "function", "function": { "name": "calculate", "parameters": { "type": "object" } } }],
     });
     for (key, auth) in [
-        ("", None),
-        (
-            "local-key-0000",
-            Some("authorization: bearer local-key-0000"),
-        ),
+        ("", &[][..]),
+        ("local-key-0000", &["Bearer local-key-0000"][..]),
     ] {
         let server = scripted_http_server(vec![
             (
@@ -319,11 +316,14 @@ async fn a_local_session_connects_completes_and_bounds_its_model_list() {
         let raw = server.raw_requests();
         for request in &raw {
             let (head, _) = request.split_once("\r\n\r\n").unwrap();
+            let authorization: Vec<&str> = head
+                .lines()
+                .filter_map(|line| line.split_once(':'))
+                .filter(|(name, _)| name.eq_ignore_ascii_case("authorization"))
+                .map(|(_, value)| value.trim())
+                .collect();
+            assert_eq!(authorization, auth, "{head}");
             let head = head.to_ascii_lowercase();
-            match auth {
-                Some(header) => assert!(head.contains(header), "{head}"),
-                None => assert!(!head.contains("authorization"), "{head}"),
-            }
             assert!(!head.contains("x-api-key"), "{head}");
             assert!(!head.contains("anthropic-version"), "{head}");
         }
