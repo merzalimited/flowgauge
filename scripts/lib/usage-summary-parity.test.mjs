@@ -370,6 +370,29 @@ test("parity answers equal the JavaScript usage engine's in each case's time zon
   assert.ok(changed.length === 0, `the engine's answers differ from the corpus; replace each with:\n${JSON.stringify(changed)}`);
 });
 
+// existing behaviour: rows that throw when read show that dailyByToolOf returns null past the day limit without reading a Turn.
+test('the reference engine reads no Turn for per-tool days past the day limit', () => {
+  const c = CORPUS.find(({ name }) => name === 'daily-cost-mixed-tools');
+  useZone(c);
+  const { rows, today, runtime, repo, branch } = engineArguments(c);
+  const facts = usageRowFacts(rows, USAGE_PRICES);
+  const throwingRows = new Proxy([], { get() { throw new Error('a Turn was read'); } });
+  const dailyFrom = (from) => {
+    const range = betweenRange({ from, to: '2026-10-05' });
+    const figures = aggregateUsage(rows, range, repo, branch, USAGE_PRICES, today, runtime, facts);
+    return { figures, daily: () => dailyByToolOf({ rows: throwingRows, range, today, runtime, repo, branch, facts, figures }) };
+  };
+  // 2021-10-01 to 2026-10-05 is 1,831 days inclusive, past the 1,830-day limit: no day is built and no Turn is read.
+  const past = dailyFrom('2021-10-01');
+  assert.strictEqual(past.figures.dayCount, 1831);
+  assert.strictEqual(past.figures.days, null);
+  assert.strictEqual(past.daily(), null);
+  // Positive control: 2021-10-02 is 1,830 days, within the limit, so the rows are read and the throwing read fails.
+  const within = dailyFrom('2021-10-02');
+  assert.strictEqual(within.figures.dayCount, 1830);
+  assert.throws(within.daily, { message: 'a Turn was read' });
+});
+
 // new behaviour: the query's zone table is the page's, read from the Date local getters at each hour of the span the Rust summary turns
 // into local time, with each change found to the millisecond. The span runs from two days before the earliest instant the answer reads
 // (the first Turn, the first allowance reading, the range and the pull requests) to two days after the latest (the last Turn, the last
