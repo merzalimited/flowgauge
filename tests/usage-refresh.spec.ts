@@ -580,6 +580,33 @@ test.describe('Refreshing over shown figures (desktop)', () => {
     await expect(status(page)).toHaveText(KEPT_CHANGING);
   });
 
+  // Mutation: pause before the first new attempt.
+  // Mutation: never pause.
+  test('an opening read whose store changed is read again at once, and pauses only when it changes again', async ({ page }) => {
+    await loadOnPageClock(page, {
+      usage_extent: [{ store: FIRST }, { store: SECOND }],
+      usage_summary: [CHANGED, { repeat: true }],
+    });
+    // The installed clock runs with real time, which would end a pause by itself.
+    await page.clock.pauseAt(new Date(TODAY.getTime() + 60 * 60 * 1000));
+    await showUsageTab(page);
+    await expect(turns(page)).toHaveText('8');
+    expect(await callCount(page, 'usage_summary')).toBe(2);
+    expect(await callCount(page, 'usage_extent')).toBe(2);
+
+    await leaveUsageTab(page);
+    await rescript(page, { usage_summary: [CHANGED, CHANGED, { repeat: true }] });
+    await showUsageTab(page);
+    await expect.poll(() => callCount(page, 'usage_summary')).toBe(4);
+    // 1 ms short of the 2-second pause.
+    await page.clock.runFor(1_999);
+    expect(await callCount(page, 'usage_summary')).toBe(4);
+    await expect(turns(page)).toBeHidden();
+    await page.clock.runFor(1);
+    await expect(turns(page)).toHaveText('8');
+    expect(await callCount(page, 'usage_summary')).toBe(5);
+  });
+
   // Mutation: show the refusal as a failure.
   test('a filter refused as changed lands on the new figures', async ({ page }) => {
     await load(page, {
