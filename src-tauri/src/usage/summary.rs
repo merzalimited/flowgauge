@@ -15,7 +15,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::hash::Hash;
 use std::num::NonZero;
 use std::path::Path;
-use std::sync::atomic::{self, AtomicUsize};
+use std::sync::atomic::{self, AtomicBool, AtomicUsize};
 use std::sync::LazyLock;
 use std::{io, panic, ptr, thread};
 
@@ -563,18 +563,23 @@ struct Turn {
 }
 
 // Every Turn a scan's or slice's `sql` returns, each checked as the page reads it. One it cannot read
-// refuses the whole summary; a Turn no scan returns is never decoded.
+// refuses the whole summary; a Turn no scan returns is never decoded. A read told to `stop` ends at its
+// next Turn.
 fn read_turns(
     conn: &Connection,
     sql: &str,
     values: Vec<&str>,
     mut each: impl FnMut(Turn),
+    stop: &AtomicBool,
 ) -> Result<(), UsageFailure> {
     let mut statement = conn.prepare(sql).map_err(store_error)?;
     let mut rows = statement
         .query(params_from_iter(values))
         .map_err(store_error)?;
     while let Some(row) = rows.next().map_err(store_error)? {
+        if stop.load(atomic::Ordering::Relaxed) {
+            return Err(UsageFailure::Cancelled);
+        }
         each(decode(row)?);
     }
     Ok(())
@@ -590,6 +595,7 @@ fn fold<A: Send>(
     add: impl Fn(&mut A, Turn) + Sync,
     merge: impl FnOnce(Vec<A>) -> Result<A, UsageFailure>,
     exact: impl Fn(&A) -> bool,
+    stop: &AtomicBool,
 ) -> Result<A, UsageFailure> {
     let cuts = scan.cuts(conn)?;
     // A path that is not UTF-8 has no text to open again, so its store is read on this connection alone.
@@ -601,15 +607,20 @@ fn fold<A: Send>(
             &cuts,
             &start,
             &add,
+            stop,
         )?)?;
         if exact(&merged) {
             return Ok(merged);
         }
     }
     let mut whole = start();
-    read_turns(conn, &scan.sql(), scan.values(), |turn| {
-        add(&mut whole, turn);
-    })?;
+    read_turns(
+        conn,
+        &scan.sql(),
+        scan.values(),
+        |turn| add(&mut whole, turn),
+        stop,
+    )?;
     Ok(whole)
 }
 
@@ -623,6 +634,7 @@ fn read_slices<A: Send>(
     cuts: &[String],
     start: &(impl Fn() -> A + Sync),
     add: &(impl Fn(&mut A, Turn) + Sync),
+    stop: &AtomicBool,
 ) -> Result<Vec<A>, UsageFailure> {
     let revision = stored_revision(conn)?;
     let count = cuts.len() + 1;
@@ -645,9 +657,13 @@ fn read_slices<A: Send>(
                 to: cuts.get(index).map(String::as_str),
             };
             let mut answer = start();
-            read_turns(&snapshot, &slice.sql(), slice.values(), |turn| {
-                add(&mut answer, turn);
-            })?;
+            read_turns(
+                &snapshot,
+                &slice.sql(),
+                slice.values(),
+                |turn| add(&mut answer, turn),
+                stop,
+            )?;
             read.push((index, answer));
         }
     };
@@ -1446,7 +1462,8 @@ pub(super) fn usage_summary(
     conn: &Connection,
     query: &UsageQuery,
 ) -> Result<UsageSummary, UsageFailure> {
-    Ok(summaries(conn, query, &[query.runtime.as_deref()])?.remove(0))
+    let tools = [query.runtime.as_deref()];
+    Ok(summaries(conn, query, &tools, &AtomicBool::new(false))?.remove(0))
 }
 
 pub(super) struct ToolSummaries {
@@ -1478,6 +1495,7 @@ impl ToolSummaries {
 pub(super) fn tool_summaries(
     conn: &Connection,
     query: &UsageQuery,
+    stop: &AtomicBool,
 ) -> Result<ToolSummaries, UsageFailure> {
     let primary = query.runtime.as_deref();
     let others: Vec<Option<&'static str>> = [
@@ -1491,7 +1509,7 @@ pub(super) fn tool_summaries(
     .collect();
     let mut tools = vec![primary];
     tools.extend_from_slice(&others);
-    let mut answers = summaries(conn, query, &tools)?.into_iter();
+    let mut answers = summaries(conn, query, &tools, stop)?.into_iter();
     Ok(ToolSummaries {
         primary: answers.next().expect("the primary is always requested"),
         others: others.into_iter().zip(answers).collect(),
@@ -1504,6 +1522,7 @@ fn summaries(
     conn: &Connection,
     query: &UsageQuery,
     tools: &[Option<&str>],
+    stop: &AtomicBool,
 ) -> Result<Vec<UsageSummary>, UsageFailure> {
     let board = query
         .work_items
@@ -1526,6 +1545,7 @@ fn summaries(
             keep: query.pull_requests.is_some()
                 || (query.session.is_some() && query.cost_day.is_none()),
         },
+        stop,
     )?;
     let readings = tools
         .iter()
@@ -1567,7 +1587,7 @@ fn summaries(
         items.extend(work_items);
     }
     if let Some(range) = &query.baseline {
-        let before = period(conn, query, range, tools, &Asked::default())?;
+        let before = period(conn, query, range, tools, &Asked::default(), stop)?;
         for (before, answer) in before.tools.into_iter().zip(&mut answers) {
             let total = before.partial.total;
             answer.baseline = Some(Baseline {
@@ -1581,7 +1601,7 @@ fn summaries(
             comparison_cost: true,
             ..Asked::default()
         };
-        let compared = period(conn, query, range, tools, &asked)?;
+        let compared = period(conn, query, range, tools, &asked, stop)?;
         for (tool, answer) in compared.tools.into_iter().zip(&mut answers) {
             answer.comparison = Some(figures(query, compared.bounds, tool.partial, None));
         }
@@ -1595,7 +1615,7 @@ fn summaries(
             ..Asked::default()
         };
         let range = DateRange::Between { from: day, to: day };
-        let day = period(conn, query, &range, tools, &asked)?;
+        let day = period(conn, query, &range, tools, &asked, stop)?;
         for (tool, answer) in day.tools.into_iter().zip(&mut answers) {
             answer.cost_day = Some(CostDay {
                 total: tool.partial.total,
@@ -1613,7 +1633,7 @@ fn summaries(
     }
     if let Some(PullRequestQuery { read }) = &query.pull_requests {
         let attribution = Attribution::new(&query.repository, read.as_ref());
-        let cohorts = cohorts(conn, query, &attribution, bounds, tools)?;
+        let cohorts = cohorts(conn, query, &attribution, bounds, tools, stop)?;
         for ((&tool, answer), cohort) in tools.iter().zip(&mut answers).zip(cohorts) {
             // The page draws flows only for a whole, safe token count.
             let tokens = answer.figures.tokens_processed;
@@ -1632,7 +1652,10 @@ fn summaries(
     }
     if let Some(board) = &board {
         if board.needs_lifetime_read() {
-            for (items, lifetime) in items.iter_mut().zip(lifetimes(conn, query, board, tools)?) {
+            for (items, lifetime) in items
+                .iter_mut()
+                .zip(lifetimes(conn, query, board, tools, stop)?)
+            {
                 items.lifetime = lifetime;
             }
         }
@@ -2022,6 +2045,7 @@ fn period(
     range: &DateRange,
     tools: &[Option<&str>],
     asked: &Asked<'_>,
+    stop: &AtomicBool,
 ) -> Result<Period, UsageFailure> {
     let scan = Scan::of(range);
     let dates = range.dates();
@@ -2048,6 +2072,7 @@ fn period(
             |period, turn| period.add(query, dates, tools, asked, turn),
             Period::merged,
             |period| period.tools.iter().all(ToolPeriod::exact),
+            stop,
         )
     };
     let mut period = read(dates)?;
@@ -2575,6 +2600,7 @@ pub(super) fn selected_rows(
         },
         // No figure is added up.
         |_| true,
+        &AtomicBool::new(false),
     )?;
     let bounds = bounds_of(query, &query.range, span);
     Ok(turns
@@ -3445,6 +3471,7 @@ fn cohorts(
     attribution: &Attribution<'_>,
     bounds: Option<(i64, i64)>,
     tools: &[Option<&str>],
+    stop: &AtomicBool,
 ) -> Result<Vec<Cohort>, UsageFailure> {
     let cohort_bounds = match query.range {
         DateRange::All => bounds.map(|(start, _)| (start, query.today.0)),
@@ -3484,30 +3511,36 @@ fn cohorts(
                 branch: branch.to_string(),
             };
             let mut branch_groups: Vec<_> = tools.iter().map(|_| None).collect();
-            read_turns(conn, &scan.sql(), scan.values(), |turn| {
-                let linked = attribution
-                    .of_turn(&turn)
-                    .is_ok_and(|candidate| ptr::eq(candidate, pull_request));
-                if !linked || !query.selects_location(&turn.row) {
-                    return;
-                }
-                let fact = Fact::on(&turn.row, calendar_date(query.zone.day(turn.instant)));
-                for (&tool, group) in tools.iter().zip(&mut branch_groups) {
-                    if !admits_runtime(tool, &turn.row.runtime) {
-                        continue;
+            read_turns(
+                conn,
+                &scan.sql(),
+                scan.values(),
+                |turn| {
+                    let linked = attribution
+                        .of_turn(&turn)
+                        .is_ok_and(|candidate| ptr::eq(candidate, pull_request));
+                    if !linked || !query.selects_location(&turn.row) {
+                        return;
                     }
-                    let (_, linked) = group.get_or_insert_with(|| {
-                        let row = &turn.row;
-                        let first = (
-                            row.timestamp.clone(),
-                            row.runtime.clone(),
-                            row.turn_id.clone(),
-                        );
-                        (first, Linked::new(pull_request))
-                    });
-                    linked.add(&fact);
-                }
-            })?;
+                    let fact = Fact::on(&turn.row, calendar_date(query.zone.day(turn.instant)));
+                    for (&tool, group) in tools.iter().zip(&mut branch_groups) {
+                        if !admits_runtime(tool, &turn.row.runtime) {
+                            continue;
+                        }
+                        let (_, linked) = group.get_or_insert_with(|| {
+                            let row = &turn.row;
+                            let first = (
+                                row.timestamp.clone(),
+                                row.runtime.clone(),
+                                row.turn_id.clone(),
+                            );
+                            (first, Linked::new(pull_request))
+                        });
+                        linked.add(&fact);
+                    }
+                },
+                stop,
+            )?;
             for (groups, group) in groups.iter_mut().zip(branch_groups) {
                 groups.extend(group);
             }
@@ -3776,6 +3809,7 @@ fn lifetimes(
     query: &UsageQuery,
     board: &Board<'_>,
     tools: &[Option<&str>],
+    stop: &AtomicBool,
 ) -> Result<Vec<Lifetime>, UsageFailure> {
     let scan = match (&query.repository, &query.branch) {
         (Filter::Value { value: repository }, Filter::Value { value: branch }) => Scan::Branch {
@@ -3817,6 +3851,7 @@ fn lifetimes(
         },
         merged_by_tool,
         |lifetimes| lifetimes.iter().all(Lifetime::exact),
+        stop,
     )
 }
 

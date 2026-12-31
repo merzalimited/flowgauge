@@ -19472,7 +19472,7 @@ function renderUsageView() {
 
 // Asks for the summary of a changed selection. The held figures stay, marked busy, until the reply paints; a reply that a
 // later request, read, refresh or close superseded is dropped. A store that changed since the held extent is read again from
-// it, which answers this selection too.
+// it, which answers this selection too. The number sent as `selection` lets Rust stop the read this one supersedes.
 /** @param {ReturnType<typeof usageSummaryRequest>} request @returns {Promise<boolean>} */
 async function usageRequestSummary(request) {
   const { query, inventory, revision, key } = request;
@@ -19484,7 +19484,7 @@ async function usageRequestSummary(request) {
   usageSetViewStatus(USAGE_UPDATING, false);
   usageDropPendingSections();
   usageSetBusy(true);
-  const reply = await usageAskWhileBusy('usage_summary', { query, revision, open: null }, { busyWaitMs: 0, busyPolls: 0 }, latest,
+  const reply = await usageAskWhileBusy('usage_summary', { query, revision, open: null, selection: seq }, { busyWaitMs: 0, busyPolls: 0 }, latest,
     () => usageSetViewStatus(USAGE_WAITING, false),
     (failure, refresh) => { if (usageStoreChanged(failure)) usageRefreshFigures(); else usageShowFailure(failure, refresh); });
   if (!reply || !latest()) return false;
