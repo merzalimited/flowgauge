@@ -263,7 +263,7 @@ test('a restored Local session names its server and discloses that it may pass d
   // The guide open beside the chat is on the page, and its text is not in the request.
   const openGuide = "Lead Time is the requester's wait from item creation to delivery: the full time on the calendar, nights and weekends included.";
   await page.locator('#tabStrip button[data-tab="coach"]').click();
-  await expect(page.locator('#coachPane .coach-guide-summary')).toHaveText(openGuide);
+  await expect(page.locator('#coachPane .coach-guide:not([hidden]) .coach-guide-summary')).toHaveText(openGuide);
   const sent = JSON.stringify(requests[0]);
   expect(sent).toContain('guide:lead-time');
   expect(sent).not.toContain(openGuide);
