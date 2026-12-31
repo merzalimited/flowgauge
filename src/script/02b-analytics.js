@@ -1,12 +1,12 @@
 // ============================================================================
 // USAGE ANALYTICS (privacy-safe, WEB-ONLY, anonymous event counts)
 // ============================================================================
-// Measures the free-web funnel: did a visitor actually USE the tool (upload a CSV,
-// load the sample, engage the forecast). The bright line:
+// Measures the free-web funnel: did a visitor actually USE the tool (load the
+// sample, engage the forecast). The bright line:
 // transmit only the FACT an action happened — a fixed event NAME, no payload — NEVER
 // anything derived from the user's file (no description/assignee/dates/keys/counts).
 // So "your Jira data never leaves your machine" holds literally; this sends an
-// anonymous, no-data ping like "csv_uploaded".
+// anonymous, no-data ping like "sample_loaded".
 // The ping may also carry ONE label from a fixed allowlist —
 // the name of the Flowgauge link the visit arrived through, which is a marketing channel or
 // the owner's own testing link. It describes OUR links, never the user, and
@@ -27,7 +27,7 @@
 // Endpoint = the events Worker (workers/events-relay.js → Cloudflare Analytics Engine),
 // which is IP-blind (writes the event name and, when present, our channel label — never the
 // caller address, which it uses only as an ephemeral rate-limit key). The page reads no override:
-// specs serve it on ANALYTICS_HOST and intercept this URL test-side.
+// specs serve it on the hosted demo's host and intercept this URL test-side.
 const ANALYTICS_ENDPOINT = 'https://flowgauge-events.zain-gulel.workers.dev';
 // MIRRORED in workers/events-relay.js (ALLOWED_EVENTS), tests/analytics-events.spec.ts,
 // scripts/lib/analytics-events-drift.test.mjs and tests/analytics-events-drift.spec.ts. Adding an
@@ -35,13 +35,14 @@ const ANALYTICS_ENDPOINT = 'https://flowgauge-events.zain-gulel.workers.dev';
 // (`npx wrangler deploy -c wrangler.events.toml` from workers/) — the beacon is
 // fire-and-forget (no response is ever read), so a page-only addition would be
 // silently 400-dropped in prod and read as a permanent, misleading zero.
-// Event scoping (deliberate asymmetry): csv_uploaded is SUCCESS-scoped — it fires
-// only after a parse that renders, because junk user files are common and must not
-// inflate the funnel's key step. sample_loaded is ATTEMPT-scoped — it fires on the
-// CTA click, because the fixture ships with the site, so a failed fetch there is a
-// hosting bug we'd rather see reflected in the count than have hidden by it.
-const ANALYTICS_EVENTS = new Set(['csv_uploaded', 'sample_loaded', 'forecast_engaged']);
-const ANALYTICS_HOST = 'app.flowgauge.app'; // the live dashboard; NOT the promo apex
+// Event scoping: sample_loaded is ATTEMPT-scoped — it fires on the CTA click,
+// because the fixture ships with the site, so a failed fetch there is a hosting
+// bug we'd rather see reflected in the count than have hidden by it. The automatic
+// opening load of the hosted demo is not counted: no visitor chose it.
+const ANALYTICS_EVENTS = new Set(['sample_loaded', 'forecast_engaged']);
+function isHostedDemo() {
+  return location.hostname === 'app.flowgauge.app'; // the live dashboard; NOT the promo apex
+}
 const analyticsFired = new Set();            // once per page load per event — reach, not volume
 // MARKETING-CHANNEL LABELS. Each value names one of OUR OWN links, so a posting round can
 // be read as "did THIS channel send people who actually used the tool" and a dead channel can be
@@ -77,7 +78,7 @@ const ANALYTICS_CHANNEL = (() => {
 
 // Gate 2: the shipped endpoint on the live host, '' (dormant) everywhere else.
 function analyticsEndpoint() {
-  return location.hostname === ANALYTICS_HOST ? ANALYTICS_ENDPOINT : '';
+  return isHostedDemo() ? ANALYTICS_ENDPOINT : '';
 }
 
 // Fire-and-forget an anonymous usage ping. Body = the event NAME as plain text, plus

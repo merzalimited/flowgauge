@@ -2,7 +2,7 @@
 // hosted web app so we can see whether visitors actually TRY the tool.
 //
 // WHY THIS EXISTS: the free web app is client-side and captures no PII by design, so
-// the only way to learn "did anyone upload a CSV / run a forecast" is an explicit,
+// the only way to learn "did anyone load the sample / run a forecast" is an explicit,
 // privacy-safe ping. The bright line: transmit only the FACT an
 // action happened — a fixed event NAME — NEVER anything derived from the user's file.
 // So "your Jira data never leaves your machine" holds; this counts anonymous events.
@@ -48,7 +48,7 @@ const ALLOWED_ORIGINS = ['https://app.flowgauge.app'];
 // The event allowlist — mirrored in the page (ANALYTICS_EVENTS). A body whose FIRST token isn't
 // exactly one of these is dropped entirely, so a typo or a probe can't inject a new signal (or any
 // free text). An unrecognised second token is a different case: see ALLOWED_CHANNELS below.
-const ALLOWED_EVENTS = new Set(['csv_uploaded', 'sample_loaded', 'forecast_engaged']);
+const ALLOWED_EVENTS = new Set(['sample_loaded', 'forecast_engaged']);
 // The channel allowlist — mirrored in the page (ANALYTICS_CHANNELS). Each value names one
 // of OUR OWN marketing links, never anything about the visitor: the page reads it from the `?ref=`
 // marker on the incoming URL and forgets it. Because it arrives from an address bar, where anyone
@@ -124,7 +124,7 @@ export default {
     }
 
     // Body is the event NAME as plain text, optionally followed by ONE space and a channel
-    // label ("csv_uploaded li") — still a CORS-simple request, so still no preflight. Both
+    // label ("sample_loaded li") — still a CORS-simple request, so still no preflight. Both
     // tokens are matched against closed allowlists, so the only bytes this endpoint can ever
     // record are fixed labels of ours: never file contents, never free text.
     let body = '';
@@ -135,7 +135,7 @@ export default {
     if (parts.length > 2) {
       return new Response(null, { status: 400, headers: cors(origin) });
     }
-    // parts[0] — never the last token — so a transposed "li csv_uploaded" fails here.
+    // parts[0] — never the last token — so a transposed "li sample_loaded" fails here.
     const event = parts[0];
     if (!ALLOWED_EVENTS.has(event)) {
       return new Response(null, { status: 400, headers: cors(origin) });

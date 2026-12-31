@@ -16,6 +16,7 @@
     font-family: var(--font-ui); font-size: var(--fs-sm); font-weight: var(--fw-semibold); line-height: var(--lh-tight);
     color: var(--text); background: transparent; cursor: pointer; white-space: nowrap; flex: 0 0 auto;
     transition: background-color var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease); }
+  a.btn { text-decoration: none; }
   .icon-sprite { display: none; }
   .icon {
     display: block; flex: none; width: 1.2em; height: 1.2em;

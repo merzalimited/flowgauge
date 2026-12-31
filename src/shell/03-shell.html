@@ -77,7 +77,8 @@
            listener on #fileStatus that calls liveReturnToEmpty(). -->
       <span class="file-status" id="fileStatus">No file loaded</span>
       <!-- A real <button> (not a label-for): labels never enter the tab order,
-           so keyboard users couldn't trigger an upload from the header. -->
+           so keyboard users couldn't trigger an upload from the header. The hosted
+           demo swaps it for the desktop download link and removes the file input. -->
       <button type="button" id="headerUploadBtn" class="btn btn-primary">
         <svg class="icon" aria-hidden="true"><use href="#icon-upload"/></svg>
         Upload CSV
@@ -408,13 +409,14 @@
         <h3>Continuing a copied board</h3>
       </div>
     </template>
-    <p><strong>What happens when you upload a CSV:</strong></p>
+    <p><strong>What happens to your data:</strong></p>
     <ul>
+      <li>The hosted web demo takes no CSV of your own. What follows about your CSV applies to Flowgauge Desktop, a locally opened file, and anything this browser saved from the demo earlier.</li>
       <li>Every calculation — lead time, throughput, cycle time, WIP, aging, Monte Carlo — runs in JavaScript on your machine. Your Jira data is never transmitted.</li>
-      <li>For convenience, the app caches your most recent upload in your browser's own <code>localStorage</code> so the dashboard auto-restores when you reload the page. This stays on your device. To remove it, press Forget on the start screen's prompt or clear this site's storage in your browser (see "Clearing your data" below).</li>
+      <li>For convenience, the app caches your most recent upload in your browser's own <code>localStorage</code> so you can reload it from the start screen. This stays on your device. To remove it, press Forget on the start screen's prompt (the eject button beside the loaded file's name takes you there) or clear this site's storage in your browser (see "Clearing your data" below).</li>
       <li>Saved views ("Snapshots") are written to your browser's own IndexedDB storage. They also stay on your device and are never synced or shared.</li>
       <li>Cause tags you add to blocked episodes on the Risk tab are written to the same IndexedDB storage, keyed to the Jira board or project they describe. They stay on your device, are carried inside any Snapshot you save, and are never written to Jira.</li>
-      <li>The four open-source charting and parsing libraries (Chart.js, PapaParse, chartjs-adapter-date-fns, Dexie) and the webfonts are bundled inside the page itself. Once it loads, the app fetches no external subresources, so no third-party CDN is contacted. For the hosted web page or locally opened file, a fresh load makes zero network requests beyond the page itself and sends no Jira data; it works fully offline. (On the hosted web app, using a feature sends an anonymous, no-data usage count; see "Anonymous usage analytics" below. Opened locally or in the desktop app, no usage count is sent at all. On the desktop app, a coach conversation you start sends the coach's findings, its explanation cards and guides, your questions, and the figures it computes for you, which can name individual items; never a raw export row. See the desktop privacy note.)</li>
+      <li>The four open-source charting and parsing libraries (Chart.js, PapaParse, chartjs-adapter-date-fns, Dexie) and the webfonts are bundled inside the page itself. Once it loads, the app fetches no external subresources, so no third-party CDN is contacted. A locally opened file makes zero network requests beyond the page itself. The hosted web demo also fetches its bundled sample board from the same site. Neither sends Jira data; once loaded, both work fully offline. (On the hosted web app, using a feature sends an anonymous, no-data usage count; see "Anonymous usage analytics" below. Opened locally or in the desktop app, no usage count is sent at all. On the desktop app, a coach conversation you start sends the coach's findings, its explanation cards and guides, your questions, and the figures it computes for you, which can name individual items; never a raw export row. See the desktop privacy note.)</li>
       <li id="privacyHostingNote">The static hosting provider (GitHub/Cloudflare) sees the standard HTTP request log for the page — IP address, path, and timestamp — and, on the hosted web app, receives the anonymous usage events described below (an event name, plus our own link label when the link you followed carried one). No third-party CDN is involved, and no Jira data is ever transmitted.</li>
       <template id="privacyHostingNoteDesktop">
         <li id="privacyHostingNote">Flowgauge is an installed application, so there is no web host in the path. Your board data goes directly between your machine and the service you connected to, Atlassian or GitHub; the “Connect with Jira” sign-in step and renewal at startup and while the app stays open pass through a Flowgauge relay, which exchanges your sign-in code or renewal token for an access token and a new renewal token and never receives board data.
@@ -439,7 +441,7 @@
          points at its own live-connect section instead. -->
     <p><strong>Anonymous usage analytics (hosted web app only):</strong></p>
     <ul>
-      <li>The hosted web app at app.flowgauge.app records a few anonymous, no-data usage events so we can see whether visitors actually try the tool. For example: that <em>a</em> CSV was uploaded, the sample was loaded, or the forecast was used. Each event name is a fixed label (e.g. <code>csv_uploaded</code>). <strong>No Jira data, no file contents, no field values, no counts derived from your data, and no personal identifier are ever sent.</strong></li>
+      <li>The hosted web app at app.flowgauge.app records a few anonymous, no-data usage events so we can see whether visitors actually try the tool. For example: that the sample was loaded from its button, or the forecast was used. Each event name is a fixed label (e.g. <code>sample_loaded</code>). <strong>No Jira data, no file contents, no field values, no counts derived from your data, and no personal identifier are ever sent.</strong></li>
       <li>If you arrived through one of our own links, the event may also carry a short name for that link — usually the marketing channel it belongs to (for example <code>li</code> for our LinkedIn posts), and in one case the value <code>owner</code>, which marks the link we use ourselves so our own testing can be told apart from real use. It is read once from the <code>?ref=</code> marker in the address, checked against a fixed list of our own names, and used only for that page load; <strong>the app never stores it</strong>. It describes which of our links was used, not who used it.</li>
       <li>No cookies are set and your browser is not fingerprinted. The receiver does not store your IP address or associate it with the event.</li>
       <li>This runs only on the hosted web app. Opened locally or run offline / air-gapped, the file sends nothing at all: zero network requests. The desktop app contains no usage analytics either. Its Jira, GitHub and coach features make network requests when you use them. A saved Jira connection can also check your account and load Jira field and project information automatically when the app starts. When the app starts or the webview reloads, the app may re-fetch the Jira board, GitHub Project or GitHub repository you loaded last. While a saved copy is shown because Jira or GitHub could not be reached, the app also keeps trying by itself, first a few seconds after the copy appears and then less often, settling at about once every two to two and a half minutes, and starting over from a few seconds whenever this computer reconnects, you press Try again or you pick that board in Boards, to check that source’s saved sign-in and load that board, Project or repository fresh from the same addresses, and stops once it loads, the service refuses, or the copy leaves the screen. A saved GitHub sign-in is checked and renewed with GitHub automatically when the app starts. Your board data goes straight between your machine and the service you connected to, Atlassian or GitHub; the &ldquo;Connect with Jira&rdquo; sign-in step and renewal at startup and while the app stays open pass through a Flowgauge relay, which exchanges your sign-in code or renewal token for an access token and a new renewal token and never receives board data. Renewal happens shortly before Atlassian&rsquo;s reported expiry, after a refused Jira call, or when the app checks a saved sign-in again while a saved copy is shown.</li>
@@ -487,7 +489,8 @@
         Load sample data
       </button>
       <!-- A real <button> (not a label-for) so it's keyboard-focusable — on
-           file:// the sample CTA hides and this is the storefront's ONLY action. -->
+           file:// the sample CTA hides and this is the storefront's ONLY action. The
+           hosted demo removes it and puts the desktop download link first. -->
       <button type="button" id="uploadCsvBtn" class="btn btn-ghost">
         <svg class="icon" aria-hidden="true"><use href="#icon-upload"/></svg>
         Upload a Jira CSV

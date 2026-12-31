@@ -11,7 +11,7 @@ Flowgauge computes delivery flow metrics, Monte Carlo forecasts, and local artif
 Five guarantees constrain the system:
 
 - **Single-file deterministic web artifact.** The web deliverable is `index.html` alone: directly openable from disk or a static host, inlining Chart.js, PapaParse, `chartjs-adapter-date-fns`, Dexie, and webfonts via deterministic byte concatenation from ordered slices with no bundler.
-- **Offline and zero-egress default.** A fresh load makes zero outbound requests and loads no remote subresources. Only the hosted demo (`app.flowgauge.app`) sends allowlisted, no-data action names (plus an optional allowlisted link label) to an events Worker on feature use; local files and desktop builds emit no analytics.
+- **Offline and zero-egress default.** A fresh load makes zero outbound requests and loads no remote subresources. The hosted demo (`app.flowgauge.app`) also fetches its bundled sample board from its own origin and takes no CSV. Only the hosted demo sends allowlisted, no-data action names (plus an optional allowlisted link label) to an events Worker on feature use; local files and desktop builds emit no analytics.
 - **Honest degradation over silent fabrication.** Every metric enforces availability gates. Missing, unreadable, or contradictory inputs show an unavailable state with cause and remedy — never silent Lead Time substitution for Cycle Time, zero-floored durations, or suppressed warnings. Advisories collapse into the header bell rather than disappearing.
 - **Desktop native isolation and credential custody.** Neither `index.html`, the repository, nor URLs carry credentials. Desktop transports, credential custody, and log scanning run in Rust outside the webview; a stateless relay holds Atlassian's confidential client secret off-device.
 - **Vendor integrity, strict Content Security Policy (CSP), and local-only usage.** Inlined libraries and fonts are hash-pinned and mechanically regenerated. Desktop CSP forbids remote subresources and widens `connect-src` only for local Inter-Process Communication (IPC). Usage scanning first starts when the reader opens Usage and never uploads logs, paths, or counts.
@@ -42,7 +42,7 @@ flowchart LR
 
 **System context relationships:**
 
-1. **Analyst and Flowgauge:** Uploads Jira Comma-Separated Values (CSV) exports or operates controls, Snapshots, and desktop connectors; receives flow metrics, forecasts, advisories, Coach findings, and Usage Equivalent cost.
+1. **Analyst and Flowgauge:** Uploads Jira Comma-Separated Values (CSV) exports (in Desktop or a locally opened file) or operates controls, Snapshots, and desktop connectors; receives flow metrics, forecasts, advisories, Coach findings, and Usage Equivalent cost.
 2. **Flowgauge and Jira Cloud (desktop):** Reads accounts, fields, boards, issues, and changelogs directly from Atlassian; board data never touches a Flowgauge server.
 3. **Flowgauge, Jira sign-in relay, and Atlassian (desktop):** Sends only the 3-Legged OAuth (3LO) authorization code or refresh token to the configured relay (hosted or self-hosted), which injects the confidential client secret to exchange grants with Atlassian.
 4. **Flowgauge and GitHub (desktop):** Runs OAuth device flow directly with `github.com` and reads Projects, repositories, issues, pull requests, reviews, deployments, and Continuous Integration (CI) verdicts from `api.github.com`.
@@ -313,7 +313,7 @@ Delivery & PRs uses `usagePrFacts` for the merged table, inspector and plots. Th
 
 Five ordered boundaries define Flowgauge's security and privacy posture:
 
-1. **Zero-egress web and offline default.** `index.html` makes zero outbound requests on load; only the hosted demo emits allowlisted, no-data action labels to `events-relay`.
+1. **Zero-egress web and offline default.** `index.html` makes zero outbound requests on load, except that the hosted demo fetches its bundled sample from its own origin; only the hosted demo emits allowlisted, no-data action labels to `events-relay`.
 2. **Credential custody and native isolation.** Rust isolates transports, OS secure credential store access, and single-instance locking from webview JavaScript. Access tokens and AI keys stay in native memory; rotating refresh tokens and manual Jira credentials live in the OS secure store fenced by monotonic authentication epochs and zero-byte restore-block files, while the relay keeps `client_secret` off devices and never sees board data.
 3. **Vendor integrity and strict CSP.** Libraries and fonts are hash-pinned and inlined; desktop CSP blocks remote subresources and widens `connect-src` only for local IPC. Native clients disable redirects, and custom AI endpoints require HTTPS outside loopback addresses (which bypass proxies).
 4. **Untrusted-input escaping boundary.** All external and user-controlled strings reaching Document Object Model (DOM) markup pass through centralized HTML escaping (`escapeHtml`) with context-specific validation for URLs and attributes, and CSV exports escape formula-leading cells.

@@ -187,7 +187,7 @@ test('desktop privacy discloses saved Jira sign-ins and offline access', async (
   await expect(page.locator('#privacyHostingNote')).toContainText('automatically checks your Jira account and loads field and project information when the app starts');
   await expect(page.locator('#privacyHostingNote')).toContainText('may re-fetch the board you loaded last when the app starts or the webview reloads');
   const bundledLibraries = modal.locator('li').filter({ hasText: 'four open-source charting and parsing libraries' });
-  await expect(bundledLibraries).toContainText('For the hosted web page or locally opened file, a fresh load makes zero network requests beyond the page itself');
+  await expect(bundledLibraries).toContainText('A locally opened file makes zero network requests beyond the page itself. The hosted web demo also fetches its bundled sample board from the same site.');
   const analytics = modal.locator('li').filter({ hasText: 'The desktop app contains no usage analytics' });
   await expect(analytics).toContainText('A saved Jira connection can also check your account and load Jira field and project information automatically when the app starts');
   await expect(analytics).toContainText('When the app starts or the webview reloads, the app may re-fetch the Jira board, GitHub Project or GitHub repository you loaded last.');
@@ -215,7 +215,7 @@ test('desktop privacy discloses saved Jira sign-ins and offline access', async (
   expect(manuals[0]).toContain('**Delete saved copy** works offline; **Disconnect** deletes a source\'s copies; another-account sign-in removes other accounts\' copies.');
   expect(manuals[0]).toContain('Offline copy & Snapshot');
   expect(manuals[0]).toContain('manage-profile/apps');
-  expect(manuals[0]).toContain('Fresh load makes zero network requests beyond the page');
+  expect(manuals[0]).toContain('Fresh load makes zero network requests beyond the page, except that the hosted demo also fetches its bundled sample board from the same site');
   expect(manuals[0]).toContain('Restoring either sign-in checks your Jira account at startup, loads fields/projects on success, and may re-fetch your last board');
   expect(manuals[0]).toContain('Jira site, project key, board ID/name/column layout, plus listed boards\'/projects\' IDs, keys, names, and board types; GitHub Project address; GitHub installation/repo IDs and names.');
   expect(manuals[0]).toContain('**Disconnect** forgets that source; expired, revoked, or other-account sign-ins keep them (use **Disconnect** on shared machines).');
@@ -237,7 +237,8 @@ test('desktop privacy discloses saved Jira sign-ins and offline access', async (
     await web.locator('button#privacyLink').click();
     await expect(web.locator('#privacyIntro')).toContainText('runs entirely in your browser');
     await expect(web.locator('#privacyModal')).toContainText('zero network requests');
-    await expect(web.locator('#privacyModal')).toContainText('For the hosted web page or locally opened file, a fresh load makes zero network requests beyond the page itself');
+    await expect(web.locator('#privacyModal')).toContainText('A locally opened file makes zero network requests beyond the page itself. The hosted web demo also fetches its bundled sample board from the same site.');
+    await expect(web.locator('#privacyModal')).toContainText('The hosted web demo takes no CSV of your own.');
     await expect(web.locator('#privacyIntro')).not.toContainText('automatically checks your Jira account');
     await expect(web.locator('#privacyModal')).not.toContainText(savedCustody);
   } finally {
@@ -509,7 +510,7 @@ test.describe('Desktop privacy copy is machine-accurate (not "in your browser")'
     await expect(hosting).not.toContainText('sends only');
     // The shared bullet scopes the zero-request and no-Jira-data promise to web and local file loads.
     const modal = page.locator('#privacyModal');
-    await expect(modal).toContainText('For the hosted web page or locally opened file, a fresh load makes zero network requests beyond the page itself and sends no Jira data');
+    await expect(modal).toContainText('A locally opened file makes zero network requests beyond the page itself. The hosted web demo also fetches its bundled sample board from the same site. Neither sends Jira data; once loaded, both work fully offline.');
     await expect(modal).toContainText('which can name individual items; never a raw export row');
   });
 

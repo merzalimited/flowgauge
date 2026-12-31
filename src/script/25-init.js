@@ -1,14 +1,7 @@
 // ============================================================================
 // INIT
 // ============================================================================
-/** @type {HTMLInputElement} */ (document.getElementById('fileInput')).addEventListener('change', e => {
-  const file = /** @type {FileList} */ (/** @type {HTMLInputElement} */ (e.target).files)[0];
-  // csv_uploaded fires in parseCSVFromText's SUCCESS path (not here): a junk /
-  // unparseable file that dead-ends at the zero-rows guard must not count as an upload.
-  if (file) parseCSV(file);
-});
-
-// One-click sample dataset for the start screen.
+// One-click sample dataset for the start screen, and the hosted demo's opening board.
 // Fetches the SYNTHETIC showcase fixture that ships alongside index.html
 // (fixtures/generate-demo-showcase.mjs is the generator; FIXTURES.md §2 has the
 // provenance — a fictional team authored to light up every capability: named
@@ -16,7 +9,9 @@
 // split, flagged blockers, aging outliers) and enters the exact same parse path
 // as an upload. persist=false on purpose: the sample is a guided tour, not the
 // user's data — it must never clobber a previously cached real dataset (mirrors
-// snapshot restore). The CTA only renders over http(s): on file:// the browser
+// snapshot restore). An `automatic` load is the hosted demo opening itself: it counts
+// no usage event and yields to a dataset the visitor loaded while it was fetching.
+// The CTA only renders over http(s): on file:// the browser
 // refuses fetch() of sibling files, so the button would be a dead end — hide it
 // (and its hint) and let drop/upload carry; the hard constraint "works by
 // double-clicking index.html" stays intact.
@@ -56,15 +51,24 @@ function shiftSampleDatesWholeWeeks(csvText, nowMs) {
     return new Date(ms + weeks * WEEK).toISOString().slice(0, 23);
   });
 }
-async function loadSampleData() {
-  trackEvent('sample_loaded');
+async function loadSampleData({ automatic = false } = {}) {
+  if (!automatic) trackEvent('sample_loaded');
+  const generation = state.loadGeneration;
+  const superseded = () => automatic && generation !== state.loadGeneration;
   const btn = /** @type {HTMLButtonElement|null} */ (document.getElementById('loadSampleBtn'));
   const original = btn ? [...btn.childNodes] : null;
   if (btn) { btn.disabled = true; btn.textContent = 'Loading sample…'; }
+  // One deadline for the headers and the body, so a stalled load ends in the error and a retry.
+  const abort = new AbortController();
+  const deadline = setTimeout(() => abort.abort(new Error('no complete response after 30 seconds')), 30_000);
   try {
-    const res = await fetch(SAMPLE_CSV.url);
+    const res = await fetch(SAMPLE_CSV.url, { signal: abort.signal });
     if (!res.ok) throw new Error('HTTP ' + res.status);
     const text = shiftSampleDatesWholeWeeks(await res.text());
+    if (superseded()) return;
+    // A host can answer this address with a web page and HTTP 200: refuse it before the upload parser sees it.
+    const header = text.split('\n', 1)[0];
+    if (!TRANSITION_REQUIRED_COLS.every(col => header.includes(col))) throw new Error('the response is not the sample CSV');
     // Seed the sample workflow CONFIGURED, not raw: its review/release queues are
     // wait stages, so Active/Flow Efficiency read like a curated board (the
     // realistic 15–40% knowledge-work band the FE tooltip describes) instead of
@@ -81,30 +85,33 @@ async function loadSampleData() {
     // the user's prior CSV, which would filter out every (near-now, shifted) sample row.
     // The sample is a curated, pre-configured board (its stages are hand-picked above),
     // so it counts as confirmed for the tour — mirrors the user clicking "looks right".
-    // Only when its own commit landed: a refused load (the SPA-fallback-host case) keeps
-    // whatever was loaded before, so the row count cannot tell the sample from that
-    // dataset, and confirming would mark a board the visitor never confirmed.
+    // Only when its own commit landed: a refused load keeps whatever was loaded before,
+    // so the row count cannot tell the sample from that dataset, and confirming would mark a board the visitor never confirmed.
     if (parseCSVFromText(text, SAMPLE_CSV.name, /* persist */ false, { fresh: true, view: { slashDateOverride: null } })) confirmInferredCategories();
   } catch (err) {
-    showError(`Could not load the sample dataset (${/** @type {Error} */ (err).message}). It ships next to index.html at ${SAMPLE_CSV.url}.`);
+    if (!superseded()) showError(`Could not load the sample dataset (${/** @type {Error} */ (err).message}). It ships next to index.html at ${SAMPLE_CSV.url}.`);
   } finally {
-    // Re-arm UNCONDITIONALLY (review fix). The catch only sees fetch failures;
-    // the parse path handles its own (e.g. an SPA-fallback host answers the
-    // fixture URL with an HTML 200 → zero-rows guard showErrors and returns
-    // without rendering) — without this the button stayed disabled on
-    // "Loading sample…" forever. On success the dashboard has taken over and
-    // the hidden button's state is moot, so the restore is harmless there.
+    clearTimeout(deadline);
+    // Re-arm UNCONDITIONALLY (review fix). The parse path handles its own
+    // failures without throwing, and a superseded load returns early — without this the
+    // button would stay disabled on "Loading sample…" forever. On success the dashboard
+    // has taken over and the hidden button's state is moot, so the restore is harmless there.
     if (btn) { btn.disabled = false; btn.replaceChildren(.../** @type {ChildNode[]} */ (original)); }
   }
 }
-// The upload buttons (header + empty-state) proxy the hidden #fileInput. Real
-// <button>s, not <label for>s: labels never enter the tab order, so keyboard
-// users couldn't trigger an upload at all; buttons can, and the global
-// :focus-visible ring covers them.
-for (const id of ['uploadCsvBtn', 'headerUploadBtn']) {
-  document.getElementById(id)?.addEventListener('click', () => {
-    /** @type {HTMLElement} */ (document.getElementById('fileInput')).click();
+// CSV upload, everywhere but the hosted demo, which takes no CSV. The upload
+// buttons (header + empty-state) proxy the hidden #fileInput. Real <button>s, not
+// <label for>s: labels never enter the tab order, so keyboard users couldn't trigger
+// an upload at all; buttons can, and the global :focus-visible ring covers them.
+if (!isHostedDemo()) {
+  const fileInput = /** @type {HTMLInputElement} */ (document.getElementById('fileInput'));
+  fileInput.addEventListener('change', () => {
+    const file = /** @type {FileList} */ (fileInput.files)[0];
+    if (file) parseCSV(file);
   });
+  for (const id of ['uploadCsvBtn', 'headerUploadBtn']) {
+    document.getElementById(id)?.addEventListener('click', () => fileInput.click());
+  }
 }
 // Eject chip: the eject button is rebuilt on every load (setFileStatus), so a DELEGATED listener on
 // the stable #fileStatus span keeps the wiring once. ejectLoadedDataset owns what eject does.
@@ -124,13 +131,14 @@ document.getElementById('fileStatus')?.addEventListener('click', (e) => {
     btn.style.display = 'none';
     return;
   }
-  btn.addEventListener('click', loadSampleData);
+  btn.addEventListener('click', () => loadSampleData());
 })();
 
 // Drag-and-drop CSV upload. Without these handlers the browser would navigate to the dropped file,
 // discarding the session (and any in-progress filters/snapshots). preventDefault on
 // dragover is required for the 'drop' event to fire at all. Wired on the document so a
-// drop anywhere on the page works (first upload or replacing a loaded dataset).
+// drop anywhere on the page works (first upload or replacing a loaded dataset). The hosted
+// demo still cancels the drop, but reads nothing and says where to open the file.
 (function wireDropZone() {
   /** @type {(e: DragEvent) => boolean} */
   const isFileDrag = e => !!e.dataTransfer && Array.from(e.dataTransfer.types || []).includes('Files');
@@ -139,7 +147,7 @@ document.getElementById('fileStatus')?.addEventListener('click', (e) => {
     if (!isFileDrag(e)) return;
     e.preventDefault();
     const es = emptyState();
-    if (es) es.classList.add('drag-over');
+    if (es && !isHostedDemo()) es.classList.add('drag-over');
   });
   document.addEventListener('dragleave', e => {
     // Only clear the affordance when the cursor actually leaves the window.
@@ -152,8 +160,11 @@ document.getElementById('fileStatus')?.addEventListener('click', (e) => {
     e.preventDefault();
     const es = emptyState();
     if (es) es.classList.remove('drag-over');
+    if (isHostedDemo()) {
+      showError('This web demo does not open CSV files. Open your own CSV in Flowgauge Desktop.');
+      return;
+    }
     const file = /** @type {DataTransfer} */ (e.dataTransfer).files && /** @type {DataTransfer} */ (e.dataTransfer).files[0];
-    // Same as the file-input hook: csv_uploaded fires on parse SUCCESS, not on drop.
     if (file) parseCSV(file);
   });
 })();
@@ -187,6 +198,22 @@ if (IS_DESKTOP) {
     html`<button type="button" data-tab="usage" aria-pressed="false">${icon('bar-chart', 'sm')}Usage</button>`);
   if (window.__FLOWGAUGE_OS__ === 'linux') document.documentElement.dataset.chrome = 'opaque';
   /** @type {HTMLElement} */ (document.getElementById('headerUploadBtn')).remove();
+}
+// The hosted demo is a sample-board showcase: no CSV upload control exists on it, the
+// primary action is the desktop download, and it opens on the sample board.
+if (isHostedDemo()) {
+  /** @param {string} id */
+  const desktopLink = id => html`<a id="${id}" class="btn btn-primary" href="https://flowgauge.app/#desktop-details" data-icon-tip="Use your own Jira, GitHub, CSV exports and local AI usage. Installers are not published yet.">${icon('download')}<span>Download <span class="desktop-link-brand">Flowgauge </span>Desktop</span></a>`;
+  const headerUpload = /** @type {HTMLElement} */ (document.getElementById('headerUploadBtn'));
+  insertHtml(headerUpload, 'beforebegin', desktopLink('headerDesktopLink'));
+  headerUpload.remove();
+  insertHtml(/** @type {HTMLElement} */ (document.querySelector('.empty-state-ctas')), 'afterbegin', desktopLink('startDesktopLink'));
+  /** @type {HTMLElement} */ (document.getElementById('uploadCsvBtn')).remove();
+  /** @type {HTMLElement} */ (document.getElementById('fileInput')).remove();
+  /** @type {HTMLElement} */ (document.getElementById('loadSampleBtn')).classList.replace('btn-primary', 'btn-ghost');
+  setHtml(/** @type {Element} */ (document.querySelector('.empty-state-intro')), html`<p>Use Flowgauge Desktop with your own Jira, GitHub, CSV exports and local AI usage. Installers are not published yet, but you can build it from source today.</p><a href="https://github.com/merzalimited/flowgauge/blob/main/docs/BUILD-FROM-SOURCE.md">Build Flowgauge from source</a>`);
+  /** @type {HTMLElement} */ (document.getElementById('localPill')).dataset.iconTip = 'This demo opens on a made-up sample board. Nothing is uploaded.';
+  loadSampleData({ automatic: true });
 }
 wireTabStrip();
 

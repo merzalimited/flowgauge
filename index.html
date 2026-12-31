@@ -23,7 +23,7 @@
      Rust; their remote destinations are governed by the native transport. -->
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'self' https://flowgauge-events.zain-gulel.workers.dev; base-uri 'none'; form-action 'self'">
 <title>Flowgauge</title>
-<meta name="description" content="Try the Flowgauge web demo with sample data or a Jira export. The free desktop app connects to Jira and GitHub and analyses local Claude Code, Codex and Antigravity usage.">
+<meta name="description" content="Explore the Flowgauge web demo with a sample team board. The free desktop app connects to Jira and GitHub, imports Jira CSV exports and analyses local Claude Code, Codex and Antigravity usage.">
 <!-- Ownership notice as DOM (not a comment): the public-demo build strips ALL comments
      (incl. the source © banner above and the libs' own /*! license */ banners, which ship
      out-of-band in THIRD-PARTY-LICENSES.txt), so the copyright claim must travel as markup
@@ -1199,6 +1199,7 @@ limitations under the License.
     font-family: var(--font-ui); font-size: var(--fs-sm); font-weight: var(--fw-semibold); line-height: var(--lh-tight);
     color: var(--text); background: transparent; cursor: pointer; white-space: nowrap; flex: 0 0 auto;
     transition: background-color var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease); }
+  a.btn { text-decoration: none; }
   .icon-sprite { display: none; }
   .icon {
     display: block; flex: none; width: 1.2em; height: 1.2em;
@@ -4662,7 +4663,7 @@ limitations under the License.
   html[data-chrome="opaque"] header, html[data-chrome="opaque"] .viewmode-strip { background: var(--bg); backdrop-filter: none; }
   /* First Tab stop: clipped until focused, then top centre of the sticky chrome in the primary button look. */
   .skip-link { position: absolute; top: var(--space-2); left: 50%; transform: translateX(-50%);
-    z-index: var(--z-local); text-decoration: none; }
+    z-index: var(--z-local); }
   /* Header + .viewmode-strip pin as ONE unit. Sticking them independently at
      top:0 buried the strip under the header. One wrapper stacks them in document
      order — no measured offset to drift when the header's height changes (<=700px
@@ -4722,7 +4723,7 @@ limitations under the License.
     font-family: var(--font-mono);
     font-size: var(--fs-sm);
     color: var(--text-dim);
-    /* The flexible part of the right cluster, so the Upload button keeps its full width: a flex row in
+    /* The flexible part of the right cluster, so the Upload or download button keeps its full width: a flex row in
        which the name gives way first, then the stats, never the eject. 46px is the 24px eject, the 8px
        and 4px side padding of the chip, the 8px gap before the eject and the 2px border. */
     display: flex; align-items: center;
@@ -4745,10 +4746,12 @@ limitations under the License.
     overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   }
   .file-chip__eject { position: relative; width: 24px; height: 24px; margin: 0; flex: 0 0 auto; font-size: var(--fs-sm); }
-  /* Pre-data the header upload button competes with the storefront's amber
-     CTA pair. Hide it until renderDashboard() sets body.has-data, where it
-     returns as persistent re-upload chrome. */
-  body:not(.has-data) #headerUploadBtn { display: none; }
+  /* Pre-data the header's primary action (Upload CSV, or the download link on the
+     hosted demo) competes with the storefront's amber CTA. Hide it until
+     renderDashboard() sets body.has-data, where it returns as persistent chrome. */
+  body:not(.has-data) #headerUploadBtn, body:not(.has-data) #headerDesktopLink { display: none; }
+  /* Beside the wordmark on a phone, the header link reads "Download Desktop". */
+  @media (max-width: 560px) { #headerDesktopLink .desktop-link-brand { display: none; } }
   /* Brand wordmark — the Flowgauge dial-o lockup, locked top-left. The two
      transparent variants (light-ink for the dark header, dark-ink for the light
      header) are swapped by applyAppearance() to stay legible on the translucent
@@ -6712,7 +6715,8 @@ limitations under the License.
            listener on #fileStatus that calls liveReturnToEmpty(). -->
       <span class="file-status" id="fileStatus">No file loaded</span>
       <!-- A real <button> (not a label-for): labels never enter the tab order,
-           so keyboard users couldn't trigger an upload from the header. -->
+           so keyboard users couldn't trigger an upload from the header. The hosted
+           demo swaps it for the desktop download link and removes the file input. -->
       <button type="button" id="headerUploadBtn" class="btn btn-primary">
         <svg class="icon" aria-hidden="true"><use href="#icon-upload"/></svg>
         Upload CSV
@@ -7043,13 +7047,14 @@ limitations under the License.
         <h3>Continuing a copied board</h3>
       </div>
     </template>
-    <p><strong>What happens when you upload a CSV:</strong></p>
+    <p><strong>What happens to your data:</strong></p>
     <ul>
+      <li>The hosted web demo takes no CSV of your own. What follows about your CSV applies to Flowgauge Desktop, a locally opened file, and anything this browser saved from the demo earlier.</li>
       <li>Every calculation — lead time, throughput, cycle time, WIP, aging, Monte Carlo — runs in JavaScript on your machine. Your Jira data is never transmitted.</li>
-      <li>For convenience, the app caches your most recent upload in your browser's own <code>localStorage</code> so the dashboard auto-restores when you reload the page. This stays on your device. To remove it, press Forget on the start screen's prompt or clear this site's storage in your browser (see "Clearing your data" below).</li>
+      <li>For convenience, the app caches your most recent upload in your browser's own <code>localStorage</code> so you can reload it from the start screen. This stays on your device. To remove it, press Forget on the start screen's prompt (the eject button beside the loaded file's name takes you there) or clear this site's storage in your browser (see "Clearing your data" below).</li>
       <li>Saved views ("Snapshots") are written to your browser's own IndexedDB storage. They also stay on your device and are never synced or shared.</li>
       <li>Cause tags you add to blocked episodes on the Risk tab are written to the same IndexedDB storage, keyed to the Jira board or project they describe. They stay on your device, are carried inside any Snapshot you save, and are never written to Jira.</li>
-      <li>The four open-source charting and parsing libraries (Chart.js, PapaParse, chartjs-adapter-date-fns, Dexie) and the webfonts are bundled inside the page itself. Once it loads, the app fetches no external subresources, so no third-party CDN is contacted. For the hosted web page or locally opened file, a fresh load makes zero network requests beyond the page itself and sends no Jira data; it works fully offline. (On the hosted web app, using a feature sends an anonymous, no-data usage count; see "Anonymous usage analytics" below. Opened locally or in the desktop app, no usage count is sent at all. On the desktop app, a coach conversation you start sends the coach's findings, its explanation cards and guides, your questions, and the figures it computes for you, which can name individual items; never a raw export row. See the desktop privacy note.)</li>
+      <li>The four open-source charting and parsing libraries (Chart.js, PapaParse, chartjs-adapter-date-fns, Dexie) and the webfonts are bundled inside the page itself. Once it loads, the app fetches no external subresources, so no third-party CDN is contacted. A locally opened file makes zero network requests beyond the page itself. The hosted web demo also fetches its bundled sample board from the same site. Neither sends Jira data; once loaded, both work fully offline. (On the hosted web app, using a feature sends an anonymous, no-data usage count; see "Anonymous usage analytics" below. Opened locally or in the desktop app, no usage count is sent at all. On the desktop app, a coach conversation you start sends the coach's findings, its explanation cards and guides, your questions, and the figures it computes for you, which can name individual items; never a raw export row. See the desktop privacy note.)</li>
       <li id="privacyHostingNote">The static hosting provider (GitHub/Cloudflare) sees the standard HTTP request log for the page — IP address, path, and timestamp — and, on the hosted web app, receives the anonymous usage events described below (an event name, plus our own link label when the link you followed carried one). No third-party CDN is involved, and no Jira data is ever transmitted.</li>
       <template id="privacyHostingNoteDesktop">
         <li id="privacyHostingNote">Flowgauge is an installed application, so there is no web host in the path. Your board data goes directly between your machine and the service you connected to, Atlassian or GitHub; the “Connect with Jira” sign-in step and renewal at startup and while the app stays open pass through a Flowgauge relay, which exchanges your sign-in code or renewal token for an access token and a new renewal token and never receives board data.
@@ -7074,7 +7079,7 @@ limitations under the License.
          points at its own live-connect section instead. -->
     <p><strong>Anonymous usage analytics (hosted web app only):</strong></p>
     <ul>
-      <li>The hosted web app at app.flowgauge.app records a few anonymous, no-data usage events so we can see whether visitors actually try the tool. For example: that <em>a</em> CSV was uploaded, the sample was loaded, or the forecast was used. Each event name is a fixed label (e.g. <code>csv_uploaded</code>). <strong>No Jira data, no file contents, no field values, no counts derived from your data, and no personal identifier are ever sent.</strong></li>
+      <li>The hosted web app at app.flowgauge.app records a few anonymous, no-data usage events so we can see whether visitors actually try the tool. For example: that the sample was loaded from its button, or the forecast was used. Each event name is a fixed label (e.g. <code>sample_loaded</code>). <strong>No Jira data, no file contents, no field values, no counts derived from your data, and no personal identifier are ever sent.</strong></li>
       <li>If you arrived through one of our own links, the event may also carry a short name for that link — usually the marketing channel it belongs to (for example <code>li</code> for our LinkedIn posts), and in one case the value <code>owner</code>, which marks the link we use ourselves so our own testing can be told apart from real use. It is read once from the <code>?ref=</code> marker in the address, checked against a fixed list of our own names, and used only for that page load; <strong>the app never stores it</strong>. It describes which of our links was used, not who used it.</li>
       <li>No cookies are set and your browser is not fingerprinted. The receiver does not store your IP address or associate it with the event.</li>
       <li>This runs only on the hosted web app. Opened locally or run offline / air-gapped, the file sends nothing at all: zero network requests. The desktop app contains no usage analytics either. Its Jira, GitHub and coach features make network requests when you use them. A saved Jira connection can also check your account and load Jira field and project information automatically when the app starts. When the app starts or the webview reloads, the app may re-fetch the Jira board, GitHub Project or GitHub repository you loaded last. While a saved copy is shown because Jira or GitHub could not be reached, the app also keeps trying by itself, first a few seconds after the copy appears and then less often, settling at about once every two to two and a half minutes, and starting over from a few seconds whenever this computer reconnects, you press Try again or you pick that board in Boards, to check that source’s saved sign-in and load that board, Project or repository fresh from the same addresses, and stops once it loads, the service refuses, or the copy leaves the screen. A saved GitHub sign-in is checked and renewed with GitHub automatically when the app starts. Your board data goes straight between your machine and the service you connected to, Atlassian or GitHub; the &ldquo;Connect with Jira&rdquo; sign-in step and renewal at startup and while the app stays open pass through a Flowgauge relay, which exchanges your sign-in code or renewal token for an access token and a new renewal token and never receives board data. Renewal happens shortly before Atlassian&rsquo;s reported expiry, after a refused Jira call, or when the app checks a saved sign-in again while a saved copy is shown.</li>
@@ -7122,7 +7127,8 @@ limitations under the License.
         Load sample data
       </button>
       <!-- A real <button> (not a label-for) so it's keyboard-focusable — on
-           file:// the sample CTA hides and this is the storefront's ONLY action. -->
+           file:// the sample CTA hides and this is the storefront's ONLY action. The
+           hosted demo removes it and puts the desktop download link first. -->
       <button type="button" id="uploadCsvBtn" class="btn btn-ghost">
         <svg class="icon" aria-hidden="true"><use href="#icon-upload"/></svg>
         Upload a Jira CSV
@@ -23266,12 +23272,12 @@ function mountBoardSync() {
 // ============================================================================
 // USAGE ANALYTICS (privacy-safe, WEB-ONLY, anonymous event counts)
 // ============================================================================
-// Measures the free-web funnel: did a visitor actually USE the tool (upload a CSV,
-// load the sample, engage the forecast). The bright line:
+// Measures the free-web funnel: did a visitor actually USE the tool (load the
+// sample, engage the forecast). The bright line:
 // transmit only the FACT an action happened — a fixed event NAME, no payload — NEVER
 // anything derived from the user's file (no description/assignee/dates/keys/counts).
 // So "your Jira data never leaves your machine" holds literally; this sends an
-// anonymous, no-data ping like "csv_uploaded".
+// anonymous, no-data ping like "sample_loaded".
 // The ping may also carry ONE label from a fixed allowlist —
 // the name of the Flowgauge link the visit arrived through, which is a marketing channel or
 // the owner's own testing link. It describes OUR links, never the user, and
@@ -23292,7 +23298,7 @@ function mountBoardSync() {
 // Endpoint = the events Worker (workers/events-relay.js → Cloudflare Analytics Engine),
 // which is IP-blind (writes the event name and, when present, our channel label — never the
 // caller address, which it uses only as an ephemeral rate-limit key). The page reads no override:
-// specs serve it on ANALYTICS_HOST and intercept this URL test-side.
+// specs serve it on the hosted demo's host and intercept this URL test-side.
 const ANALYTICS_ENDPOINT = 'https://flowgauge-events.zain-gulel.workers.dev';
 // MIRRORED in workers/events-relay.js (ALLOWED_EVENTS), tests/analytics-events.spec.ts,
 // scripts/lib/analytics-events-drift.test.mjs and tests/analytics-events-drift.spec.ts. Adding an
@@ -23300,13 +23306,14 @@ const ANALYTICS_ENDPOINT = 'https://flowgauge-events.zain-gulel.workers.dev';
 // (`npx wrangler deploy -c wrangler.events.toml` from workers/) — the beacon is
 // fire-and-forget (no response is ever read), so a page-only addition would be
 // silently 400-dropped in prod and read as a permanent, misleading zero.
-// Event scoping (deliberate asymmetry): csv_uploaded is SUCCESS-scoped — it fires
-// only after a parse that renders, because junk user files are common and must not
-// inflate the funnel's key step. sample_loaded is ATTEMPT-scoped — it fires on the
-// CTA click, because the fixture ships with the site, so a failed fetch there is a
-// hosting bug we'd rather see reflected in the count than have hidden by it.
-const ANALYTICS_EVENTS = new Set(['csv_uploaded', 'sample_loaded', 'forecast_engaged']);
-const ANALYTICS_HOST = 'app.flowgauge.app'; // the live dashboard; NOT the promo apex
+// Event scoping: sample_loaded is ATTEMPT-scoped — it fires on the CTA click,
+// because the fixture ships with the site, so a failed fetch there is a hosting
+// bug we'd rather see reflected in the count than have hidden by it. The automatic
+// opening load of the hosted demo is not counted: no visitor chose it.
+const ANALYTICS_EVENTS = new Set(['sample_loaded', 'forecast_engaged']);
+function isHostedDemo() {
+  return location.hostname === 'app.flowgauge.app'; // the live dashboard; NOT the promo apex
+}
 const analyticsFired = new Set();            // once per page load per event — reach, not volume
 // MARKETING-CHANNEL LABELS. Each value names one of OUR OWN links, so a posting round can
 // be read as "did THIS channel send people who actually used the tool" and a dead channel can be
@@ -23342,7 +23349,7 @@ const ANALYTICS_CHANNEL = (() => {
 
 // Gate 2: the shipped endpoint on the live host, '' (dormant) everywhere else.
 function analyticsEndpoint() {
-  return location.hostname === ANALYTICS_HOST ? ANALYTICS_ENDPOINT : '';
+  return isHostedDemo() ? ANALYTICS_ENDPOINT : '';
 }
 
 // Fire-and-forget an anonymous usage ping. Body = the event NAME as plain text, plus
@@ -25349,7 +25356,7 @@ const TAB_IDS = new Set(['now', 'risk', 'forecast', 'coach', ...(IS_DESKTOP ? ['
  *   githubRepositoryPicker: {generation: number, repositories: UsageRepositoryChoice[], selected: GithubRepositoryRef[]},
  *   causeTags: Record<string, string[]>, causeTagsKey: string|null, causeTagsReadIssue: null|'unreadable'|{dropped: number},
  *   snapshotRestoreInProgress: boolean, currentSnapshotId?: string|null,
- *   loadGeneration: number, uploadEventPending: boolean,
+ *   loadGeneration: number,
  *   githubLogin: string|null, githubUserId: string|null, githubSignInGeneration: number, githubOfflineFlow: number|null,
  *   inputFormat: 'snapshot'|'transitions', slashDateOrder: 'mdy'|'dmy',
  *   detectedStatusIds: DetectedStatus[],
@@ -25519,14 +25526,6 @@ const state = {
   coachGuideSel: 'lead-time',       // id of the guide the Guides view is reading; a COACH_GUIDES id, validated on read against COACH_GUIDE_IDS — persisted to localStorage as flowDash.coachGuideSel
   coachHighlight: null,             // session-only: the chart a coach chat Show me press opened, {chart, keys, missing}: the item keys ringed on it and the action's keys it no longer plots. Cleared by clearCoachHighlight on refresh(), a breakdown chip toggle and a new conversation
   snapshotRestoreInProgress: false, // set true by loadSnapshot around its synchronous re-parse, so renderDashboard skips the localStorage activeTab read (which would otherwise clobber the snapshot's captured tab — the parse runs synchronously, mid-restore)
-  // Set ONLY by parseCSV (the genuine user-upload entry) immediately before its
-  // synchronous hand-off into parseCSVFromText, and consumed at the top of the parse
-  // callback — so the csv_uploaded usage event fires on parse SUCCESS only (a junk file
-  // that dead-ends at the zero-rows guard is not an upload), and never for the other
-  // parseCSVFromText callers (sample / snapshot restore / cached rehydration / the
-  // date-order re-parse). `persist` can't discriminate those: the date-order re-parse
-  // also persists. Session-only, never saved.
-  uploadEventPending: false,
   _panelReturnFocus: null,          // element focus is restored to when the item-detail / blocked-items modal panel closes (the control that opened it). Set in activatePanelA11y, consumed in closeItemDetail.
   systemLTExcludeUnworked: false,   // Toggle for the Cycle Time card only: when true, items with no recorded post-commitment time in status (i.e. resolved straight from To Do, no active or wait time) are dropped from the Cycle Time scatter and histogram. Default false so skipped-In-Progress tickets stay visible at near-zero days. Scope is intentionally narrow — Wait Time and Flow Efficiency use the full cohort regardless, because those items are valid data points (their wait = 0, their FE = 0). Field name kept for snapshot backward-compat with older saves.
   childSplitExclusion: 'by-level',  // a CHILD_SPLIT_EXCLUSIONS value: which sub-tasks delivery metrics leave out (isExcludedChildSplit)
@@ -25567,8 +25566,8 @@ const state = {
   liveLoadGuardToken: 0,            // Owner of the current Jira/GitHub load guard; retired on Jira disconnect.
   liveLoading: false,               // Shared re-entrancy guard for Jira and GitHub loads; Disconnect retires only Jira's owner. Session-only, never saved
   liveCancelRequested: false,       // Set by the Cancel button; gates the cancelled-result branch. Session-only, never saved
-  // Monotonic load-generation counter. A finishing live pull must not clobber a dataset the
-  // user loaded WHILE it was in flight (a CSV upload, a snapshot restore) — Cancel only covers the
+  // Monotonic load-generation counter. A finishing live pull or the hosted demo's opening sample
+  // load must not clobber a dataset the user loaded WHILE it was in flight (a CSV upload, a snapshot restore) — Cancel only covers the
   // user-initiated case. Bumped by commitDataset on the SUCCESS path of every non-live dataset commit
   // (a CSV entry, a Snapshot restore, a GitHub Project read), never for the live Jira commit itself;
   // a Jira load's isCurrent predicate captures it at the start and liveIngestOutcome re-checks it
@@ -26166,7 +26165,7 @@ const CSV_STORAGE_KEYS = {
 // tray: stash the reader's advisory expand/dismiss choices here and restore them after
 // beginNewDataset clears both sets, so the banner they just acted in stays where they put
 // it. A different upload never sets this, so it still resets both sets. Consumed (nulled)
-// by the parse callback on every path, like the marker above.
+// by the parse callback on every path.
 /** @type {{carriedAdvisoryChoices: ReturnType<typeof captureNotifChoices>|null}} */
 const datasetExchange = { carriedAdvisoryChoices: null };
 
@@ -26323,10 +26322,6 @@ function parseCSVFromText(text, fileName, persist, { fresh = false, view = null 
     skipEmptyLines: true,
     transformHeader: h => h.replace(/^\uFEFF/, '').trim(),
     complete: (results) => {
-      // Consume the upload marker FIRST (whatever happens below): only a genuine
-      // user upload that reaches the success path counts as csv_uploaded.
-      const wasUpload = state.uploadEventPending;
-      state.uploadEventPending = false;
       const carriedChoices = datasetExchange.carriedAdvisoryChoices;
       datasetExchange.carriedAdvisoryChoices = null;
       try {
@@ -26378,8 +26373,6 @@ function parseCSVFromText(text, fileName, persist, { fresh = false, view = null 
         // renderNotifBell's prune still drops any whose condition the re-read cleared.
         if (carriedChoices) restoreNotifChoices(carriedChoices);
         renderDashboard();
-        // Parse SUCCEEDED (rows exist, dashboard rendered) — now it's an upload.
-        if (wasUpload) trackEvent('csv_uploaded');
         const rawCount = state.rawRows.length;
         setFileStatus(state.inputFormat === 'transitions'
           ? `${state.rows.length} issues · ${rawCount} rows`
@@ -26546,11 +26539,11 @@ function computeStatusSignature(detected) {
 }
 
 // One-shot: move any pre-scoping global override blob onto the FIRST workflow
-// loaded after upgrade, then delete the global key so it can't bleed into other
-// workflows. Idempotent via the flag. Assumes the first post-upgrade load is the
-// board those overrides were made for — true for the default cached-CSV reload.
-// If the first load is instead a different board, the migrated ids simply won't
-// match its statuses and stay inert (and the panel's Reset clears them).
+// loaded after upgrade without stage settings of its own, then delete the global key so
+// it can't bleed into other workflows. Idempotent via the flag. Assumes that load is the
+// board those overrides were made for — true for the default cached-CSV reload. If it is
+// instead a different board, the migrated ids simply won't match its statuses and stay
+// inert (and the panel's Reset clears them).
 /** @param {string} scopedKey */
 function migrateLegacyStatusOverridesOnce(scopedKey) {
   try {
@@ -26949,7 +26942,8 @@ function scopeAndLoadWorkflowStorage() {
   const statusSig = computeStatusSignature(state.detectedStatusIds);
   if (statusSig) {
     const scopedKey = `${STATUS_OVERRIDES_KEY_BASE}::${statusSig}`;
-    migrateLegacyStatusOverridesOnce(scopedKey);
+    // A load with its own stage settings overwrites this key next, which would lose the moved ones.
+    if (!state.pendingStatusOverrides) migrateLegacyStatusOverridesOnce(scopedKey);
     state.statusOverridesStorageKey = scopedKey;
     state.workflowDefStorageKey = `${WORKFLOW_DEF_KEY_BASE}::${statusSig}`;
     state.workflowConfirmedStorageKey = `${WORKFLOW_CONFIRMED_KEY_BASE}::${statusSig}`;
@@ -27328,7 +27322,6 @@ function parseCSV(file) {
   // so the same path covers fresh uploads and cached rehydration.
   const reader = new FileReader();
   reader.onload = () => {
-    state.uploadEventPending = true;   // consumed synchronously by the parse callback below
     // A genuinely fresh upload starts from detection, not a stale override left by the
     // previous dataset's M/d⇄d/M toggle (the new file has its own ambiguity). `fresh` also
     // clears the global date window — a stale From/To anchored to the PREVIOUS dataset's
@@ -55583,14 +55576,7 @@ function copyTalkingPoints(agePercentiles) {
 // ============================================================================
 // INIT
 // ============================================================================
-/** @type {HTMLInputElement} */ (document.getElementById('fileInput')).addEventListener('change', e => {
-  const file = /** @type {FileList} */ (/** @type {HTMLInputElement} */ (e.target).files)[0];
-  // csv_uploaded fires in parseCSVFromText's SUCCESS path (not here): a junk /
-  // unparseable file that dead-ends at the zero-rows guard must not count as an upload.
-  if (file) parseCSV(file);
-});
-
-// One-click sample dataset for the start screen.
+// One-click sample dataset for the start screen, and the hosted demo's opening board.
 // Fetches the SYNTHETIC showcase fixture that ships alongside index.html
 // (fixtures/generate-demo-showcase.mjs is the generator; FIXTURES.md §2 has the
 // provenance — a fictional team authored to light up every capability: named
@@ -55598,7 +55584,9 @@ function copyTalkingPoints(agePercentiles) {
 // split, flagged blockers, aging outliers) and enters the exact same parse path
 // as an upload. persist=false on purpose: the sample is a guided tour, not the
 // user's data — it must never clobber a previously cached real dataset (mirrors
-// snapshot restore). The CTA only renders over http(s): on file:// the browser
+// snapshot restore). An `automatic` load is the hosted demo opening itself: it counts
+// no usage event and yields to a dataset the visitor loaded while it was fetching.
+// The CTA only renders over http(s): on file:// the browser
 // refuses fetch() of sibling files, so the button would be a dead end — hide it
 // (and its hint) and let drop/upload carry; the hard constraint "works by
 // double-clicking index.html" stays intact.
@@ -55638,15 +55626,24 @@ function shiftSampleDatesWholeWeeks(csvText, nowMs) {
     return new Date(ms + weeks * WEEK).toISOString().slice(0, 23);
   });
 }
-async function loadSampleData() {
-  trackEvent('sample_loaded');
+async function loadSampleData({ automatic = false } = {}) {
+  if (!automatic) trackEvent('sample_loaded');
+  const generation = state.loadGeneration;
+  const superseded = () => automatic && generation !== state.loadGeneration;
   const btn = /** @type {HTMLButtonElement|null} */ (document.getElementById('loadSampleBtn'));
   const original = btn ? [...btn.childNodes] : null;
   if (btn) { btn.disabled = true; btn.textContent = 'Loading sample…'; }
+  // One deadline for the headers and the body, so a stalled load ends in the error and a retry.
+  const abort = new AbortController();
+  const deadline = setTimeout(() => abort.abort(new Error('no complete response after 30 seconds')), 30_000);
   try {
-    const res = await fetch(SAMPLE_CSV.url);
+    const res = await fetch(SAMPLE_CSV.url, { signal: abort.signal });
     if (!res.ok) throw new Error('HTTP ' + res.status);
     const text = shiftSampleDatesWholeWeeks(await res.text());
+    if (superseded()) return;
+    // A host can answer this address with a web page and HTTP 200: refuse it before the upload parser sees it.
+    const header = text.split('\n', 1)[0];
+    if (!TRANSITION_REQUIRED_COLS.every(col => header.includes(col))) throw new Error('the response is not the sample CSV');
     // Seed the sample workflow CONFIGURED, not raw: its review/release queues are
     // wait stages, so Active/Flow Efficiency read like a curated board (the
     // realistic 15–40% knowledge-work band the FE tooltip describes) instead of
@@ -55663,30 +55660,33 @@ async function loadSampleData() {
     // the user's prior CSV, which would filter out every (near-now, shifted) sample row.
     // The sample is a curated, pre-configured board (its stages are hand-picked above),
     // so it counts as confirmed for the tour — mirrors the user clicking "looks right".
-    // Only when its own commit landed: a refused load (the SPA-fallback-host case) keeps
-    // whatever was loaded before, so the row count cannot tell the sample from that
-    // dataset, and confirming would mark a board the visitor never confirmed.
+    // Only when its own commit landed: a refused load keeps whatever was loaded before,
+    // so the row count cannot tell the sample from that dataset, and confirming would mark a board the visitor never confirmed.
     if (parseCSVFromText(text, SAMPLE_CSV.name, /* persist */ false, { fresh: true, view: { slashDateOverride: null } })) confirmInferredCategories();
   } catch (err) {
-    showError(`Could not load the sample dataset (${/** @type {Error} */ (err).message}). It ships next to index.html at ${SAMPLE_CSV.url}.`);
+    if (!superseded()) showError(`Could not load the sample dataset (${/** @type {Error} */ (err).message}). It ships next to index.html at ${SAMPLE_CSV.url}.`);
   } finally {
-    // Re-arm UNCONDITIONALLY (review fix). The catch only sees fetch failures;
-    // the parse path handles its own (e.g. an SPA-fallback host answers the
-    // fixture URL with an HTML 200 → zero-rows guard showErrors and returns
-    // without rendering) — without this the button stayed disabled on
-    // "Loading sample…" forever. On success the dashboard has taken over and
-    // the hidden button's state is moot, so the restore is harmless there.
+    clearTimeout(deadline);
+    // Re-arm UNCONDITIONALLY (review fix). The parse path handles its own
+    // failures without throwing, and a superseded load returns early — without this the
+    // button would stay disabled on "Loading sample…" forever. On success the dashboard
+    // has taken over and the hidden button's state is moot, so the restore is harmless there.
     if (btn) { btn.disabled = false; btn.replaceChildren(.../** @type {ChildNode[]} */ (original)); }
   }
 }
-// The upload buttons (header + empty-state) proxy the hidden #fileInput. Real
-// <button>s, not <label for>s: labels never enter the tab order, so keyboard
-// users couldn't trigger an upload at all; buttons can, and the global
-// :focus-visible ring covers them.
-for (const id of ['uploadCsvBtn', 'headerUploadBtn']) {
-  document.getElementById(id)?.addEventListener('click', () => {
-    /** @type {HTMLElement} */ (document.getElementById('fileInput')).click();
+// CSV upload, everywhere but the hosted demo, which takes no CSV. The upload
+// buttons (header + empty-state) proxy the hidden #fileInput. Real <button>s, not
+// <label for>s: labels never enter the tab order, so keyboard users couldn't trigger
+// an upload at all; buttons can, and the global :focus-visible ring covers them.
+if (!isHostedDemo()) {
+  const fileInput = /** @type {HTMLInputElement} */ (document.getElementById('fileInput'));
+  fileInput.addEventListener('change', () => {
+    const file = /** @type {FileList} */ (fileInput.files)[0];
+    if (file) parseCSV(file);
   });
+  for (const id of ['uploadCsvBtn', 'headerUploadBtn']) {
+    document.getElementById(id)?.addEventListener('click', () => fileInput.click());
+  }
 }
 // Eject chip: the eject button is rebuilt on every load (setFileStatus), so a DELEGATED listener on
 // the stable #fileStatus span keeps the wiring once. ejectLoadedDataset owns what eject does.
@@ -55706,13 +55706,14 @@ document.getElementById('fileStatus')?.addEventListener('click', (e) => {
     btn.style.display = 'none';
     return;
   }
-  btn.addEventListener('click', loadSampleData);
+  btn.addEventListener('click', () => loadSampleData());
 })();
 
 // Drag-and-drop CSV upload. Without these handlers the browser would navigate to the dropped file,
 // discarding the session (and any in-progress filters/snapshots). preventDefault on
 // dragover is required for the 'drop' event to fire at all. Wired on the document so a
-// drop anywhere on the page works (first upload or replacing a loaded dataset).
+// drop anywhere on the page works (first upload or replacing a loaded dataset). The hosted
+// demo still cancels the drop, but reads nothing and says where to open the file.
 (function wireDropZone() {
   /** @type {(e: DragEvent) => boolean} */
   const isFileDrag = e => !!e.dataTransfer && Array.from(e.dataTransfer.types || []).includes('Files');
@@ -55721,7 +55722,7 @@ document.getElementById('fileStatus')?.addEventListener('click', (e) => {
     if (!isFileDrag(e)) return;
     e.preventDefault();
     const es = emptyState();
-    if (es) es.classList.add('drag-over');
+    if (es && !isHostedDemo()) es.classList.add('drag-over');
   });
   document.addEventListener('dragleave', e => {
     // Only clear the affordance when the cursor actually leaves the window.
@@ -55734,8 +55735,11 @@ document.getElementById('fileStatus')?.addEventListener('click', (e) => {
     e.preventDefault();
     const es = emptyState();
     if (es) es.classList.remove('drag-over');
+    if (isHostedDemo()) {
+      showError('This web demo does not open CSV files. Open your own CSV in Flowgauge Desktop.');
+      return;
+    }
     const file = /** @type {DataTransfer} */ (e.dataTransfer).files && /** @type {DataTransfer} */ (e.dataTransfer).files[0];
-    // Same as the file-input hook: csv_uploaded fires on parse SUCCESS, not on drop.
     if (file) parseCSV(file);
   });
 })();
@@ -55769,6 +55773,22 @@ if (IS_DESKTOP) {
     html`<button type="button" data-tab="usage" aria-pressed="false">${icon('bar-chart', 'sm')}Usage</button>`);
   if (window.__FLOWGAUGE_OS__ === 'linux') document.documentElement.dataset.chrome = 'opaque';
   /** @type {HTMLElement} */ (document.getElementById('headerUploadBtn')).remove();
+}
+// The hosted demo is a sample-board showcase: no CSV upload control exists on it, the
+// primary action is the desktop download, and it opens on the sample board.
+if (isHostedDemo()) {
+  /** @param {string} id */
+  const desktopLink = id => html`<a id="${id}" class="btn btn-primary" href="https://flowgauge.app/#desktop-details" data-icon-tip="Use your own Jira, GitHub, CSV exports and local AI usage. Installers are not published yet.">${icon('download')}<span>Download <span class="desktop-link-brand">Flowgauge </span>Desktop</span></a>`;
+  const headerUpload = /** @type {HTMLElement} */ (document.getElementById('headerUploadBtn'));
+  insertHtml(headerUpload, 'beforebegin', desktopLink('headerDesktopLink'));
+  headerUpload.remove();
+  insertHtml(/** @type {HTMLElement} */ (document.querySelector('.empty-state-ctas')), 'afterbegin', desktopLink('startDesktopLink'));
+  /** @type {HTMLElement} */ (document.getElementById('uploadCsvBtn')).remove();
+  /** @type {HTMLElement} */ (document.getElementById('fileInput')).remove();
+  /** @type {HTMLElement} */ (document.getElementById('loadSampleBtn')).classList.replace('btn-primary', 'btn-ghost');
+  setHtml(/** @type {Element} */ (document.querySelector('.empty-state-intro')), html`<p>Use Flowgauge Desktop with your own Jira, GitHub, CSV exports and local AI usage. Installers are not published yet, but you can build it from source today.</p><a href="https://github.com/merzalimited/flowgauge/blob/main/docs/BUILD-FROM-SOURCE.md">Build Flowgauge from source</a>`);
+  /** @type {HTMLElement} */ (document.getElementById('localPill')).dataset.iconTip = 'This demo opens on a made-up sample board. Nothing is uploaded.';
+  loadSampleData({ automatic: true });
 }
 wireTabStrip();
 

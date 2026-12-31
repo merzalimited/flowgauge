@@ -5,7 +5,6 @@ function parseCSV(file) {
   // so the same path covers fresh uploads and cached rehydration.
   const reader = new FileReader();
   reader.onload = () => {
-    state.uploadEventPending = true;   // consumed synchronously by the parse callback below
     // A genuinely fresh upload starts from detection, not a stale override left by the
     // previous dataset's M/d⇄d/M toggle (the new file has its own ambiguity). `fresh` also
     // clears the global date window — a stale From/To anchored to the PREVIOUS dataset's

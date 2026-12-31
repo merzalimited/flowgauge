@@ -1,8 +1,10 @@
 import { test, expect } from '@playwright/test';
-import { INDEX_HTML } from './_helpers';
+import fs from 'fs';
+import { INDEX_HTML, CONSTANT_CSV, stubDesktopRuntime } from './_helpers';
 
 // A document-level drop routes the file through parseCSV and prevents the browser
 // from navigating to the file. Dragging a file over the empty state highlights it.
+// The start screen's Upload a Jira CSV button opens a file chooser and loads the chosen file.
 //
 // Mutation-proof: remove the drop handler's preventDefault + parseCSV → the event is no
 // longer defaultPrevented and the dashboard never loads, failing both assertions.
@@ -93,5 +95,29 @@ test.describe('Drag-and-drop CSV upload', () => {
     expect(result.prevented).toBe(false);
     // …and the empty state shows no drop affordance.
     expect(result.hasDragOver).toBe(false);
+  });
+
+  // Mutation-proof: remove the uploadCsvBtn click listener → no file chooser opens and the
+  // filechooser wait times out, failing the test.
+  test('Upload a Jira CSV on the desktop start screen loads the chosen file', async ({ page }) => {
+    await stubDesktopRuntime(page);
+    await page.goto(INDEX_HTML);
+
+    // The chooser wait is registered before the click, so the file chooser cannot open unseen.
+    const chooserPromise = page.waitForEvent('filechooser');
+    await page.getByRole('button', { name: 'Upload a Jira CSV' }).click();
+    const chooser = await chooserPromise;
+    await chooser.setFiles(CONSTANT_CSV);
+
+    // The first data row's issue key, read from the fixture itself (second line, second column).
+    const firstKey = fs.readFileSync(CONSTANT_CSV, 'utf8').split('\n')[1].split(',')[1];
+    await expect(page.locator('#dashboardContent')).toBeVisible({ timeout: 10_000 });
+    await expect(page.locator('#fileStatus')).toContainText('jira_constant_throughput');
+    const keys = await page.evaluate(() => state.rows.map((r: { key: string }) => r.key));
+    expect(keys).toContain(firstKey);
+
+    // The desktop app never shows the web demo's download links.
+    await expect(page.locator('#headerDesktopLink')).toHaveCount(0);
+    await expect(page.locator('#startDesktopLink')).toHaveCount(0);
   });
 });

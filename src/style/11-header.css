@@ -6,7 +6,7 @@
   html[data-chrome="opaque"] header, html[data-chrome="opaque"] .viewmode-strip { background: var(--bg); backdrop-filter: none; }
   /* First Tab stop: clipped until focused, then top centre of the sticky chrome in the primary button look. */
   .skip-link { position: absolute; top: var(--space-2); left: 50%; transform: translateX(-50%);
-    z-index: var(--z-local); text-decoration: none; }
+    z-index: var(--z-local); }
   /* Header + .viewmode-strip pin as ONE unit. Sticking them independently at
      top:0 buried the strip under the header. One wrapper stacks them in document
      order — no measured offset to drift when the header's height changes (<=700px
@@ -66,7 +66,7 @@
     font-family: var(--font-mono);
     font-size: var(--fs-sm);
     color: var(--text-dim);
-    /* The flexible part of the right cluster, so the Upload button keeps its full width: a flex row in
+    /* The flexible part of the right cluster, so the Upload or download button keeps its full width: a flex row in
        which the name gives way first, then the stats, never the eject. 46px is the 24px eject, the 8px
        and 4px side padding of the chip, the 8px gap before the eject and the 2px border. */
     display: flex; align-items: center;
@@ -89,10 +89,12 @@
     overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   }
   .file-chip__eject { position: relative; width: 24px; height: 24px; margin: 0; flex: 0 0 auto; font-size: var(--fs-sm); }
-  /* Pre-data the header upload button competes with the storefront's amber
-     CTA pair. Hide it until renderDashboard() sets body.has-data, where it
-     returns as persistent re-upload chrome. */
-  body:not(.has-data) #headerUploadBtn { display: none; }
+  /* Pre-data the header's primary action (Upload CSV, or the download link on the
+     hosted demo) competes with the storefront's amber CTA. Hide it until
+     renderDashboard() sets body.has-data, where it returns as persistent chrome. */
+  body:not(.has-data) #headerUploadBtn, body:not(.has-data) #headerDesktopLink { display: none; }
+  /* Beside the wordmark on a phone, the header link reads "Download Desktop". */
+  @media (max-width: 560px) { #headerDesktopLink .desktop-link-brand { display: none; } }
   /* Brand wordmark — the Flowgauge dial-o lockup, locked top-left. The two
      transparent variants (light-ink for the dark header, dark-ink for the light
      header) are swapped by applyAppearance() to stay legible on the translucent
