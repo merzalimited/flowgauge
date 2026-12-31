@@ -153,6 +153,7 @@ test('a sample usage file the page cannot draw is refused and fetched again', as
   const extentDamage = {
     'no extent': (file) => { delete file.extent; },
     'an extent without its tools': (file) => { delete file.extent.runtimes; },
+    'tools given as text and not a list': (file) => { file.extent.runtimes = 'codex'; },
   };
   const summaryDamage = {
     'no pull request figures for All tools': (file) => { file.summary.pullRequests = null; },
