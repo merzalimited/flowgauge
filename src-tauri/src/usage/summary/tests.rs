@@ -1353,3 +1353,40 @@ fn a_save_landing_inside_a_summary_answers_usage_changed() {
         Some(UsageFailure::UsageChanged)
     );
 }
+
+// The clocks are an hour ahead of UTC until 2026-09-10T23:30Z, when they go back from 00:30 on the
+// 11th to 23:30 on the 10th. So the Turn at 23:15Z falls at 00:15 on the 11th, and the last Turn, at
+// 23:45Z, at 23:45 on the 10th. All runs from the first Turn's day, the 10th, to the last Turn's,
+// also the 10th: it counts the inputs 1 and 100 and leaves out the 10. The clocks change at day
+// 20706 (2026-09-10) * 86,400 + 84,600 = 1,789,083,000 s.
+#[test]
+fn a_turn_past_the_last_local_day_is_left_out_of_all() {
+    let (_tmp, conn) = empty_store();
+    for (turn_id, timestamp, input) in [
+        ("first", "2026-09-10T10:00:00.000Z", 1),
+        ("past", "2026-09-10T23:15:00.000Z", 10),
+        ("last", "2026-09-10T23:45:00.000Z", 100),
+    ] {
+        insert_turn(&conn, "claude-code", turn_id, timestamp, None);
+        conn.execute(
+            "UPDATE turns SET input_tokens = ?1 WHERE turn_id = ?2",
+            params![input, turn_id],
+        )
+        .unwrap();
+    }
+    let mut query = case("basic-30d")["query"].clone();
+    query["range"] = json!({"kind": "all"});
+    query["zone"] = json!([
+        {"fromMs": 0, "offsetMs": 3_600_000},
+        {"fromMs": 1_789_083_000_000_u64, "offsetMs": 0}
+    ]);
+    let summary = usage_summary(&conn, &query_of(&query)).expect("the store is summarised");
+    let actual = serde_json::to_value(&summary).expect("the summary serialises");
+    let figures = &actual["figures"];
+    assert_eq!(figures["total"]["turns"], 2);
+    assert_eq!(figures["total"]["tokens"]["input"].as_f64(), Some(101.0));
+    let days = figures["days"].as_array().expect("days is an array");
+    assert_eq!(days.len(), 1);
+    assert_eq!(days[0][0], "2026-09-10");
+    assert_eq!(days[0][1]["turns"], 2);
+}

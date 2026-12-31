@@ -417,7 +417,9 @@ The desktop bundle carries the first-party Apache `NOTICE` at `resource/_up_/NOT
 **Refresh loop:** bump or add a Rust crate, or edit `src-tauri/about.toml` or
 `src-tauri/about.hbs` → `npm run licenses:rust:refresh` → commit the regenerated
 `THIRD-PARTY-RUST-LICENSES.txt` TOGETHER with that change, as one commit —
-they're byte-significant together, exactly like the JS vendor set.
+they're byte-significant together, exactly like the JS vendor set. Use cargo-about
+0.9.2 or later: earlier versions discard some licence files they find, and the
+gate does not notice.
 
 **The gate:** `npm run licenses:rust` (bare `node scripts/rust-licenses.mjs`)
 re-fingerprints `Cargo.lock`, `about.toml` and `about.hbs` and diffs them against the stamped header — pure
