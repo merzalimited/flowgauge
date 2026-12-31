@@ -226,6 +226,7 @@ if (isHostedDemo()) {
   /** @type {HTMLElement} */ (document.getElementById('loadSampleBtn')).classList.replace('btn-primary', 'btn-ghost');
   setHtml(/** @type {Element} */ (document.querySelector('.empty-state-intro')), html`<p>Use Flowgauge Desktop with your own Jira, GitHub, CSV exports and local AI usage. Installers are not published yet, but you can build it from source today.</p><a href="https://github.com/merzalimited/flowgauge/blob/main/docs/BUILD-FROM-SOURCE.md">Build Flowgauge from source</a>`);
   /** @type {HTMLElement} */ (document.getElementById('localPill')).dataset.iconTip = 'This demo opens on a made-up sample board. Nothing is uploaded.';
+  insertHtml(/** @type {HTMLElement} */ (document.getElementById('localPill')), 'afterend', html`<span class="board-switcher-source" id="sampleChip" hidden>Sample</span>`);
   loadSampleData({ automatic: true });
 }
 wireTabStrip();

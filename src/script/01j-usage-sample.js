@@ -72,6 +72,8 @@ async function usageSampleLoad(weeks) {
     const extent = Object(Object(sample).extent);
     if (Object(sample).schema !== 1 || !usagePullRequestReadValid(sample.pullRequests, Object(sample.pullRequests).repository)
       || ![extent.allowanceByRuntime, extent.runtimes, extent.repositories].every(Array.isArray)
+      || ![...extent.runtimes, ...extent.repositories].every((name) => typeof name === 'string')
+      || !extent.allowanceByRuntime.every((/** @type {unknown} */ entry) => Array.isArray(entry) && entry.length === 2 && typeof entry[0] === 'string' && Number.isFinite(entry[1]))
       || ![extent.turns, extent.firstMs, extent.lastMs, extent.allowanceFirstMs, extent.allowanceLastMs].every(Number.isFinite)) throw new Error('the response is not the sample usage');
     usageSample.held = { weeks, sample };
   }
@@ -79,8 +81,8 @@ async function usageSampleLoad(weeks) {
 }
 
 // Answers usage_extent and usage_summary as the desktop does, and rejects with a kind usageShowFailure words. The view's
-// decoder first reads a copy, so a malformed file is a failure and never a half-drawn page; it is then dropped with the
-// repository seeded from it, so Try again starts from a new fetch.
+// decoder first reads a copy, so a malformed file, or one whose tools or days disagree, is a failure and never a
+// half-drawn or mislabelled page; it is then dropped with the repository seeded from it, so Try again starts from a new fetch.
 /**
  * @template {'usage_extent'|'usage_summary'|'usage_page'} C
  * @param {C} cmd @returns {Promise<DesktopAnswers[C]>}
@@ -101,6 +103,12 @@ async function usageSampleAnswer(cmd) {
       const drawable = [decoded, ...decoded.toolSummaries.values()].every(({ pullRequests: figures }) => figures
         && [...figures.scoped.pullRequests.values(), ...figures.scoped.unmatched, ...figures.cohort.costs, ...figures.cohort.priced].every(({ pr }) => pr));
       if (!drawable) throw new Error('the sample usage cannot be drawn');
+      const tools = new Set(summary.toolSummaries.map(([name]) => name));
+      const oneForEachTool = tools.size === summary.toolSummaries.length && JSON.stringify([...tools].sort()) === JSON.stringify([...extent.runtimes].sort());
+      const asked = /** @type {Extract<UsageQueryRange, {kind: 'between'}>} */ (request.query.range);
+      const forTheDaysAsked = [summary, ...summary.toolSummaries.map(([, figuresOfTool]) => figuresOfTool)]
+        .every(({ figures }) => figures.start === asked.from && figures.end === asked.to);
+      if (!oneForEachTool || !forTheDaysAsked) throw new Error('the parts of the sample usage disagree');
     } else throw new Error(`the sample usage does not answer ${cmd}`);
   } catch (err) {
     console.error(err);

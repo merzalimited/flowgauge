@@ -788,6 +788,9 @@ function renderDashboard() {
   /** @type {HTMLElement} */ (document.getElementById('emptyState')).style.display = 'none';
   /** @type {HTMLElement} */ (document.getElementById('viewmodeStrip')).style.display = 'flex';
   document.body.classList.add('has-data');
+  // The hosted demo's header chip, which no other build has.
+  const sampleChip = document.getElementById('sampleChip');
+  if (sampleChip) sampleChip.hidden = state.sampleWeeks === null;
   const container = /** @type {HTMLElement} */ (document.getElementById('dashboardContent'));
   container.style.display = 'block';
   // The phone lens lives inside the drawer, which is about to be destroyed by the

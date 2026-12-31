@@ -4751,8 +4751,10 @@ limitations under the License.
   .file-chip__eject { position: relative; width: 24px; height: 24px; margin: 0; flex: 0 0 auto; font-size: var(--fs-sm); }
   /* Pre-data the header's primary action (Upload CSV, or the download link on the
      hosted demo) competes with the storefront's amber CTA. Hide it until
-     renderDashboard() sets body.has-data, where it returns as persistent chrome. */
-  body:not(.has-data) #headerUploadBtn, body:not(.has-data) #headerDesktopLink { display: none; }
+     renderDashboard() sets body.has-data, where it returns as persistent chrome. The demo's
+     Sample chip is hidden there too, and on any board but the sample. */
+  body:not(.has-data) #headerUploadBtn, body:not(.has-data) #headerDesktopLink,
+  body:not(.has-data) #sampleChip, #sampleChip[hidden] { display: none; }
   /* Beside the wordmark on a phone, the header link reads "Download Desktop". */
   @media (max-width: 560px) { #headerDesktopLink .desktop-link-brand { display: none; } }
   /* Brand wordmark — the Flowgauge dial-o lockup, locked top-left. The two
@@ -23380,6 +23382,8 @@ async function usageSampleLoad(weeks) {
     const extent = Object(Object(sample).extent);
     if (Object(sample).schema !== 1 || !usagePullRequestReadValid(sample.pullRequests, Object(sample.pullRequests).repository)
       || ![extent.allowanceByRuntime, extent.runtimes, extent.repositories].every(Array.isArray)
+      || ![...extent.runtimes, ...extent.repositories].every((name) => typeof name === 'string')
+      || !extent.allowanceByRuntime.every((/** @type {unknown} */ entry) => Array.isArray(entry) && entry.length === 2 && typeof entry[0] === 'string' && Number.isFinite(entry[1]))
       || ![extent.turns, extent.firstMs, extent.lastMs, extent.allowanceFirstMs, extent.allowanceLastMs].every(Number.isFinite)) throw new Error('the response is not the sample usage');
     usageSample.held = { weeks, sample };
   }
@@ -23387,8 +23391,8 @@ async function usageSampleLoad(weeks) {
 }
 
 // Answers usage_extent and usage_summary as the desktop does, and rejects with a kind usageShowFailure words. The view's
-// decoder first reads a copy, so a malformed file is a failure and never a half-drawn page; it is then dropped with the
-// repository seeded from it, so Try again starts from a new fetch.
+// decoder first reads a copy, so a malformed file, or one whose tools or days disagree, is a failure and never a
+// half-drawn or mislabelled page; it is then dropped with the repository seeded from it, so Try again starts from a new fetch.
 /**
  * @template {'usage_extent'|'usage_summary'|'usage_page'} C
  * @param {C} cmd @returns {Promise<DesktopAnswers[C]>}
@@ -23409,6 +23413,12 @@ async function usageSampleAnswer(cmd) {
       const drawable = [decoded, ...decoded.toolSummaries.values()].every(({ pullRequests: figures }) => figures
         && [...figures.scoped.pullRequests.values(), ...figures.scoped.unmatched, ...figures.cohort.costs, ...figures.cohort.priced].every(({ pr }) => pr));
       if (!drawable) throw new Error('the sample usage cannot be drawn');
+      const tools = new Set(summary.toolSummaries.map(([name]) => name));
+      const oneForEachTool = tools.size === summary.toolSummaries.length && JSON.stringify([...tools].sort()) === JSON.stringify([...extent.runtimes].sort());
+      const asked = /** @type {Extract<UsageQueryRange, {kind: 'between'}>} */ (request.query.range);
+      const forTheDaysAsked = [summary, ...summary.toolSummaries.map(([, figuresOfTool]) => figuresOfTool)]
+        .every(({ figures }) => figures.start === asked.from && figures.end === asked.to);
+      if (!oneForEachTool || !forTheDaysAsked) throw new Error('the parts of the sample usage disagree');
     } else throw new Error(`the sample usage does not answer ${cmd}`);
   } catch (err) {
     console.error(err);
@@ -37917,6 +37927,9 @@ function renderDashboard() {
   /** @type {HTMLElement} */ (document.getElementById('emptyState')).style.display = 'none';
   /** @type {HTMLElement} */ (document.getElementById('viewmodeStrip')).style.display = 'flex';
   document.body.classList.add('has-data');
+  // The hosted demo's header chip, which no other build has.
+  const sampleChip = document.getElementById('sampleChip');
+  if (sampleChip) sampleChip.hidden = state.sampleWeeks === null;
   const container = /** @type {HTMLElement} */ (document.getElementById('dashboardContent'));
   container.style.display = 'block';
   // The phone lens lives inside the drawer, which is about to be destroyed by the
@@ -56035,6 +56048,7 @@ if (isHostedDemo()) {
   /** @type {HTMLElement} */ (document.getElementById('loadSampleBtn')).classList.replace('btn-primary', 'btn-ghost');
   setHtml(/** @type {Element} */ (document.querySelector('.empty-state-intro')), html`<p>Use Flowgauge Desktop with your own Jira, GitHub, CSV exports and local AI usage. Installers are not published yet, but you can build it from source today.</p><a href="https://github.com/merzalimited/flowgauge/blob/main/docs/BUILD-FROM-SOURCE.md">Build Flowgauge from source</a>`);
   /** @type {HTMLElement} */ (document.getElementById('localPill')).dataset.iconTip = 'This demo opens on a made-up sample board. Nothing is uploaded.';
+  insertHtml(/** @type {HTMLElement} */ (document.getElementById('localPill')), 'afterend', html`<span class="board-switcher-source" id="sampleChip" hidden>Sample</span>`);
   loadSampleData({ automatic: true });
 }
 wireTabStrip();
