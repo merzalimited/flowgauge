@@ -69,8 +69,8 @@ finish by a date and when a set number of work items may finish, grouped into **
 
 Read deterministic **Findings** about your board — each with severity, evidence, plain-language
 meaning, and its usual first move — alongside the **Guides** library for every metric. On desktop
-you can also open an optional **Coach conversation** under your own model key; see
-[Coach conversation privacy](docs/PRIVACY.md#coach-conversation-desktop-app-optional).
+you can also open an optional **Coach conversation** with your own model key or a model server on
+this computer; see [Coach conversation privacy](docs/PRIVACY.md#coach-conversation-desktop-app-optional).
 
 ![Flowgauge Desktop Coach view showing deterministic Findings with usual first moves, the Guides tab, and the optional Coach conversation button](docs/images/desktop-coach.png)
 

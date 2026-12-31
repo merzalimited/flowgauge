@@ -304,7 +304,7 @@ scrolling the page underneath. A bounded overlay with a pinned head and foot reu
 always on the element that scrolls. At full screen it covers the viewport on `--z-modal` over `--bg`, with its content in a centred reading
 column `760px` wide. Both are hidden while the Analysis settings panel is open. A coach answer is reading copy: paragraphs and
 list items at `--fs-sm` on `--lh-relaxed`, a heading at `--fs-base` and `--fw-semibold` on `--lh-tight`, bold at
-`--fw-semibold`. The lines around an answer are `--fs-xs`: the "Computed:" lines above it in `--font-mono` and
+`--fw-semibold`. The lines around an answer are `--fs-xs`: the "Computed:" and "Read guide:" lines above it in `--font-mono` and
 `--text-faint`, and the "Unverified figure" and "Possibly out of date" lines under it in `--text`, each led by the
 `warning` drawing with its lead words in bold. An answer that names a chart closes with a Show me action: a `.btn.btn-ghost` per chart in a `.coach-ai-row`,
 reusing the Guides "Show me on the dashboard" button grammar; when it names items, its accessible name begins with the visible text and adds the item count. Its item ring is drawn on the chart canvas as a `2px`
