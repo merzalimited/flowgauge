@@ -102,6 +102,20 @@ describe('guard — every figure in an answer is checked against what the model 
   });
 });
 
+// new behaviour
+test('a date written with an apostrophe before the year is a date in a source and in an answer', () => {
+  const marked = ['Blocked episodes that touched 15 Jan ’26 to 20 Jan ’26 cost 120 days.'];
+  const unmarked = ['Blocked episodes that touched 15 Jan 26 to 20 Jan 26 cost 120 days.'];
+  const out = [
+    figures('Since 20 Jan ’26, 15 items.', marked, new Set()),
+    figures("Since 20 Jan '26, 15 items.", marked, new Set()),
+    figures('Since 20 Jan 26, 15 items.', marked, new Set()),
+    figures('Since 21 Jan ’26, 120 days.', marked, new Set()),
+    figures('Since 20 Jan ’26, 15 items.', unmarked, new Set()),
+  ];
+  assert.deepEqual(out, [['15'], ['15'], ['15'], ['21 Jan ’26'], ['15']]);
+});
+
 // The request, briefing and web-seam functions, read from the whole page with no board uploaded.
 const SLE_ENTRY = { cardId: 'sleBreachRisk', signal: { targetDays: 7, priorAttainment: 88, currAttainment: 79, targetPct: 85, period: 'week' }, severity: 'alert' };
 const WIP_ENTRY = { cardId: 'wipCreep', signal: { startWip: 4, endWip: 10, days: 42 }, severity: 'alert' };
