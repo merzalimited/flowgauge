@@ -10,12 +10,12 @@ const APP_PAGE = APP_ORIGIN + '/index.html';
 const EVENTS_ENDPOINT = 'https://flowgauge-events.zain-gulel.workers.dev';
 
 test('the page sends only the approved analytics events', async ({ page }) => {
-  const approved = ['csv_uploaded', 'sample_loaded', 'forecast_engaged'];
+  const approved = ['sample_loaded', 'forecast_engaged'];
   await serveRepoOverHttp(page, APP_ORIGIN);
   await page.goto(APP_PAGE);
   await page.evaluate((names) => {
     for (const name of names) eval('trackEvent')(name);
-  }, [...approved, 'unapproved_event']);
+  }, [...approved, 'csv_uploaded', 'unapproved_event']);
   expect(await page.evaluate(() => (window as any).__sentBeacons)).toEqual(
     approved.map((body) => ({ url: EVENTS_ENDPOINT, body })),
   );
@@ -30,8 +30,8 @@ test('the page sends only the approved analytics channels', async ({ page }) => 
 
   for (const channel of [...approved, 'evil']) {
     await page.goto(APP_PAGE + '?ref=' + encodeURIComponent(channel));
-    await page.evaluate(() => eval('trackEvent')( 'csv_uploaded'));
-    const body = channel === 'evil' ? 'csv_uploaded' : 'csv_uploaded ' + channel;
+    await page.evaluate(() => eval('trackEvent')( 'sample_loaded'));
+    const body = channel === 'evil' ? 'sample_loaded' : 'sample_loaded ' + channel;
     expect(await page.evaluate(() => (window as any).__sentBeacons), channel).toEqual([
       { url: EVENTS_ENDPOINT, body },
     ]);

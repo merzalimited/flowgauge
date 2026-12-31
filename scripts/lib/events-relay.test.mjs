@@ -19,7 +19,7 @@ process.env.TZ = 'Europe/London';
 //     Fail loud instead (500).
 
 const ALLOWED = 'https://app.flowgauge.app';   // the only allowlisted origin for this Worker
-const VALID_EVENT = 'csv_uploaded';            // one of ALLOWED_EVENTS
+const VALID_EVENT = 'sample_loaded';           // one of ALLOWED_EVENTS
 
 // Minimal request stub: the handler reads method, the Origin + CF-Connecting-IP + Content-Length
 // headers, and text().
@@ -153,8 +153,8 @@ describe('the optional channel label', () => {
   });
 
   test('a transposed body is rejected 400 by the event gate, with no write', async () => {
-    // Guards the ORDER of the two tokens: `li csv_uploaded` must not be read as event
-    // `csv_uploaded`. Note which gate does this — the pre-existing ALLOWED_EVENTS check on
+    // Guards the ORDER of the two tokens: `li sample_loaded` must not be read as event
+    // `sample_loaded`. Note which gate does this — the pre-existing ALLOWED_EVENTS check on
     // parts[0], not the length check — so removing the length check leaves this green.
     // Mutation: read the event from the LAST token instead of the first → 204 → red.
     const { env, writes } = envWithDataset();

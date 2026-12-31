@@ -31,30 +31,31 @@ const EVENTS_ENDPOINT = 'https://flowgauge-events.zain-gulel.workers.dev';
 test('comment-only relay entries are absent from executable allowlists', async () => {
   const lists = await workerLists(`
     const ALLOWED_EVENTS = new Set([
-      'csv_uploaded', /* 'sample_loaded' */ 'forecast_engaged',
+      'sample_loaded', /* 'csv_uploaded' */ 'forecast_engaged',
     ]);
     const ALLOWED_CHANNELS = new Set([
       'li', // 'owner'
     ]);
     export default {};
   `);
-  assert.deepStrictEqual(lists.events, ['csv_uploaded', 'forecast_engaged']);
+  assert.deepStrictEqual(lists.events, ['sample_loaded', 'forecast_engaged']);
   assert.deepStrictEqual(lists.channels, ['li']);
 });
 
 test('analytics events match the approved page source and relay contract', async () => {
-  const approved = ['csv_uploaded', 'sample_loaded', 'forecast_engaged'];
+  const approved = ['sample_loaded', 'forecast_engaged'];
   const { events, worker } = await relayLists();
   assert.deepStrictEqual(events.sort(), [...approved].sort());
   assert.deepStrictEqual(pageLists().events.sort(), [...approved].sort());
 
-  for (const event of [...approved, 'unapproved_event']) {
+  for (const event of [...approved, 'csv_uploaded', 'unapproved_event']) {
     const writes = [];
     const response = await worker.fetch(new Request(EVENTS_ENDPOINT, {
       method: 'POST', headers: { Origin: 'https://app.flowgauge.app' }, body: event,
     }), { EVENTS: { writeDataPoint: (point) => writes.push(point) } });
-    assert.equal(response.status, event === 'unapproved_event' ? 400 : 204, event);
-    assert.deepStrictEqual(writes, event === 'unapproved_event' ? [] : [{ blobs: [event, ''], indexes: [event] }], event);
+    const allowed = approved.includes(event);
+    assert.equal(response.status, allowed ? 204 : 400, event);
+    assert.deepStrictEqual(writes, allowed ? [{ blobs: [event, ''], indexes: [event] }] : [], event);
   }
 });
 
@@ -79,11 +80,11 @@ test('analytics channels match the approved page source and relay contract', asy
     const writes = [];
     const response = await worker.fetch(new Request(EVENTS_ENDPOINT, {
       method: 'POST', headers: { Origin: 'https://app.flowgauge.app' },
-      body: 'csv_uploaded ' + channel,
+      body: 'sample_loaded ' + channel,
     }), { EVENTS: { writeDataPoint: (point) => writes.push(point) } });
     assert.equal(response.status, 204, channel);
     assert.deepStrictEqual(writes, [{
-      blobs: ['csv_uploaded', channel === 'evil' ? '' : channel], indexes: ['csv_uploaded'],
+      blobs: ['sample_loaded', channel === 'evil' ? '' : channel], indexes: ['sample_loaded'],
     }], channel);
   }
 });
