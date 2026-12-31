@@ -2,6 +2,7 @@ use super::failure::AiFailure;
 use super::*;
 use crate::test_support::{json_response, scripted_http_server, ThreadLogCapture};
 use serde_json::json;
+use std::io::{Read, Write};
 
 const KEY: &str = "sk-ant-test-0000wxyz";
 const MODEL: &str = "claude-sonnet-5-5";
@@ -380,6 +381,195 @@ async fn a_local_session_refuses_every_address_off_this_machine_before_any_reque
         );
     }
     assert!(fixed.request_lines().is_empty());
+}
+
+// What the webview receives for a model list: the answer as the command serialises it.
+fn listed<T: Serialize>(result: Result<T, AiFailure>) -> Value {
+    match result {
+        Ok(models) => serde_json::to_value(models).unwrap(),
+        Err(failure) => panic!("expected a model list, got {failure}"),
+    }
+}
+
+// Finding models sends the chosen server one bare read: no key, no body, and past any proxy the
+// environment configures, injected here as in a_loopback_endpoint_bypasses_a_configured_proxy,
+// whose control shows the injection is real. The log says it worked and never where.
+#[tokio::test]
+async fn local_model_discovery_sends_only_a_keyless_request_and_bypasses_a_proxy() {
+    let proxy = scripted_http_server(vec![]);
+    let server = scripted_http_server(vec![(
+        "GET /v1/models".to_string(),
+        json_response(
+            200,
+            &json!({ "data": [{ "id": "first-model" }, { "id": "second-model" }] }),
+        ),
+    )]);
+    let endpoint = format!("{}/v1", server.base);
+    let builder = http_client_builder().proxy(reqwest::Proxy::all(proxy.base.as_str()).unwrap());
+    let capture = ThreadLogCapture::start();
+    let found = listed(ai_local_models_impl(builder, &endpoint).await);
+    assert_eq!(
+        found,
+        json!({ "models": ["first-model", "second-model"], "omitted": false })
+    );
+    assert_eq!(capture.lines(), vec!["ai local models: ok".to_string()]);
+    assert_eq!(server.request_lines(), vec!["GET /v1/models"]);
+    let raw = server.raw_requests();
+    let (head, body) = raw[0].split_once("\r\n\r\n").unwrap();
+    let head = head.to_ascii_lowercase();
+    assert!(!head.contains("authorization"), "{head}");
+    assert!(!head.contains("x-api-key"), "{head}");
+    assert_eq!(body, "", "discovery sends no body");
+    assert!(proxy.raw_requests().is_empty(), "nothing reached the proxy");
+}
+
+// Discovery keeps Local's own address rules, https and lookalike hosts included, and its log line
+// names the refusal and never the host.
+#[tokio::test]
+async fn local_model_discovery_refuses_every_address_off_this_machine() {
+    for (endpoint, kind) in [
+        ("https://models.invalid/v1", "endpoint-not-local"),
+        ("https://localhost.models.invalid/v1", "endpoint-not-local"),
+        ("http://models.invalid", "endpoint-insecure"),
+        ("", "endpoint-malformed"),
+    ] {
+        let capture = ThreadLogCapture::start();
+        let wire = on_the_wire(ai_local_models_impl(http_client_builder(), endpoint).await);
+        assert_eq!(wire, format!("{{\"kind\":\"{kind}\"}}"), "{endpoint}");
+        let lines = capture.lines();
+        assert_eq!(lines, vec![format!("ai local models: {kind}")]);
+        assert!(lines.iter().all(|l| !l.contains("models.invalid")));
+    }
+}
+
+// The command itself, not only its implementation: it hands the list back, and a server that
+// answers with a redirect is reported rather than followed.
+#[tokio::test]
+async fn the_local_models_command_returns_the_list_and_never_follows_a_redirect() {
+    let list = json_response(
+        200,
+        &json!({ "data": [{ "id": "qwen3:8b" }, { "id": "llama3.2:3b" }] }),
+    );
+    let server = scripted_http_server(vec![("GET /v1/models".to_string(), list.clone())]);
+    let found = listed(ai_local_models(format!("{}/v1", server.base)).await);
+    assert_eq!(
+        found,
+        json!({ "models": ["qwen3:8b", "llama3.2:3b"], "omitted": false })
+    );
+
+    // The second server would answer with a good list, so following the redirect would succeed.
+    let elsewhere = scripted_http_server(vec![("GET /v1/models".to_string(), list)]);
+    let redirecting = scripted_http_server(vec![(
+        "GET /v1/models".to_string(),
+        redirect_response(&format!("{}/v1/models", elsewhere.base)),
+    )]);
+    let wire = on_the_wire(ai_local_models(format!("{}/v1", redirecting.base)).await);
+    assert_eq!(wire, "{\"kind\":\"http-status\",\"status\":302}");
+    assert_eq!(redirecting.request_lines(), vec!["GET /v1/models"]);
+    assert!(elsewhere.raw_requests().is_empty());
+}
+
+// A server that answers the model list with `sent`, then keeps the connection open and holds back
+// `tail` until the returned sender sends. Dropping the sender ends the thread at any point, so a
+// failed test leaves nothing running. The answer declares no length: only counting the bytes read
+// can tell that it is too long. A connection asking for anything else is a local port probe.
+fn withholding_server(sent: String, tail: &'static str) -> (String, std::sync::mpsc::Sender<()>) {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let base = format!("http://127.0.0.1:{}", listener.local_addr().unwrap().port());
+    let (release, released) = std::sync::mpsc::channel();
+    listener.set_nonblocking(true).unwrap();
+    std::thread::spawn(move || loop {
+        let Ok((mut socket, _)) = listener.accept() else {
+            match released.recv_timeout(Duration::from_millis(5)) {
+                Err(std::sync::mpsc::RecvTimeoutError::Timeout) => continue,
+                _ => return,
+            }
+        };
+        socket.set_nonblocking(false).unwrap();
+        socket
+            .set_read_timeout(Some(Duration::from_secs(5)))
+            .unwrap();
+        let mut request = [0_u8; 1024];
+        let read = socket.read(&mut request).unwrap_or(0);
+        if !request[..read].starts_with(b"GET /v1/models ") {
+            continue;
+        }
+        let head = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n";
+        let _ = socket.write_all(format!("{head}{sent}").as_bytes());
+        let _ = released.recv();
+        let _ = socket.write_all(tail.as_bytes());
+        return;
+    });
+    (base, release)
+}
+
+// Discovery gives up on a list over 1 MiB while the server is still sending it. The list would be
+// valid once finished, so only its size can refuse it, and waiting for the end would hang.
+#[tokio::test]
+async fn local_model_discovery_stops_reading_an_oversized_list() {
+    let sent = format!("{{\"data\":[{}", "{\"id\":\"first-model\"},".repeat(50_000));
+    let tail = "{\"id\":\"last-model\"}]}";
+    assert!(sent.len() > 1_048_576, "the part sent is over 1 MiB");
+    assert!(serde_json::from_str::<Value>(&format!("{sent}{tail}")).is_ok());
+    let (base, release) = withholding_server(sent, tail);
+    let endpoint = format!("{base}/v1");
+    let result = tokio::time::timeout(
+        Duration::from_secs(10),
+        ai_local_models_impl(http_client_builder(), &endpoint),
+    )
+    .await
+    .expect("discovery waited for the rest of an oversized list");
+    assert_eq!(on_the_wire(result), "{\"kind\":\"bad-json\"}");
+    // The server still holds the connection open, so the refusal was not a dropped connection.
+    assert!(release.send(()).is_ok(), "the tail was still withheld");
+}
+
+// The list comes from whatever program answers on that port: names the app could not send are
+// dropped and reported, a repeat is not a loss, and an answer that is no list is a failure.
+#[test]
+fn a_model_list_is_filtered_and_its_omissions_are_reported() {
+    for not_a_list in [json!({}), json!({ "data": { "id": "first-model" } })] {
+        assert_eq!(
+            on_the_wire(local_model_list(&not_a_list)),
+            "{\"kind\":\"bad-json\"}",
+            "{not_a_list}"
+        );
+    }
+    for empty in [json!({ "data": [] }), json!({ "data": null })] {
+        assert_eq!(
+            listed(local_model_list(&empty)),
+            json!({ "models": [], "omitted": false }),
+            "{empty}"
+        );
+    }
+    let repeated = json!({ "data": [{ "id": "b" }, { "id": "a" }, { "id": "b" }] });
+    assert_eq!(
+        listed(local_model_list(&repeated)),
+        json!({ "models": ["b", "a"], "omitted": false })
+    );
+
+    let names: Vec<String> = (1..=201).map(|n| format!("model-{n}")).collect();
+    let entries: Vec<Value> = names.iter().map(|name| json!({ "id": name })).collect();
+    assert_eq!(
+        listed(local_model_list(&json!({ "data": entries }))),
+        json!({ "models": names[..200], "omitted": true })
+    );
+
+    // Each unusable name is dropped alone; the longest usable one, 128 bytes, is kept beside it.
+    let longest = "m".repeat(128);
+    for unusable in [
+        json!(""),
+        json!("has a space"),
+        json!("m".repeat(129)),
+        json!(7),
+    ] {
+        let list = json!({ "data": [{ "id": unusable }, { "id": longest }] });
+        assert_eq!(
+            listed(local_model_list(&list)),
+            json!({ "models": [longest], "omitted": true }),
+            "{list}"
+        );
+    }
 }
 
 // The OpenAI shape: Bearer auth on the OpenAI paths, and none of Anthropic's headers.
