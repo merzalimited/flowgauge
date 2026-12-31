@@ -564,9 +564,8 @@ test.describe('Refreshing over shown figures (desktop)', () => {
       usage_summary: [CHANGED, { repeat: true }],
     });
     await showUsageTab(page);
-    await expect.poll(() => callCount(page, 'usage_summary')).toBe(1);
+    await expect.poll(() => callCount(page, 'usage_summary')).toBe(2);
     await expect(status(page)).not.toHaveClass(/live-connect-error/);
-    await page.clock.runFor(2_000);
     await expect(turns(page)).toHaveText('8');
     await expect(status(page)).not.toHaveClass(/live-connect-error/);
     expect(await callCount(page, 'usage_extent')).toBe(2);

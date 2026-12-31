@@ -343,9 +343,11 @@ function usageStoreChanged(failure) {
   return /** @type {LiveFailure|null|undefined} */ (failure)?.kind === 'usage-changed';
 }
 
-// The open's two calls carry its id, so Rust reports the open's read under the same id as the page's report.
-/** @param {number} id @param {UsageOpenTiming} timing @returns {Promise<void>} */
-async function usageReadAndMount(id, timing) {
+// The open's two calls carry its id, so Rust reports the open's read under the same id as the page's report. A store that
+// changed is read again at once, as the save that changed it is most likely over; `readAgain` says this open has done so,
+// and it pauses before any later new read.
+/** @param {number} id @param {UsageOpenTiming} timing @param {boolean} [readAgain] @returns {Promise<void>} */
+async function usageReadAndMount(id, timing, readAgain = false) {
   usageShowReadNotice('Reading the usage file…');
   const current = () => usageReadIsCurrent(id);
   const waiting = () => usageShowReadNotice(USAGE_WAITING);
@@ -378,7 +380,7 @@ async function usageReadAndMount(id, timing) {
     // A run that ended after this extent was read may have saved the first Turns.
     if (state.usage.refreshDue) {
       state.usage.refreshDue = false;
-      return usageReadAndMount(id, timing);
+      return usageReadAndMount(id, timing, readAgain);
     }
     const { refreshFailure } = state.usage;
     state.usage.refreshFailure = null;
@@ -398,9 +400,9 @@ async function usageReadAndMount(id, timing) {
     if (!changed) usageShowFailure(failure, refresh);
   });
   if (changed) {
-    await usagePauseWhileBusy(timing, performance.now() - timing.busyWaitMs);
+    if (readAgain) await usagePauseWhileBusy(timing, performance.now() - timing.busyWaitMs);
     if (!latest()) return;
-    return usageReadAndMount(id, timing);
+    return usageReadAndMount(id, timing, true);
   }
   if (!reply) return;
   timing.addUpMs = reply.ms;
