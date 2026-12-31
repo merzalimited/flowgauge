@@ -54,7 +54,7 @@ ephemeral rate-limit key and is never written to the dataset.
   i.e. a non-browser caller) is rejected `403` before any dataset write.
 - **Rate limit:** per-IP `20 req / 60 s` (counter namespace `"2"`).
 - **Endpoint:** `POST /` with a plain-text body: one allowlisted event name
-  (`csv_uploaded`, `sample_loaded`, `forecast_engaged`), optionally followed by a single
+  (`sample_loaded`, `forecast_engaged`), optionally followed by a single
   space and one allowlisted channel label (`li`, `x`, `rkanban`, … — see
   `ALLOWED_CHANNELS`) → `204`. An unrecognised event, or a third token, → `400`, so a
   probe can't inject a new signal or free text. An unrecognised *channel* is dropped and

@@ -92,7 +92,7 @@ const TAB_IDS = new Set(['now', 'risk', 'forecast', 'coach', ...(IS_DESKTOP ? ['
  *   githubRepositoryPicker: {generation: number, repositories: UsageRepositoryChoice[], selected: GithubRepositoryRef[]},
  *   causeTags: Record<string, string[]>, causeTagsKey: string|null, causeTagsReadIssue: null|'unreadable'|{dropped: number},
  *   snapshotRestoreInProgress: boolean, currentSnapshotId?: string|null,
- *   loadGeneration: number, uploadEventPending: boolean,
+ *   loadGeneration: number,
  *   githubLogin: string|null, githubUserId: string|null, githubSignInGeneration: number, githubOfflineFlow: number|null,
  *   inputFormat: 'snapshot'|'transitions', slashDateOrder: 'mdy'|'dmy',
  *   detectedStatusIds: DetectedStatus[],
@@ -262,14 +262,6 @@ const state = {
   coachGuideSel: 'lead-time',       // id of the guide the Guides view is reading; a COACH_GUIDES id, validated on read against COACH_GUIDE_IDS — persisted to localStorage as flowDash.coachGuideSel
   coachHighlight: null,             // session-only: the chart a coach chat Show me press opened, {chart, keys, missing}: the item keys ringed on it and the action's keys it no longer plots. Cleared by clearCoachHighlight on refresh(), a breakdown chip toggle and a new conversation
   snapshotRestoreInProgress: false, // set true by loadSnapshot around its synchronous re-parse, so renderDashboard skips the localStorage activeTab read (which would otherwise clobber the snapshot's captured tab — the parse runs synchronously, mid-restore)
-  // Set ONLY by parseCSV (the genuine user-upload entry) immediately before its
-  // synchronous hand-off into parseCSVFromText, and consumed at the top of the parse
-  // callback — so the csv_uploaded usage event fires on parse SUCCESS only (a junk file
-  // that dead-ends at the zero-rows guard is not an upload), and never for the other
-  // parseCSVFromText callers (sample / snapshot restore / cached rehydration / the
-  // date-order re-parse). `persist` can't discriminate those: the date-order re-parse
-  // also persists. Session-only, never saved.
-  uploadEventPending: false,
   _panelReturnFocus: null,          // element focus is restored to when the item-detail / blocked-items modal panel closes (the control that opened it). Set in activatePanelA11y, consumed in closeItemDetail.
   systemLTExcludeUnworked: false,   // Toggle for the Cycle Time card only: when true, items with no recorded post-commitment time in status (i.e. resolved straight from To Do, no active or wait time) are dropped from the Cycle Time scatter and histogram. Default false so skipped-In-Progress tickets stay visible at near-zero days. Scope is intentionally narrow — Wait Time and Flow Efficiency use the full cohort regardless, because those items are valid data points (their wait = 0, their FE = 0). Field name kept for snapshot backward-compat with older saves.
   childSplitExclusion: 'by-level',  // a CHILD_SPLIT_EXCLUSIONS value: which sub-tasks delivery metrics leave out (isExcludedChildSplit)
@@ -310,8 +302,8 @@ const state = {
   liveLoadGuardToken: 0,            // Owner of the current Jira/GitHub load guard; retired on Jira disconnect.
   liveLoading: false,               // Shared re-entrancy guard for Jira and GitHub loads; Disconnect retires only Jira's owner. Session-only, never saved
   liveCancelRequested: false,       // Set by the Cancel button; gates the cancelled-result branch. Session-only, never saved
-  // Monotonic load-generation counter. A finishing live pull must not clobber a dataset the
-  // user loaded WHILE it was in flight (a CSV upload, a snapshot restore) — Cancel only covers the
+  // Monotonic load-generation counter. A finishing live pull or the hosted demo's opening sample
+  // load must not clobber a dataset the user loaded WHILE it was in flight (a CSV upload, a snapshot restore) — Cancel only covers the
   // user-initiated case. Bumped by commitDataset on the SUCCESS path of every non-live dataset commit
   // (a CSV entry, a Snapshot restore, a GitHub Project read), never for the live Jira commit itself;
   // a Jira load's isCurrent predicate captures it at the start and liveIngestOutcome re-checks it

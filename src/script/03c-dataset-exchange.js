@@ -83,7 +83,7 @@ const CSV_STORAGE_KEYS = {
 // tray: stash the reader's advisory expand/dismiss choices here and restore them after
 // beginNewDataset clears both sets, so the banner they just acted in stays where they put
 // it. A different upload never sets this, so it still resets both sets. Consumed (nulled)
-// by the parse callback on every path, like the marker above.
+// by the parse callback on every path.
 /** @type {{carriedAdvisoryChoices: ReturnType<typeof captureNotifChoices>|null}} */
 const datasetExchange = { carriedAdvisoryChoices: null };
 
@@ -240,10 +240,6 @@ function parseCSVFromText(text, fileName, persist, { fresh = false, view = null 
     skipEmptyLines: true,
     transformHeader: h => h.replace(/^\uFEFF/, '').trim(),
     complete: (results) => {
-      // Consume the upload marker FIRST (whatever happens below): only a genuine
-      // user upload that reaches the success path counts as csv_uploaded.
-      const wasUpload = state.uploadEventPending;
-      state.uploadEventPending = false;
       const carriedChoices = datasetExchange.carriedAdvisoryChoices;
       datasetExchange.carriedAdvisoryChoices = null;
       try {
@@ -295,8 +291,6 @@ function parseCSVFromText(text, fileName, persist, { fresh = false, view = null 
         // renderNotifBell's prune still drops any whose condition the re-read cleared.
         if (carriedChoices) restoreNotifChoices(carriedChoices);
         renderDashboard();
-        // Parse SUCCEEDED (rows exist, dashboard rendered) — now it's an upload.
-        if (wasUpload) trackEvent('csv_uploaded');
         const rawCount = state.rawRows.length;
         setFileStatus(state.inputFormat === 'transitions'
           ? `${state.rows.length} issues · ${rawCount} rows`
