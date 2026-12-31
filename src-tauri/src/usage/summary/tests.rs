@@ -649,17 +649,15 @@ fn session_turns_count_every_session_before_the_limit() {
     );
 }
 
-// A case's serialised answer to `query`, with the Turns it tallied by day and tool and the
-// sessions it counted into the Turn distribution.
-fn answer_and_work(case: &Value, query: &Value) -> (Value, (usize, usize)) {
-    let (_tmp, conn) = store_of(case);
-    let query = query_of(query);
+// A store's answer to `query` as the wire carries it, with the Turns it tallied by day and tool and
+// the sessions it counted into the Turn distribution.
+fn answer_and_work(conn: &Connection, query: &UsageQuery) -> (Value, (usize, usize)) {
     DAY_TOOL_TURNS.set(0);
     DISTRIBUTED_SESSIONS.set(0);
-    let summary = usage_summary(&conn, &query);
+    let summary = usage_summary(conn, query);
     let work = (DAY_TOOL_TURNS.get(), DISTRIBUTED_SESSIONS.get());
     let summary = summary.expect("the case is summarised");
-    let answer = serde_json::to_value(&summary).expect("the summary serialises");
+    let answer = serde_json::to_value(summary.wire(query)).expect("the summary serialises");
     (answer, work)
 }
 
@@ -675,7 +673,8 @@ fn only_the_selected_period_builds_the_breakdowns() {
     .into_iter()
     .filter_map(|(name, selected)| {
         let case = case(name);
-        let (_, work) = answer_and_work(&case, &case["query"]);
+        let (_tmp, conn) = store_of(&case);
+        let (_, work) = answer_and_work(&conn, &query_of(&case["query"]));
         (work != selected)
             .then(|| format!("{name}: (Turns, sessions) expected {selected:?}, counted {work:?}"))
     })
@@ -688,10 +687,11 @@ fn only_the_selected_period_builds_the_breakdowns() {
 #[test]
 fn per_tool_days_are_built_only_within_the_day_limit() {
     let mixed = case("daily-cost-mixed-tools");
+    let (_tmp, conn) = store_of(&mixed);
     let from = |from: &str| {
         let mut query = mixed["query"].clone();
         query["range"] = json!({"kind": "between", "from": from, "to": "2026-10-05"});
-        answer_and_work(&mixed, &query)
+        answer_and_work(&conn, &query_of(&query))
     };
 
     let (answer, (day_tool_turns, _)) = from("2021-10-02");
@@ -710,7 +710,7 @@ fn per_tool_days_are_built_only_within_the_day_limit() {
 
     let (answer, (day_tool_turns, _)) = from("2021-10-01");
     assert_eq!(answer["figures"]["dayCount"], json!(1831));
-    assert_eq!(answer["dailyByTool"], Value::Null);
+    assert_eq!(answer.get("dailyByTool"), Some(&Value::Null));
     assert_eq!(answer["sessionTurns"], json!([[1, 1], [2, 1]]));
     assert_eq!(
         day_tool_turns, 0,
