@@ -215,7 +215,7 @@ test('desktop privacy discloses saved Jira sign-ins and offline access', async (
   expect(manuals[0]).toContain('**Delete saved copy** works offline; **Disconnect** deletes a source\'s copies; another-account sign-in removes other accounts\' copies.');
   expect(manuals[0]).toContain('Offline copy & Snapshot');
   expect(manuals[0]).toContain('manage-profile/apps');
-  expect(manuals[0]).toContain('Fresh load makes zero network requests beyond the page');
+  expect(manuals[0]).toContain('Fresh load makes zero network requests beyond the page, except that the hosted demo also fetches its bundled sample board from the same site');
   expect(manuals[0]).toContain('Restoring either sign-in checks your Jira account at startup, loads fields/projects on success, and may re-fetch your last board');
   expect(manuals[0]).toContain('Jira site, project key, board ID/name/column layout, plus listed boards\'/projects\' IDs, keys, names, and board types; GitHub Project address; GitHub installation/repo IDs and names.');
   expect(manuals[0]).toContain('**Disconnect** forgets that source; expired, revoked, or other-account sign-ins keep them (use **Disconnect** on shared machines).');

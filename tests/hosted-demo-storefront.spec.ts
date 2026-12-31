@@ -1,5 +1,7 @@
 import { test, expect, type Page, type Route } from '@playwright/test';
 import fs from 'fs';
+import http from 'http';
+import type { AddressInfo } from 'net';
 import { serveRepoOverHttp, ejectToStart, CONSTANT_CSV } from './_helpers';
 
 const DEMO_ORIGIN = 'http://app.flowgauge.app';
@@ -84,6 +86,12 @@ test('ejecting the hosted sample offers the desktop app and the sample again', a
   await expect(desktopLink).toHaveAttribute('href', DESKTOP_URL);
   await expect(start.locator('.empty-state-ctas > :first-child')).toHaveText('Download Flowgauge Desktop');
   const loadSample = start.getByRole('button', { name: 'Load sample data' });
+  const download = (await desktopLink.boundingBox())!;
+  const sample = (await loadSample.boundingBox())!;
+  const above = download.y + download.height <= sample.y;
+  const leftOnSameRow = download.y < sample.y + sample.height && sample.y < download.y + download.height
+    && download.x + download.width <= sample.x;
+  expect(above || leftOnSameRow, JSON.stringify({ download, sample })).toBe(true);
   await expect(loadSample).toBeFocused();
   await expect(start.getByRole('button', { name: /upload/i })).toHaveCount(0);
   await expect(start.locator('.empty-state-intro')).toContainText(
@@ -101,6 +109,27 @@ test('ejecting the hosted sample offers the desktop app and the sample again', a
 
 test('a CSV dropped on the hosted demo is refused with a pointer to the desktop app', async ({ page }) => {
   await openDemo(page);
+  await page.evaluate(() => {
+    const reads: string[] = [];
+    (window as any).__droppedFileReads = reads;
+    const count = (name: string, blob: unknown) => {
+      if (blob instanceof File && blob.name === 'dropped.csv') reads.push(name);
+    };
+    for (const name of ['text', 'arrayBuffer', 'stream', 'slice']) {
+      const original = (Blob.prototype as any)[name];
+      (Blob.prototype as any)[name] = function (this: Blob, ...args: unknown[]) {
+        count(name, this);
+        return original.apply(this, args);
+      };
+    }
+    for (const name of ['readAsText', 'readAsArrayBuffer', 'readAsDataURL', 'readAsBinaryString']) {
+      const original = (FileReader.prototype as any)[name];
+      (FileReader.prototype as any)[name] = function (this: FileReader, ...args: unknown[]) {
+        count(name, args[0]);
+        return original.apply(this, args);
+      };
+    }
+  });
 
   const drop = await page.evaluate(() => {
     const csv = [
@@ -118,8 +147,10 @@ test('a CSV dropped on the hosted demo is refused with a pointer to the desktop 
   });
 
   expect(drop).toEqual({ dragoverPrevented: true, highlighted: false, dropPrevented: true });
-  await expect(page.getByRole('alert')).toContainText(
-    'This web demo shows sample data only. Open your own CSV in Flowgauge Desktop.',
+  await expect(page.getByRole('alert')).toBeVisible();
+  expect(await page.evaluate(() => (window as any).__droppedFileReads)).toEqual([]);
+  await expect(page.getByRole('alert').locator('.error-banner-message')).toHaveText(
+    'This web demo does not open CSV files. Open your own CSV in Flowgauge Desktop.',
   );
   await expect(page.locator('#fileStatus')).toContainText('sample-team-board.csv');
   expect(await page.evaluate(() => state.currentCsvName)).toBe('sample-team-board.csv');
@@ -146,6 +177,10 @@ test('a dataset reloaded during the opening fetch is kept', async ({ page }) => 
   await expect(loadSample).toBeEnabled();
   await expect(page.locator('#fileStatus')).toContainText('saved-board.csv');
   expect(await page.evaluate(() => state.currentCsvName)).toBe('saved-board.csv');
+  await expect(page.locator('#localPill')).toHaveAttribute(
+    'data-icon-tip',
+    'This demo opens on a made-up sample board. Nothing is uploaded.',
+  );
 });
 
 test('a failed opening fetch stays quiet once a dataset is reloaded', async ({ page }) => {
@@ -175,4 +210,93 @@ test('a failed opening load leaves the sample and desktop actions', async ({ pag
   await loadSample.click();
   await expect(page.locator('#dashboardContent')).toBeVisible();
   await expect(page.locator('#fileStatus')).toContainText('sample-team-board.csv');
+});
+
+test('stage settings saved before workflow scoping survive the opening sample', async ({ page }) => {
+  await serveRepoOverHttp(page, DEMO_ORIGIN);
+  // A same-origin page without the app, so storage is seeded once, before the app first loads.
+  await page.goto(DEMO_ORIGIN + '/seed-storage');
+  await page.evaluate((text) => {
+    localStorage.setItem('flowDash.cachedCsv.v1', text);
+    localStorage.setItem('flowDash.cachedCsv.name', 'saved-board.csv');
+    localStorage.setItem('flowDash.cachedCsv.loadedAt', new Date().toISOString());
+    // Detection reads Done as done.
+    localStorage.setItem('flowDash.statusCategoryOverrides.v1', JSON.stringify({ Done: { category: 'wait', name: 'Done' } }));
+  }, fs.readFileSync(CONSTANT_CSV, 'utf8'));
+
+  await page.goto(DEMO_ORIGIN);
+  await expect(page.locator('#fileStatus')).toContainText('sample-team-board.csv');
+  await ejectToStart(page);
+  await page.getByRole('button', { name: 'Reload', exact: true }).click();
+  await expect(page.locator('#fileStatus')).toContainText('saved-board.csv');
+  expect(await page.evaluate(() => state.statusCategoriesById['Done'])).toBe('wait');
+});
+
+test('a stalled opening load ends with an error and a retry', async ({ playwright, launchOptions }) => {
+  const server = http.createServer((_request, response) => {
+    response.writeHead(200, { 'Content-Type': 'text/csv', 'Access-Control-Allow-Origin': '*' });
+    response.write('Issue key,Summary,Status\n');
+  });
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+  // This test's own browser: Chromium otherwise refuses the plain-http demo page a request to the loopback server.
+  const browser = await playwright.chromium.launch({
+    ...launchOptions,
+    args: [...(launchOptions.args ?? []), '--disable-features=LocalNetworkAccessChecks,BlockInsecurePrivateNetworkRequests'],
+  });
+  try {
+    const page = await browser.newPage();
+    const { port } = server.address() as AddressInfo;
+    await serveRepoOverHttp(page, DEMO_ORIGIN);
+    const stallUrl = `http://127.0.0.1:${port}/sample.csv`;
+    const stall = (route: Route) => route.continue({ url: stallUrl });
+    await page.route(SAMPLE_URL, stall);
+    await page.clock.install();
+    // Playwright reports the response under the address the request was sent on to.
+    const headers = page.waitForResponse(stallUrl);
+    await page.goto(DEMO_ORIGIN);
+    expect((await headers).status()).toBe(200);
+    const loadSample = page.locator('#loadSampleBtn');
+    await expect(loadSample).toBeDisabled();
+
+    await page.clock.runFor(30_000);
+    await expect(page.getByRole('alert')).toContainText('Could not load the sample dataset');
+    await expect(loadSample).toBeEnabled();
+
+    await page.unroute(SAMPLE_URL, stall);
+    await loadSample.click();
+    await expect(page.locator('#dashboardContent')).toBeVisible();
+    await expect(page.locator('#fileStatus')).toContainText('sample-team-board.csv');
+  } finally {
+    await browser.close();
+    server.closeAllConnections();
+    server.close();
+  }
+});
+
+test('a sample address that answers with a web page reports the sample, not an upload', async ({ page }) => {
+  await serveRepoOverHttp(page, DEMO_ORIGIN);
+  await page.route(SAMPLE_URL, route => route.fulfill({
+    status: 200,
+    contentType: 'text/html',
+    body: [
+      '<!doctype html>',
+      '<html lang="en">',
+      '<head>',
+      '<meta charset="utf-8">',
+      '<title>Flowgauge</title>',
+      '</head>',
+      '<body>',
+      '<p>Not the sample.</p>',
+      '</body>',
+      '</html>',
+    ].join('\n'),
+  }));
+  await page.goto(DEMO_ORIGIN);
+
+  // The button is re-armed only after the answer has been handled.
+  await expect(page.locator('#loadSampleBtn')).toBeEnabled();
+  await expect(page.locator('#dashboardContent')).toBeHidden();
+  expect(await page.evaluate(() => state.rows)).toEqual([]);
+  await expect(page.getByRole('alert')).toContainText('Could not load the sample dataset');
+  await expect(page.getByRole('alert')).not.toContainText(/upload/i);
 });
