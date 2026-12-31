@@ -14,6 +14,32 @@ async function openDemo(page: Page) {
   await expect(page.locator('#dashboardContent')).toBeVisible();
 }
 
+async function reloadDuringHeldOpeningFetch(page: Page, respond: (route: Route) => Promise<void>) {
+  await serveRepoOverHttp(page, DEMO_ORIGIN);
+  await page.goto(DEMO_ORIGIN);
+  await page.evaluate((text) => {
+    localStorage.setItem(CSV_STORAGE_KEYS.text, text);
+    localStorage.setItem(CSV_STORAGE_KEYS.name, 'saved-board.csv');
+    localStorage.setItem(CSV_STORAGE_KEYS.ts, new Date().toISOString());
+  }, fs.readFileSync(CONSTANT_CSV, 'utf8'));
+
+  let release!: () => void;
+  const held = new Promise<void>(resolve => { release = resolve; });
+  let requests = 0;
+  await page.route(SAMPLE_URL, async route => {
+    requests++;
+    await held;
+    await respond(route);
+  });
+  await page.reload();
+  await expect.poll(() => requests).toBe(1);
+  await expect(page.locator('#loadSampleBtn')).toBeDisabled();
+
+  await page.getByRole('button', { name: 'Reload', exact: true }).click();
+  await expect(page.locator('#fileStatus')).toContainText('saved-board.csv');
+  return release;
+}
+
 test('hosted demo opens on the sample board with a desktop download and no CSV upload', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   const relayRequests: string[] = [];
@@ -112,35 +138,25 @@ test('the hosted demo counts the sample only when a visitor chooses it', async (
 });
 
 test('a dataset reloaded during the opening fetch is kept', async ({ page }) => {
-  await serveRepoOverHttp(page, DEMO_ORIGIN);
-  await page.goto(DEMO_ORIGIN);
-  await page.evaluate((text) => {
-    localStorage.setItem(CSV_STORAGE_KEYS.text, text);
-    localStorage.setItem(CSV_STORAGE_KEYS.name, 'saved-board.csv');
-    localStorage.setItem(CSV_STORAGE_KEYS.ts, new Date().toISOString());
-  }, fs.readFileSync(CONSTANT_CSV, 'utf8'));
-
-  let release!: () => void;
-  const held = new Promise<void>(resolve => { release = resolve; });
-  let requests = 0;
-  await page.route(SAMPLE_URL, async route => {
-    requests++;
-    await held;
-    await route.fallback();
-  });
-  await page.reload();
-  await expect.poll(() => requests).toBe(1);
+  const release = await reloadDuringHeldOpeningFetch(page, route => route.fallback());
   const loadSample = page.locator('#loadSampleBtn');
-  await expect(loadSample).toBeDisabled();
-
-  await page.getByRole('button', { name: 'Reload', exact: true }).click();
-  await expect(page.locator('#fileStatus')).toContainText('saved-board.csv');
 
   release();
   // The button is re-armed only after the fetched response has been handled.
   await expect(loadSample).toBeEnabled();
   await expect(page.locator('#fileStatus')).toContainText('saved-board.csv');
   expect(await page.evaluate(() => state.currentCsvName)).toBe('saved-board.csv');
+});
+
+test('a failed opening fetch stays quiet once a dataset is reloaded', async ({ page }) => {
+  const release = await reloadDuringHeldOpeningFetch(page, route => route.fulfill({ status: 500, body: 'unavailable' }));
+  const loadSample = page.locator('#loadSampleBtn');
+
+  release();
+  // The button is re-armed only after the failed response has been handled.
+  await expect(loadSample).toBeEnabled();
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  await expect(page.locator('#fileStatus')).toContainText('saved-board.csv');
 });
 
 test('a failed opening load leaves the sample and desktop actions', async ({ page }) => {
