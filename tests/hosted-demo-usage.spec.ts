@@ -286,7 +286,17 @@ test('a sample usage file that is missing or malformed shows an error and a retr
 test('the sample usage survives leaving the tab and coming back', async ({ page }) => {
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
-  await openDemoUsage(page);
+  await serveRepoOverHttp(page, DEMO_ORIGIN);
+  const fetched = page.waitForEvent('requestfinished', (request) => request.url() === USAGE_URL);
+  await page.goto(DEMO_ORIGIN);
+  await fetched;
+  // The page fetched the file before Usage was opened, so opening it and returning to it need no other fetch.
+  let laterRequests = 0;
+  await page.route(USAGE_URL, (route) => {
+    laterRequests += 1;
+    return route.abort();
+  });
+  await openUsage(page);
   await expectSampleUsage(page);
   const figures = () => page.locator('#usageViewFigures, #usageTakeaway, #usageTokenFlow').evaluateAll((parts) => parts.map((part) => (part as HTMLElement).innerText));
   const before = await figures();
@@ -310,5 +320,6 @@ test('the sample usage survives leaving the tab and coming back', async ({ page 
   await expect(page.locator('#usageToolPills').getByRole('button', { name: claudeCode.name, exact: true })).toHaveAttribute('aria-pressed', 'true');
   await pickUsageTool(page, codex.name);
   await expectSampleUsage(page, codex);
+  expect(laterRequests, 'requests for the sample usage after the first').toBe(0);
   expect(errors).toEqual([]);
 });
