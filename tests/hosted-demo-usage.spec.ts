@@ -261,12 +261,12 @@ test('another board on the hosted demo shows no sample usage and offers the samp
 
 test('a sample usage file that is missing or malformed shows an error and a retry', async ({ page }) => {
   await serveRepoOverHttp(page, DEMO_ORIGIN);
-  const summary: Record<string, unknown> = { ...SAMPLE.summary };
-  delete summary.toolSummaries;
+  const without = (part: string) => ({ status: 200, contentType: 'application/json', body: JSON.stringify({ ...SAMPLE, summary: { ...SAMPLE.summary, [part]: undefined } }) });
   const answers: [string, Parameters<Route['fulfill']>[0]][] = [
     ['missing', { status: 404, body: 'not found' }],
     ['a web page', { status: 200, contentType: 'text/html', body: '<!doctype html><title>Flowgauge</title><p>Not the sample.</p>' }],
-    ['no tool summaries', { status: 200, contentType: 'application/json', body: JSON.stringify({ ...SAMPLE, summary }) }],
+    ['no tool summaries', without('toolSummaries')],
+    ['no figures', without('figures')],   // only the view's own decoder reads these
   ];
   for (const [what, answer] of answers) await test.step(what, async () => {
     const fail = (route: Route) => route.fulfill(answer);
@@ -298,5 +298,17 @@ test('the sample usage survives leaving the tab and coming back', async ({ page 
   await expectSampleUsage(page);
   await expect(subviewButton(page, 'Overview')).toHaveAttribute('aria-pressed', 'true');
   expect(await figures()).toEqual(before);
+
+  // Returning asks for the usage again, for the tool picked before leaving; the other tools come with that answer.
+  const [, claudeCode, codex] = TOOLS;
+  await pickUsageTool(page, claudeCode.name);
+  await expectSampleUsage(page, claudeCode);
+  await tabButton(page, 'Risk').click();
+  await expect(view(page)).toBeHidden();
+  await tabButton(page, 'Usage').click();
+  await expectSampleUsage(page, claudeCode);
+  await expect(page.locator('#usageToolPills').getByRole('button', { name: claudeCode.name, exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await pickUsageTool(page, codex.name);
+  await expectSampleUsage(page, codex);
   expect(errors).toEqual([]);
 });
