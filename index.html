@@ -23377,7 +23377,10 @@ async function usageSampleLoad(weeks) {
   const file = await usageSampleFile();
   if (usageSample.held?.weeks !== weeks) {
     const sample = /** @type {UsageSample} */ (usageSampleDated(file, weeks));
-    if (Object(sample).schema !== 1 || !usagePullRequestReadValid(sample.pullRequests, Object(sample.pullRequests).repository)) throw new Error('the response is not the sample usage');
+    const extent = Object(Object(sample).extent);
+    if (Object(sample).schema !== 1 || !usagePullRequestReadValid(sample.pullRequests, Object(sample.pullRequests).repository)
+      || ![extent.allowanceByRuntime, extent.runtimes, extent.repositories].every(Array.isArray)
+      || ![extent.turns, extent.firstMs, extent.lastMs, extent.allowanceFirstMs, extent.allowanceLastMs].every(Number.isFinite)) throw new Error('the response is not the sample usage');
     usageSample.held = { weeks, sample };
   }
   return usageSample.held.sample;
@@ -23401,7 +23404,11 @@ async function usageSampleAnswer(cmd) {
     else if (cmd === 'usage_summary') {
       const request = usageSummaryRequest(usageNow());
       answer = usageSampleSummary(summary, request.query.runtime);
-      usageReceiveToolSummaries(structuredClone(/** @type {DesktopAnswers['usage_summary']} */ (answer)), request);
+      const decoded = usageReceiveToolSummaries(structuredClone(/** @type {DesktopAnswers['usage_summary']} */ (answer)), request);
+      // The decoder leaves `pr` unset for a pull request the sample's list does not hold.
+      const drawable = [decoded, ...decoded.toolSummaries.values()].every(({ pullRequests: figures }) => figures
+        && [...figures.scoped.pullRequests.values(), ...figures.scoped.unmatched, ...figures.cohort.costs, ...figures.cohort.priced].every(({ pr }) => pr));
+      if (!drawable) throw new Error('the sample usage cannot be drawn');
     } else throw new Error(`the sample usage does not answer ${cmd}`);
   } catch (err) {
     console.error(err);
