@@ -62,6 +62,9 @@ test('the hosted demo shows a read-only sample Coach conversation', async ({ pag
   await expect(sample.locator('a[href], button, input, select, textarea, summary, [tabindex], [contenteditable]')).toHaveCount(0);
   await expect(page.locator('input[type="password"]').filter({ visible: true })).toHaveCount(0);
   await expect(page.getByRole('textbox', { name: /key/i })).toHaveCount(0);
+  // The web build has no Coach chat: neither its panel nor its bubble.
+  await expect(page.locator('#coachAiPanel')).toHaveCount(0);
+  await expect(page.locator('#coachAiBubble')).toHaveCount(0);
   expect(offSite).toEqual([]);
   expect(await page.evaluate(() => (window as unknown as { __sentBeacons: unknown[] }).__sentBeacons)).toEqual([]);
 });
