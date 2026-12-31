@@ -8,7 +8,7 @@ use super::{
     DISTRIBUTED_SESSIONS,
 };
 use crate::test_support::TempDir;
-use crate::usage::database::{create_store, save, write_usage_jsonl, StoreUpdate};
+use crate::usage::database::{create_store, save, stored_revision, write_usage_jsonl, StoreUpdate};
 use crate::usage::failure::UsageFailure;
 use crate::usage::store::{parse_store, USAGE_LINE_MAX_BYTES};
 use crate::usage::UsageRow;
@@ -1300,4 +1300,41 @@ fn each_contradiction_a_stored_turn_can_hold_refuses_the_summary() {
             "{name}"
         );
     }
+}
+
+// The parallel engine opens further connections, which would see the new Turn while the caller still
+// sees the old store.
+#[test]
+fn a_save_landing_inside_a_summary_answers_usage_changed() {
+    let basic = case("basic-30d");
+    let (tmp, conn) = store_of(&basic);
+    let snapshot = conn.unchecked_transaction().unwrap();
+    let before = stored_revision(&snapshot).unwrap();
+
+    let line = |index: usize| basic["lines"][index].as_str().expect("a line is a string");
+    let added = line(2).replace("req_opus5_priced", "req_saved_mid_read");
+    let parsed = parse_store(format!("{}\n{added}", line(0)).as_bytes())
+        .expect("the lines are a usage file");
+    let rows: Vec<UsageRow> = parsed.turns.into_values().collect();
+    let mut writer = create_store(&tmp.home()).expect("the store opens again");
+    save(
+        &mut writer,
+        &StoreUpdate {
+            display_name: None,
+            rows: &rows,
+            allowance: &BTreeSet::new(),
+            transcripts: &BTreeMap::new(),
+            last_run: 0,
+        },
+    )
+    .expect("the new turn is saved");
+    assert!(
+        stored_revision(&writer).unwrap() > before,
+        "the save landed"
+    );
+
+    assert_eq!(
+        refusal(&snapshot, &all_of_basic()),
+        Some(UsageFailure::UsageChanged)
+    );
 }
