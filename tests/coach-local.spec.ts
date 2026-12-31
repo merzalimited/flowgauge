@@ -1,4 +1,4 @@
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, type Locator, type Page } from '@playwright/test';
 import { axeFindings, goLight, installDesktopScript, labelInNameFindings, loadDashboard, CONSTANT_CSV, type DesktopStep } from './_helpers';
 
 // THE COACH'S LOCAL SERVER FORM, DESKTOP ONLY. A model server on this computer is found on request and connected to,
@@ -36,6 +36,13 @@ const release = (page: Page, index: number) => page.evaluate((index) => {
 const announced = (page: Page) => page.locator('#coachAiStatus, #coachAiAlert').evaluateAll((regions) =>
   regions.map((region) => (region as HTMLElement).innerText.trim()).filter(Boolean));
 const expectAnnounced = (page: Page, words: string[], message?: string) => expect.poll(() => announced(page), message).toEqual(words);
+
+// How far a control reaches past the edge of the panel's own scroll region, in pixels.
+const clippedBy = (control: Locator) => control.evaluate((element) => {
+  const box = element.getBoundingClientRect();
+  const region = element.closest('.coach-ai-scroll')!.getBoundingClientRect();
+  return Math.max(region.top - box.top, box.bottom - region.bottom, region.left - box.left, box.right - region.right);
+});
 
 async function openCoach(page: Page, script: Record<string, DesktopStep | DesktopStep[]> = {}) {
   await installDesktopScript(page, script, { calls: '__coachCalls' });
@@ -106,18 +113,12 @@ test('Find models sends only the address, and the chosen model is what connects'
   await model(page).fill('typed-name');
   await expect(foundModels(page).locator('option:checked')).toHaveText('Choose a model');
 
-  // How far the key field reaches past the edge of the panel's own scroll region, in pixels.
-  const keyClippedBy = () => key(page).evaluate((field) => {
-    const box = field.getBoundingClientRect();
-    const region = field.closest('.coach-ai-scroll')!.getBoundingClientRect();
-    return Math.max(region.top - box.top, box.bottom - region.bottom, region.left - box.left, box.right - region.right);
-  });
   const scrollToTop = () => page.locator('#coachAiPanel .coach-ai-scroll').evaluate((region) => { region.scrollTop = 0; });
   await page.setViewportSize({ width: 1280, height: 480 });
   if (await key(page).isHidden()) await keyToggle(page).click();
   await expect(key(page)).toBeVisible();
   await scrollToTop();
-  await expect.poll(keyClippedBy, 'the top of the form leaves the key field out of view').toBeGreaterThan(0);
+  await expect.poll(() => clippedBy(key(page)), 'the top of the form leaves the key field out of view').toBeGreaterThan(0);
   await keyToggle(page).click();
   await expect(key(page)).toBeHidden();
 
@@ -128,7 +129,7 @@ test('Find models sends only the address, and the chosen model is what connects'
   await expect(key(page)).toBeFocused();
   await expect(key(page)).toBeVisible();
   // A scroll position lands on a whole pixel, so an edge can miss by less than one.
-  await expect.poll(keyClippedBy, 'the focused key field lies inside the scroll region').toBeLessThan(1);
+  await expect.poll(() => clippedBy(key(page)), 'the focused key field lies inside the scroll region').toBeLessThan(1);
   expect((await argsOf(page, 'ai_connect'))[1]).toEqual({ provider: 'local', endpoint: OLLAMA, model: 'typed-name', key: '' });
 });
 
@@ -143,16 +144,13 @@ test('Find models says what happened for each kind of answer', async ({ page }) 
       words: "No answer from localhost:11434. Check that Ollama or LM Studio's server is running, then find models again." },
     { answer: { err: { kind: 'auth-failed' } }, listed: [], words: wantsKey },
     { answer: { err: { kind: 'bad-json' } }, listed: [], words: noList },
-    { answer: { err: { kind: 'forbidden' } }, listed: [], words: wantsKey },
-    { answer: { err: { kind: 'http-status', status: 500 } }, listed: [], words: noList },
     { answer: { err: { kind: 'endpoint-not-local' } }, listed: [], words: notLocal },
     { answer: { ok: { models: [], omitted: false } }, listed: [],
       words: 'localhost:11434 answered but offers no models. Load or download a model in the server, then find models again.' },
-    { answer: { err: { kind: 'endpoint-insecure' } }, listed: [], words: notLocal },
     { answer: { err: { kind: 'endpoint-malformed' } }, listed: [],
       words: 'That base URL is not an address Flowgauge can use. Type it in full, for example http://localhost:11434/v1.' },
     { answer: { ok: { models: ['first-model', 'second-model'], omitted: true } }, listed: ['first-model', 'second-model'],
-      words: 'Found 2 models at localhost:11434. Others are not shown; type a name to use one.' },
+      words: 'Found 2 models at localhost:11434. Some are not shown. Choose one, or type a model name with no spaces.' },
     { answer: { ok: { models: [], omitted: true } }, listed: [],
       words: 'localhost:11434 listed models, but none has a name Flowgauge can use.' },
     { answer: { ok: { models: ['only-model'], omitted: false } }, listed: ['only-model'],
@@ -170,6 +168,25 @@ test('Find models says what happened for each kind of answer', async ({ page }) 
       await expect(findModels(page), name).toBeFocused();
     }
   }
+});
+
+test('an answer to Find models keeps the focused control in view', async ({ page }) => {
+  // new behaviour
+  await openLocalForm(page, { ai_local_models: { ok: { models: ['first-model', 'second-model'], omitted: false }, hold: true } });
+  await page.setViewportSize({ width: 1280, height: 480 });
+  await findModels(page).focus();
+  await page.keyboard.press('Enter');
+  await expectAnnounced(page, ['Looking for models at localhost:11434…']);
+
+  // Past the model name and the key toggle, by keyboard while the search is still running.
+  for (let tab = 0; tab < 3; tab++) await page.keyboard.press('Tab');
+  await expect(connect(page)).toBeFocused();
+  await expect.poll(() => clippedBy(connect(page)), 'Connect lies inside the scroll region').toBeLessThan(1);
+
+  await release(page, 0);
+  await expect(foundModels(page).locator('option')).toHaveText(['Choose a model', 'first-model', 'second-model']);
+  await expect(connect(page)).toBeFocused();
+  await expect.poll(() => clippedBy(connect(page)), 'the focused Connect button stays inside the scroll region').toBeLessThan(1);
 });
 
 test('an answer for an address the reader has changed is ignored', async ({ page }) => {
@@ -227,10 +244,15 @@ test('a key is sent only to the server it was typed for', async ({ page }) => {
   await expectConnectSends({ provider: 'local', endpoint: OLLAMA, key: '' });
 
   await typeLocalKey('typed-for-local');
+  // A connection error belongs to the provider it came from, so the switch into or out of Local drops it.
+  await expectAnnounced(page, ['No answer from localhost:11434. Check that the server is running; a large model can also take longer than Flowgauge waits.']);
   await provider(page).selectOption('openai');
+  await expectAnnounced(page, []);
   await expectConnectSends({ provider: 'openai', endpoint: null, key: '' });
 
+  await expectAnnounced(page, ['Could not reach OpenAI. Check your connection, then try again.']);
   await provider(page).selectOption('local');
+  await expectAnnounced(page, []);
   await expect(endpoint(page)).toHaveValue(OLLAMA);
   await typeLocalKey('typed-for-ollama');
   await page.locator('#coachAiPresetLmStudio').click();
@@ -257,6 +279,7 @@ test('a restored Local session names its server and discloses that it may pass d
   const disclosure = panel.getByRole('group', { name: 'Before sending', exact: true });
   await expect(disclosure).toContainText('It goes to localhost:11434, a server on this computer, with no key. If that server passes requests on, as Ollama does for its cloud models, your data leaves this computer too.');
   await expect(disclosure).toContainText("the coach's explanation card for each finding, any guide the coach looks up, and each question you type.");
+  await expect(disclosure).toContainText('and, when the coach looks up an item, its description from your export.');
   await expect(panel.getByRole('heading', { name: 'Ask the coach, through a local server', exact: true })).toBeVisible();
   expect(await argsOf(page, 'ai_complete')).toEqual([]);
 

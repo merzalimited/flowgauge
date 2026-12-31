@@ -341,6 +341,30 @@ test('a Local request carries the rules and the guide tool, and no guide or card
 });
 
 // new behaviour
+test('Find models words each kind of failure, and says how to fix an address with extra parts', () => {
+  // A page of its own, because the sentences name the server in the connect form.
+  const context = loadUploadedPage(null);
+  loadPage('', ['aiPanel'], context).page.aiPanel.form = { provider: 'local', endpoint: LOCAL_SESSION.endpoint, model: '' };
+
+  const wantsKey = 'localhost:11434 wants an API key before it lists models, and Flowgauge never sends a key when it looks. Type the model name, then add the key below.';
+  const noList = 'localhost:11434 did not return a model list. Check the base URL, which ends in /v1 for Ollama and LM Studio, or type the model name.';
+  const notLocal = 'Local works only with a server on this computer: localhost, a 127.x address or [::1]. For any other server, choose OpenAI or Anthropic and type its base URL.';
+  for (const [failure, words] of [
+    [{ kind: 'auth-failed' }, wantsKey],
+    [{ kind: 'forbidden' }, wantsKey],
+    [{ kind: 'network-error' }, "No answer from localhost:11434. Check that Ollama or LM Studio's server is running, then find models again."],
+    [{ kind: 'endpoint-not-local' }, notLocal],
+    [{ kind: 'endpoint-insecure' }, notLocal],
+    [{ kind: 'endpoint-malformed' }, 'That base URL is not an address Flowgauge can use. Type it in full, for example http://localhost:11434/v1.'],
+    [{ kind: 'bad-json' }, noList],
+    [{ kind: 'http-status', status: 500 }, noList],
+    [{ kind: 'endpoint-extra' }, 'Leave the user name, password, query and fragment out of the base URL; only the address and path are used.'],
+  ]) {
+    assert.equal(context.liveFailureText(context.aiDiscoveryWording(), failure), words, failure.kind);
+  }
+});
+
+// new behaviour
 test('a Local turn sends the card for each finding it names and no other', async () => {
   const { calls, ask } = localCoach([chatAnswer('Finish started work first.'), chatAnswer('Start with the oldest item.')]);
   await ask('What stands out?', [WIP_ENTRY, SLE_ENTRY]);
