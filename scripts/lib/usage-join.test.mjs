@@ -615,8 +615,10 @@ test('uses recorded Codex work item evidence in the file text', () => {
 // ── usage number text and the saved list check ────────────────────
 // The page's own functions, loaded without the reference engine.
 const shipped = loadPage(
-  pageSource(['00-saved-github', '00-safe-html', '01d-usage-prices', '01e-usage-model', '01g-usage-results', '20-helpers']),
-  ['usageRateText', 'usageShareText', 'usageFormatCost', 'usageSavedPullRequestsValid'],
+  pageSource(['00-saved-github', '00-safe-html', '01d-usage-prices', '01e-usage-model', '01g-usage-results', '05b-throughput-pool', '20-helpers']),
+  ['usageRateText', 'usageShareText', 'usageFormatCost', 'usageSavedPullRequestsValid',
+    'usageTally', 'usageCostAmount', 'usageCostCell', 'usageCostPop', 'usageChangeMarkup'],
+  { state: { usage: { range: { preset: '7d' }, extent: { firstMs: 0 } } } },
 ).page;
 
 test('a small positive rate or share never reads as zero, and a true zero share reads 0.0%', () => {
@@ -632,6 +634,42 @@ test('usageFormatCost preserves tiny positive costs and rounds below a midpoint 
     usageFormatCost(1.005 - 0.00000001 / 21),
     usageFormatCost(0.00175 - 0.00000001 / 21),
   ], ['< $0.0001', '$1.00', '$0.0017']);
+});
+
+const dollars = (amount) => amount.toLocaleString(undefined, { style: 'currency', currency: 'USD', maximumFractionDigits: 20 });
+const textOf = (markup) => String(markup).replace(/<[^>]*>/g, '');
+
+test('a marked total, table cell and model popover truncate the same cost; a priced-Turn mean can still round up', () => {
+  const { usageTally, usageCostAmount, usageCostCell, usageCostPop } = shipped;
+  const total = { ...usageTally(), turns: 2, cost: 11.176, unpriced: { count: 1 } };
+  const minimum = `At least ≥${dollars(11.17)}`;
+  assert.equal(textOf(usageCostAmount(total.cost, total)), minimum);
+  assert.equal(textOf(usageCostCell(total)), minimum);
+  assert.ok(textOf(usageCostPop({ figures: { total, byModel: new Map([['example', total]]) } })).includes(minimum));
+  assert.equal(textOf(usageCostCell(total, total.cost, '', true)), dollars(11.18));
+  assert.equal(textOf(usageCostCell({ ...total, outputUnrecorded: 1 }, total.cost, '', true)), minimum);
+  assert.equal(textOf(usageCostCell({ ...total, turns: 1, cost: 0 })), 'Unpriced');
+});
+
+test('a marked average keeps tiny costs and a compact figure truncates its tip and accessible name', () => {
+  const { usageTally, usageCostAmount } = shipped;
+  const total = { ...usageTally(), turns: 1, unreportedCache: 1, cost: 0.000000012 };
+  assert.equal(textOf(usageCostAmount(total.cost, total)), `At least ≥${dollars(0.000000012)}`);
+  // A positive cost of twelve billionths of a dollar, spread over 25 days, is below one billionth per day.
+  assert.equal(textOf(usageCostAmount(total.cost / 25, total, false, 'Average cost per day')), `At least ≥${dollars(0.00000000048)}`);
+  const compact = String(usageCostAmount(1234.176, total, false, 'Equivalent cost'));
+  assert.ok(compact.includes(`data-tip="At least ${dollars(1234.17)}"`));
+  assert.ok(compact.includes(`, at least ${dollars(1234.17)}"`));
+});
+
+test('the previous-period cost shown after "from" truncates only when marked', () => {
+  const { usageTally, usageChangeMarkup } = shipped;
+  const total = { ...usageTally(), turns: 1, cost: 12 };
+  const figures = { total, start: new Date(2026, 8, 10), dayCount: 7, tokensProcessed: 0 };
+  const change = (chargesUnlogged) => textOf(usageChangeMarkup({ figures,
+    baseline: { total: { ...total, cost: 11.176, chargesUnlogged }, tokensProcessed: 0 } }, null).cost);
+  assert.ok(change(1).endsWith(`from At least ≥${dollars(11.17)}`));
+  assert.ok(change(0).endsWith(`from ${dollars(11.18)}`));
 });
 
 test('a saved pull request list still matches Turns when GitHub cannot be reached: calculation', () => {

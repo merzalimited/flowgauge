@@ -682,8 +682,11 @@ function usagePriceSourceText() {
 // A positive cost that rounds to zero at its digits reads as under the smallest amount shown, never as $0.
 /** @param {number} usd @param {boolean} [lowerBound] */
 function usageFormatCost(usd, lowerBound = false) {
-  // Small lower bounds need enough precision to show the known cost of a single priced token.
-  const maximumFractionDigits = usd >= 1 ? 2 : lowerBound && usd > 0 && usd < 0.0001 ? 9 : 4;
+  // Small lower bounds can be a single priced token, or a fraction of a billionth of a dollar in an average.
+  let maximumFractionDigits = usd >= 1 ? 2 : 4;
+  if (lowerBound && usd > 0 && usd < 0.0001) {
+    maximumFractionDigits = usd < 1e-9 ? Math.min(20, Math.ceil(-Math.log10(usd)) + 1) : 9;
+  }
   const options = /** @type {Intl.NumberFormatOptions} */ ({
     style: 'currency', currency: 'USD', minimumFractionDigits: 2, maximumFractionDigits,
     ...(lowerBound ? { roundingMode: 'trunc' } : {}),
@@ -702,9 +705,9 @@ function usageCostAxisTick(amount, high) {
 }
 
 // A group's cost, or "Unpriced" when none of its Turns has a price, since its $0 is no real cost.
-/** @param {number} usd @param {Pick<UsageCostSummary, 'turns'|'unpriced'>} tally */
-function usageCostText(usd, tally) {
-  return usageAllUnpriced(tally) ? 'Unpriced' : usageFormatCost(usd);
+/** @param {number} usd @param {Pick<UsageCostSummary, 'turns'|'unpriced'>} tally @param {boolean} [lowerBound] */
+function usageCostText(usd, tally, lowerBound = false) {
+  return usageAllUnpriced(tally) ? 'Unpriced' : usageFormatCost(usd, lowerBound);
 }
 
 // A Turn count with thousands separators, as the data-quality text and the disclosures state it.
@@ -746,8 +749,9 @@ function usageCompactFigure(value, exact, style, measures, lowerBound = false) {
 // A cost amount, behind the lower-bound marker when it is one, rounded when `measures` names it; "Unpriced" is never marked.
 /** @param {number} usd @param {UsageCostSummary} tally @param {boolean} [pricedMean] @param {string} [measures] */
 function usageCostAmount(usd, tally, pricedMean = false, measures = '') {
-  const text = usageCostText(usd, tally);
-  const marked = text !== 'Unpriced' && usageLowerBoundReasons(tally, pricedMean).length !== 0;
+  const lowerBound = usageLowerBoundReasons(tally, pricedMean).length !== 0;
+  const text = usageCostText(usd, tally, lowerBound);
+  const marked = text !== 'Unpriced' && lowerBound;
   return usageCostLine(measures ? usageCompactFigure(usd, text, 'cost', measures, marked) : text, marked);
 }
 
@@ -943,21 +947,10 @@ function usageModelShares(byModel) {
   });
 }
 
-// A model's cost as text; a lower bound is truncated, never rounded up past the figure it is at least.
-/** @param {UsageModelShare} model */
-function usageModelCostText({ tally, lowerBound }) {
-  return usageAllUnpriced(tally) ? 'Unpriced' : usageFormatCost(tally.cost, lowerBound);
-}
-
-/** @param {UsageModelShare} model */
-function usageModelCostAmount(model) {
-  return usageCostLine(usageModelCostText(model), model.lowerBound);
-}
-
 // A model's cost behind "≥ " when a lower bound, then its share when it has one, as one line of text.
 /** @param {UsageModelShare} model */
-function usageModelMoneyLine(model) {
-  return `${model.lowerBound ? '≥ ' : ''}${usageModelCostText(model)}${model.share === null ? '' : `, ${model.share}`}`;
+function usageModelMoneyLine({ tally, lowerBound, share }) {
+  return `${lowerBound ? '≥ ' : ''}${usageCostText(tally.cost, tally, lowerBound)}${share === null ? '' : `, ${share}`}`;
 }
 
 /** @param {UsageSummary} summary */
@@ -968,7 +961,7 @@ function usageCostPop(summary) {
   const toolTenths = toolTotal > 0 ? usageShareTenths(sums.map(([, { cost }]) => cost), toolTotal) : [];
   const tools = !dailyByTool ? html`<tr><td colspan="3">${USAGE_KPI_TOOLS_UNAVAILABLE}</td></tr>`
     : sums.map(([runtime, { cost, complete }], i) => html`<tr><th scope="row">${usageKpiToolName(runtime)}</th><td class="usage-num">${usageToolCostText(cost, complete, total)}</td><td class="usage-num">${toolTotal > 0 && (complete || cost > 0) ? usageShareText(cost / toolTotal, toolTenths[i]) : 'No share'}</td></tr>`);
-  const rows = usageModelShares(byModel).map((model, i) => html`<tr${i === 0 ? html` class="usage-kpi-group"` : ''}><th scope="row">${usageModelLabel(model.model)}</th><td class="usage-num">${usageModelCostAmount(model)}</td><td class="usage-num">${model.share ?? 'No share'}</td></tr>`);
+  const rows = usageModelShares(byModel).map((model, i) => html`<tr${i === 0 ? html` class="usage-kpi-group"` : ''}><th scope="row">${usageModelLabel(model.model)}</th><td class="usage-num">${usageCostAmount(model.tally.cost, model.tally)}</td><td class="usage-num">${model.share ?? 'No share'}</td></tr>`);
   return usageKpiTable('Equivalent cost by tool and model', [html`${tools}`, html`${rows}`]);
 }
 
@@ -1005,11 +998,7 @@ function usageTokensPop(classes) {
 // A pull request cost: "At least" a partial figure, with the digits a tiny lower bound needs.
 /** @param {number} usd @param {boolean} partial */
 function usagePrCostAmount(usd, partial) {
-  const formatted = partial && usd > 0 && usd < 1e-9
-    ? usd.toLocaleString(undefined, /** @type {Intl.NumberFormatOptions} */ ({ style: 'currency', currency: 'USD', roundingMode: 'trunc', minimumFractionDigits: 2,
-      maximumFractionDigits: Math.min(20, Math.ceil(-Math.log10(usd)) + 1) }))
-    : usageFormatCost(usd, partial);
-  return `${partial ? 'At least ' : ''}${formatted}`;
+  return `${partial ? 'At least ' : ''}${usageFormatCost(usd, partial)}`;
 }
 
 // What the held pull request read adds to the cards: the Turns card's turns per pull request (its context and its popover row)
@@ -3104,7 +3093,7 @@ function usageRenderCharts(usage, message, dayMessage) {
   const classRows = models.map(({ tally }) => usageCostClassRows(tally));
   /** @type {(row: [string, string, string|null]) => string} */
   const classText = ([, cost, share]) => (share === null ? cost : `${cost}, ${share}`);
-  setHtml(table, usageTable('Cost by model', head, models.map((model, i) => html`<tr><th scope="row">${labels[i]}</th>${classRows[i].map((row) => html`<td class="usage-num">${classText(row)}</td>`)}<td class="usage-num">${usageModelCostAmount(model)}</td><td class="usage-num">${model.share ?? 'No share'}</td></tr>`),
+  setHtml(table, usageTable('Cost by model', head, models.map((model, i) => html`<tr><th scope="row">${labels[i]}</th>${classRows[i].map((row) => html`<td class="usage-num">${classText(row)}</td>`)}<td class="usage-num">${usageCostAmount(model.tally.cost, model.tally)}</td><td class="usage-num">${model.share ?? 'No share'}</td></tr>`),
     '', { tallies: models.map(({ tally }) => tally), costLabel: true }));
   const costByModel = /** @type {HTMLCanvasElement} */ (document.getElementById('usageCostByModel'));
   upsertChart('usageCostByModel', costByModel, {
@@ -3563,8 +3552,9 @@ function usageChangeLine(change, period, from) {
 
 // The previous figure of a change line: behind the lower-bound marker when it is one, rounded as a top figure is with no
 // exact-value button, and kept on one line.
-/** @param {number} value @param {string} exact @param {'cost'|'count'} style @param {boolean} lowerBound */
-function usageChangeFrom(value, exact, style, lowerBound) {
+/** @param {number} value @param {'cost'|'count'} style @param {boolean} lowerBound */
+function usageChangeFrom(value, style, lowerBound) {
+  const exact = style === 'cost' ? usageFormatCost(value, lowerBound) : value.toLocaleString();
   return html`<span class="usage-change-from">${lowerBound ? USAGE_LOWER_BOUND_MARK : ''}${usageCompactText(value, exact, style, lowerBound)}</span>`;
 }
 
@@ -3603,9 +3593,9 @@ function usageChangeMarkup(summary, comparison) {
   }
   const { total } = usage;
   const costChange = usageFigureChange(usageAllUnpriced(total) ? null : total.cost, usageAllUnpriced(before.total) ? null : before.total.cost);
-  const costFrom = usageChangeFrom(before.total.cost, usageFormatCost(before.total.cost), 'cost', usageLowerBoundReasons(before.total).length !== 0);
-  const tokensFrom = usageChangeFrom(before.tokensProcessed, before.tokensProcessed.toLocaleString(), 'count', usageTokensLowerBound(before.total));
-  const turnsFrom = usageChangeFrom(before.total.turns, before.total.turns.toLocaleString(), 'count', false);
+  const costFrom = usageChangeFrom(before.total.cost, 'cost', usageLowerBoundReasons(before.total).length !== 0);
+  const tokensFrom = usageChangeFrom(before.tokensProcessed, 'count', usageTokensLowerBound(before.total));
+  const turnsFrom = usageChangeFrom(before.total.turns, 'count', false);
   const { reasons } = before.total.unpriced;
   const unpricedThere = costChange.kind === 'unpriced-before'
     ? ` Unpriced there: ${USAGE_UNPRICED_REASONS.filter((reason) => reasons[reason]).map((reason) => USAGE_UNPRICED_COPY[reason].what(reasons[reason])).join('; ')}. To price ${before.total.unpriced.count === 1 ? 'it' : 'them'}, ${usageUnpricedActions([reasons])}.`
