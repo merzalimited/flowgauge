@@ -40,7 +40,9 @@ const ANALYTICS_ENDPOINT = 'https://flowgauge-events.zain-gulel.workers.dev';
 // bug we'd rather see reflected in the count than have hidden by it. The automatic
 // opening load of the hosted demo is not counted: no visitor chose it.
 const ANALYTICS_EVENTS = new Set(['sample_loaded', 'forecast_engaged']);
-const IS_HOSTED_DEMO = location.hostname === 'app.flowgauge.app'; // the live dashboard; NOT the promo apex
+function isHostedDemo() {
+  return location.hostname === 'app.flowgauge.app'; // the live dashboard; NOT the promo apex
+}
 const analyticsFired = new Set();            // once per page load per event — reach, not volume
 // MARKETING-CHANNEL LABELS. Each value names one of OUR OWN links, so a posting round can
 // be read as "did THIS channel send people who actually used the tool" and a dead channel can be
@@ -76,7 +78,7 @@ const ANALYTICS_CHANNEL = (() => {
 
 // Gate 2: the shipped endpoint on the live host, '' (dormant) everywhere else.
 function analyticsEndpoint() {
-  return IS_HOSTED_DEMO ? ANALYTICS_ENDPOINT : '';
+  return isHostedDemo() ? ANALYTICS_ENDPOINT : '';
 }
 
 // Fire-and-forget an anonymous usage ping. Body = the event NAME as plain text, plus

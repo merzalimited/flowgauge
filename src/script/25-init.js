@@ -99,7 +99,7 @@ async function loadSampleData({ automatic = false } = {}) {
 // buttons (header + empty-state) proxy the hidden #fileInput. Real <button>s, not
 // <label for>s: labels never enter the tab order, so keyboard users couldn't trigger
 // an upload at all; buttons can, and the global :focus-visible ring covers them.
-if (!IS_HOSTED_DEMO) {
+if (!isHostedDemo()) {
   const fileInput = /** @type {HTMLInputElement} */ (document.getElementById('fileInput'));
   fileInput.addEventListener('change', () => {
     const file = /** @type {FileList} */ (fileInput.files)[0];
@@ -143,7 +143,7 @@ document.getElementById('fileStatus')?.addEventListener('click', (e) => {
     if (!isFileDrag(e)) return;
     e.preventDefault();
     const es = emptyState();
-    if (es && !IS_HOSTED_DEMO) es.classList.add('drag-over');
+    if (es && !isHostedDemo()) es.classList.add('drag-over');
   });
   document.addEventListener('dragleave', e => {
     // Only clear the affordance when the cursor actually leaves the window.
@@ -156,7 +156,7 @@ document.getElementById('fileStatus')?.addEventListener('click', (e) => {
     e.preventDefault();
     const es = emptyState();
     if (es) es.classList.remove('drag-over');
-    if (IS_HOSTED_DEMO) {
+    if (isHostedDemo()) {
       showError('This web demo shows sample data only. Open your own CSV in Flowgauge Desktop.');
       return;
     }
@@ -197,7 +197,7 @@ if (IS_DESKTOP) {
 }
 // The hosted demo is a sample-board showcase: no CSV upload control exists on it, the
 // primary action is the desktop download, and it opens on the sample board.
-if (IS_HOSTED_DEMO) {
+if (isHostedDemo()) {
   /** @param {string} id */
   const desktopLink = id => html`<a id="${id}" class="btn btn-primary" href="https://flowgauge.app/#desktop-details" data-icon-tip="Use your own Jira, GitHub, CSV exports and local AI usage. Installers are not published yet.">${icon('download')}<span>Download <span class="desktop-link-brand">Flowgauge </span>Desktop</span></a>`;
   const headerUpload = /** @type {HTMLElement} */ (document.getElementById('headerUploadBtn'));
