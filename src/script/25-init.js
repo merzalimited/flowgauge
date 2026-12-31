@@ -54,6 +54,7 @@ function shiftSampleDatesWholeWeeks(csvText, nowMs) {
 async function loadSampleData({ automatic = false } = {}) {
   if (!automatic) trackEvent('sample_loaded');
   const generation = state.loadGeneration;
+  const superseded = () => automatic && generation !== state.loadGeneration;
   const btn = /** @type {HTMLButtonElement|null} */ (document.getElementById('loadSampleBtn'));
   const original = btn ? [...btn.childNodes] : null;
   if (btn) { btn.disabled = true; btn.textContent = 'Loading sample…'; }
@@ -61,7 +62,7 @@ async function loadSampleData({ automatic = false } = {}) {
     const res = await fetch(SAMPLE_CSV.url);
     if (!res.ok) throw new Error('HTTP ' + res.status);
     const text = shiftSampleDatesWholeWeeks(await res.text());
-    if (automatic && generation !== state.loadGeneration) return;
+    if (superseded()) return;
     // Seed the sample workflow CONFIGURED, not raw: its review/release queues are
     // wait stages, so Active/Flow Efficiency read like a curated board (the
     // realistic 15–40% knowledge-work band the FE tooltip describes) instead of
@@ -83,7 +84,7 @@ async function loadSampleData({ automatic = false } = {}) {
     // dataset, and confirming would mark a board the visitor never confirmed.
     if (parseCSVFromText(text, SAMPLE_CSV.name, /* persist */ false, { fresh: true, view: { slashDateOverride: null } })) confirmInferredCategories();
   } catch (err) {
-    showError(`Could not load the sample dataset (${/** @type {Error} */ (err).message}). It ships next to index.html at ${SAMPLE_CSV.url}.`);
+    if (!superseded()) showError(`Could not load the sample dataset (${/** @type {Error} */ (err).message}). It ships next to index.html at ${SAMPLE_CSV.url}.`);
   } finally {
     // Re-arm UNCONDITIONALLY (review fix). The catch only sees fetch failures;
     // the parse path handles its own (e.g. an SPA-fallback host answers the
