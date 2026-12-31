@@ -10,7 +10,7 @@ use super::{single_flight, tauri_error, UsageLocks};
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, Weak};
 use std::time::Instant;
 
 use crate::diagnostics::event_line;
@@ -32,23 +32,31 @@ pub struct UsageState {
     telemetry: Arc<TelemetryListener>,
 }
 
-// The selection read last begun, by the page's number for it, and the flag that stops it.
+// Every unfinished selection read, by the page's number for it, with the flag that stops it. The read
+// owns its flag, so a finished read's no longer upgrades.
 #[derive(Default)]
-pub(super) struct SelectionReads(Mutex<Option<(u64, Arc<AtomicBool>)>>);
+pub(super) struct SelectionReads(Mutex<Vec<(u64, Weak<AtomicBool>)>>);
 
 impl SelectionReads {
-    // The flag a summary read stops on. A selection stops the one before it only when its number is higher:
-    // calls can arrive out of order, and a reloaded page counts from the start again. A read with no number,
-    // an open's or a refresh's, stops nothing and is never stopped.
+    // The flag a summary read stops on, held for as long as the read runs. A selection stops every
+    // unfinished one with a lower number, in whatever order they arrived. One with a lower or equal number
+    // stops none of them and is not stopped on arrival: calls can arrive out of order, and a reloaded page
+    // counts from the start again. A read with no number, an open's or a refresh's, stops nothing and is
+    // never stopped.
     pub(super) fn begin(&self, selection: Option<u64>) -> Arc<AtomicBool> {
         let stop = Arc::new(AtomicBool::new(false));
         if let Some(selection) = selection {
-            let earlier = lock_field(&self.0).replace((selection, Arc::clone(&stop)));
-            if let Some((number, earlier)) = earlier {
-                if number < selection {
-                    earlier.store(true, Ordering::Relaxed);
+            let mut reads = lock_field(&self.0);
+            reads.retain(|(number, read)| {
+                let Some(read) = read.upgrade() else {
+                    return false;
+                };
+                if *number < selection {
+                    read.store(true, Ordering::Relaxed);
                 }
-            }
+                *number >= selection
+            });
+            reads.push((selection, Arc::downgrade(&stop)));
         }
         stop
     }
