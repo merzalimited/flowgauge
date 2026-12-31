@@ -323,3 +323,43 @@ test('the sample usage survives leaving the tab and coming back', async ({ page 
   expect(laterRequests, 'requests for the sample usage after the first').toBe(0);
   expect(errors).toEqual([]);
 });
+
+test('the Sample marking stays in view while the sample scrolls, and only with the sample board', async ({ page }) => {
+  await serveRepoOverHttp(page, DEMO_ORIGIN);
+  // A same-origin page without the app, so storage is seeded once, before the app first loads.
+  await page.goto(DEMO_ORIGIN + '/seed-storage');
+  await page.evaluate((text) => {
+    localStorage.setItem('flowDash.cachedCsv.v1', text);
+    localStorage.setItem('flowDash.cachedCsv.name', 'saved-board.csv');
+    localStorage.setItem('flowDash.cachedCsv.loadedAt', new Date().toISOString());
+  }, fs.readFileSync(CONSTANT_CSV, 'utf8'));
+  await page.goto(DEMO_ORIGIN);
+  await openUsage(page);
+  await expectSampleUsage(page);
+
+  const chip = page.locator('header').getByText('Sample', { exact: true });
+  // Scrolls `end` into view from the top of the page, then looks for the chip.
+  const expectChipInViewAt = async (end: Locator, where: string) => {
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await end.evaluate((element) => element.scrollIntoView({ block: 'start' }));
+    await expect.poll(() => page.evaluate(() => window.scrollY), `${where}: the page scrolled`).toBeGreaterThan(0);
+    await expect(chip, where).toBeInViewport();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), `${where}: sideways scroll`).toBeLessThanOrEqual(0);
+  };
+  for (const [width, height] of [[1280, 900], [390, 844], [320, 700]]) await test.step(`${width} by ${height}`, async () => {
+    await page.setViewportSize({ width, height });
+    await tabButton(page, 'Usage').click();
+    await pickUsageSubview(page, 'Delivery & PRs');
+    await expectChipInViewAt(visible(page.locator('#usagePullRequestTable tbody tr')).last(), `Delivery & PRs at ${width}`);
+
+    await tabButton(page, 'Coach').click();
+    // The last answer of the sample conversation.
+    await expectChipInViewAt(page.locator('#coachPane').getByText(/^Start with NOVA-426 and NOVA-425\./), `Coach at ${width}`);
+  });
+
+  await ejectToStart(page);
+  await expect(chip, 'the start screen').toBeHidden();
+  await page.getByRole('button', { name: 'Reload', exact: true }).click();
+  await expect(page.locator('#fileStatus')).toContainText('saved-board.csv');
+  await expect(chip, 'another board').toBeHidden();
+});

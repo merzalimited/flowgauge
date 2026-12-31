@@ -177,3 +177,43 @@ test('a sample usage file the page cannot draw is refused and fetched again', as
     });
   }
 });
+
+test('a sample usage file whose parts disagree is refused and fetched again', async (t) => {
+  await t.test('the unchanged file is answered', async () => {
+    const page = samplePage();
+    await askAsView(page);
+    assert.equal(page.fetches, 1);
+  });
+
+  const nextDay = (day) => new Date(Date.parse(`${day}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
+  const codexOf = ({ summary }) => summary.toolSummaries.find(([tool]) => tool === 'codex');
+  const extentDamage = {
+    'an empty allowance entry': (file) => { file.extent.allowanceByRuntime = [null]; },
+    'an allowance count that is not a number': (file) => { file.extent.allowanceByRuntime = [['codex', 'many']]; },
+    'a tool name that is not text': (file) => { file.extent.runtimes[0] = null; },
+    'a repository name that is not text': (file) => { file.extent.repositories[0] = null; },
+  };
+  const summaryDamage = {
+    'two tools under one name': (file) => { codexOf(file)[0] = 'claude-code'; },
+    'a tool without its figures': (file) => { file.summary.toolSummaries = file.summary.toolSummaries.filter(([tool]) => tool !== 'codex'); },
+    'a last day the figures do not end on': (file) => { file.asOf = nextDay(file.asOf); },
+    "one tool's figures for another period": (file) => {
+      const { figures } = codexOf(file)[1];
+      figures.start = nextDay(figures.start);
+    },
+  };
+  const cases = [
+    ...Object.entries(extentDamage).map(([name, damage]) => ({ name, damage, ask: (page) => page.usageSampleAnswer('usage_extent') })),
+    ...Object.entries(summaryDamage).map(([name, damage]) => ({ name, damage, ask: askAsView })),
+  ];
+  for (const { name, damage, ask } of cases) {
+    await t.test(name, async () => {
+      const page = samplePage();
+      damage(page.served);
+      await assert.rejects(ask(page), { kind: 'sample-unreadable' });
+      page.served = fixture();
+      await askAsView(page);
+      assert.equal(page.fetches, 2, 'the refused file is forgotten and fetched again');
+    });
+  }
+});
