@@ -1,6 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import fs from 'fs';
-import { serveRepoOverHttp, ejectToStart, loadDashboard, CONSTANT_CSV, SHOWCASE_CSV } from './_helpers';
+import { serveRepoOverHttp, ejectToStart, loadDashboard, stubDesktopRuntime, CONSTANT_CSV, SHOWCASE_CSV } from './_helpers';
 
 // THE HOSTED DEMO'S SAMPLE COACH CONVERSATION: written in advance about the sample board, and it takes no input.
 // Its figures are checked against the page's own Coach tool, which the written conversation does not feed.
@@ -154,4 +154,20 @@ test('the sample Coach conversation is absent with another board or off the host
   await loadDashboard(page, SHOWCASE_CSV);
   await openCoach(page);
   await expectNoSample();
+
+  // Off the hosted demo the Load sample button still loads the sample board, so only the hosted check keeps the
+  // conversation away: on the web build at another host, then on Desktop. Each has its own origin, so nothing is saved there.
+  const expectNoSampleAfterLoadingItAt = async (origin: string) => {
+    await serveRepoOverHttp(page, origin);
+    await page.goto(origin);
+    await page.locator('#loadSampleBtn').click();
+    await expect(page.locator('#fileStatus')).toContainText('sample-team-board.csv');
+    expect(await page.evaluate(() => state.sampleWeeks), 'the loaded board is marked as the sample').not.toBeNull();
+    await openCoach(page);
+    await expectNoSample();
+  };
+  await expectNoSampleAfterLoadingItAt('http://flow-demo.test');
+  await stubDesktopRuntime(page);
+  await expectNoSampleAfterLoadingItAt('http://flow-desktop.test');
+  expect(await page.evaluate(() => IS_DESKTOP), 'the last page ran as Desktop').toBe(true);
 });
