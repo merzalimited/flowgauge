@@ -41,6 +41,13 @@ const PREFILTER_DAYS: i64 = 2;
 // Sorts after every timestamp whose year has four digits: ':' follows '9'.
 const AFTER_YEAR_9999: &str = "999:";
 
+// The breakdown work done on this thread, counted because no answer shows work that was discarded.
+#[cfg(test)]
+thread_local! {
+    static DAY_TOOL_TURNS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    static DISTRIBUTED_SESSIONS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 // A local calendar date as a count of days since 1970-01-01. A query date is `YYYY-MM-DD` and
 // never before 1970; a Turn's local date can be 1969-12-31 in a zone west of UTC.
 #[derive(Clone, Copy, Deserialize, PartialEq, Eq, Hash)]
@@ -1022,6 +1029,8 @@ impl Sessions {
         let mut by_turns: BTreeMap<u64, usize> = BTreeMap::new();
         for (_, session) in &ranked {
             *by_turns.entry(session.tally.turns).or_default() += 1;
+            #[cfg(test)]
+            DISTRIBUTED_SESSIONS.set(DISTRIBUTED_SESSIONS.get() + 1);
         }
         ranked.sort_by(|(id, session), (other_id, other)| {
             let (tally, other_tally) = (&session.tally, &other.tally);
@@ -1829,6 +1838,8 @@ fn figures<'a>(
             .entry(row.runtime.clone())
             .or_default()
             .add(&fact);
+        #[cfg(test)]
+        DAY_TOOL_TURNS.set(DAY_TOOL_TURNS.get() + 1);
         by_week.entry(Day(day - (weekday + 6) % 7)).add(&fact);
         by_month
             .entry(Day(days_from_civil(
