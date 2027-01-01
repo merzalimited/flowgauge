@@ -21486,13 +21486,16 @@ function usageRenderRepositoryTables(read, cohort, message) {
     const names = sortedTools.map(usageFlowTool).join(', ');
     const aboveP85 = priced && threshold !== null && costBillionths(tally.cost) > threshold;
     const merged = /** @type {string} */ (pr.mergedAt);
-    return { ...fact, names, aboveP85, searchText: `#${pr.number} ${pr.title} ${names}`.toLowerCase(),
-      markup: highest => html`<tr data-usage-pr-row="${pr.number}" tabindex="-1">
-        <th scope="row">${usageRepositoryPrLink(read, pr)} <button type="button" class="linklike usage-pr-inspect" data-usage-pr-inspect="${pr.number}" aria-pressed="false">Inspect<span class="visually-hidden"> #${pr.number}</span></button>${aboveP85 ? html`<span class="usage-pr-percentile">Above 85th percentile</span>` : ''} </th>
+    // A repaint only rescales the cost bar, so everything else in the row is formatted once.
+    const cells = html`<th scope="row">${usageRepositoryPrLink(read, pr)} <button type="button" class="linklike usage-pr-inspect" data-usage-pr-inspect="${pr.number}" aria-pressed="false">Inspect<span class="visually-hidden"> #${pr.number}</span></button>${aboveP85 ? html`<span class="usage-pr-percentile">Above 85th percentile</span>` : ''} </th>
         <td><time datetime="${merged}">${fmtFullDate(new Date(merged))}</time></td><td>${sortedTools.map((tool, index) => html`${index ? ', ' : ''}${usageKpiToolName(tool)}`)}</td>
         <td class="usage-num">${cycleHours.toFixed(1)}h</td><td class="usage-num">${tally.turns.toLocaleString()}</td>
-        <td class="usage-num">${!priced ? 'No priced cost' : costPerHour === null ? 'No elapsed time' : usagePrCostAmount(costPerHour, lowerBound)}</td>
-        <td class="usage-num">${cost === null ? 'Unpriced' : usageCostLine(usageFormatCost(cost, lowerBound), lowerBound)}${usagePrCostBar(cost, highest, aboveP85)}</td></tr>` };
+        <td class="usage-num">${!priced ? 'No priced cost' : costPerHour === null ? 'No elapsed time' : usagePrCostAmount(costPerHour, lowerBound)}</td>`;
+    const costFigure = cost === null ? 'Unpriced' : usageCostLine(usageFormatCost(cost, lowerBound), lowerBound);
+    return { ...fact, names, aboveP85, searchText: `#${pr.number} ${pr.title} ${names}`.toLowerCase(),
+      markup: highest => html`<tr data-usage-pr-row="${pr.number}" tabindex="-1">
+        ${cells}
+        <td class="usage-num">${costFigure}${usagePrCostBar(cost, highest, aboveP85)}</td></tr>` };
   });
   Object.assign(state.usage.prTable, { rows: prs, total: prs.length });
   if (!prs.length && state.usage.pullRequests.status === 'unavailable' && searchField.contains(document.activeElement)) {

@@ -154,7 +154,8 @@ async function expectBarContrast(page: Page, what: string) {
 }
 
 // new behaviour
-// Mutations: ignore the percentile flag in the fill's tone; give the fill the track's colour.
+// Mutations: ignore the percentile flag in the fill's tone; give the fill the track's colour; give the ordinary fill
+// another readable colour.
 test('a cost bar is amber above the 85th percentile and clears contrast in every appearance', async ({ page }) => {
   await openTable(page);
   const html = page.locator('html');
@@ -181,6 +182,7 @@ test('a cost bar is amber above the 85th percentile and clears contrast in every
     expect.soft(await fillColour(21), `${appearance} #21 fill matches its label`).toBe(amber);
     expect.soft(await fillColour(23), `${appearance} #23 fill matches #22's`).toBe(blue);
     expect.soft(blue, `${appearance} #22 fill differs from #21's`).not.toBe(amber);
+    expect.soft(blue, `${appearance} #22 fill is data blue`).toBe(theme === 'light' ? 'rgb(37, 99, 235)' : 'rgb(91, 156, 246)');
 
     await page.mouse.move(0, 0);
     await expectBarContrast(page, `${appearance}, at rest,`);
