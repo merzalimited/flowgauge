@@ -1,31 +1,34 @@
-// The at-rest cache of final CI verdicts: one fixed file in the app data folder that lets a
+// The at-rest cache of final CI verdicts: one payload in the desktop database that lets a
 // later read skip the REST requests for a merged pull request whose verdict could not change. A
 // verdict is reused only under the same sign-in and the same withheld permissions, and only while
-// the pull request's merge time is byte-equal to the one it was read for. The file holds the
+// the pull request's merge time is byte-equal to the one it was read for. The payload holds the
 // login, the logins of accounts withholding a read, and per pull request its node id, merge time
 // and verdict, and for a pull request that showed no checks when it was first read and whether a
 // read a day later agreed: no repository, number, branch, commit, run or title.
 //
-// The file is untrusted on the way back in: anything outside the shape written here is ignored
-// whole, never partly reused, and replaced by the first verdict saved. A file that could not be
-// read at all is not replaced, so what it holds stays.
+// The payload is untrusted on the way back in: anything outside the shape written here is ignored
+// whole, never partly reused, and replaced by the first verdict saved. A database that could not be
+// read at all is not written, so what it holds stays.
 
 use std::collections::BTreeMap;
-use std::io;
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use super::{github_instant, saved_file, valid_login, CiEvidence, CiPermissions};
+use super::desktop_db::{self, SavedIssue};
+use super::saved_file::read_bounded;
+use super::{github_instant, valid_login, CiEvidence, CiPermissions};
 
-pub(super) const CI_CACHE_FILE: &str = "github-ci-cache.json";
+// The file an earlier version kept the verdicts in.
+pub(super) const LEGACY_CI_CACHE_FILE: &str = "github-ci-cache.json";
+pub(super) const ROW: &str = "ci";
 const VERSION: u32 = 5;
 // A no-checks read is final once a read this long after the first one agrees with it.
 const CONFIRM_AFTER_MS: u64 = 24 * 60 * 60 * 1000;
-// A file larger than this is refused before it is parsed.
-const MAX_FILE_BYTES: u64 = 8 * 1024 * 1024;
-// No pull request fails on more heads than this; a file claiming more is not one this app wrote.
+// A payload larger than this is refused before it is parsed.
+pub(super) const MAX_PAYLOAD_BYTES: u64 = 8 * 1024 * 1024;
+// No pull request fails on more heads than this; a payload claiming more is not one this app wrote.
 const MAX_FAILED_HEADS: u32 = 10_000;
 // A GitHub node id is short and base64url-like; the bound keeps a hostile key out of memory.
 const MAX_PR_ID_LEN: usize = 128;
@@ -57,7 +60,7 @@ struct Entry {
     ci: FinalCi,
 }
 
-// The file, and the in-memory copy a read loads or settles.
+// The payload, and the in-memory copy a read loads or settles.
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct CiCache {
@@ -65,9 +68,6 @@ pub(super) struct CiCache {
     fingerprint: Fingerprint,
     entries: BTreeMap<String, Entry>,
 }
-
-// A file that exists but is not one this app could have written.
-pub(super) struct Corrupt;
 
 impl CiCache {
     pub(super) fn new(fingerprint: Fingerprint) -> Self {
@@ -190,40 +190,50 @@ fn settle_entry(saved: Option<Entry>, read: Entry) -> Entry {
     }
 }
 
-// A settled read adds or updates its own entries and leaves every other one alone; a file under
-// another fingerprint, or none, is replaced by what this read settled.
-fn ci_cache_merge(on_disk: Option<CiCache>, settled: CiCache) -> CiCache {
-    match on_disk {
-        Some(mut file) if file.fingerprint == settled.fingerprint => {
+// A settled read adds or updates its own entries and leaves every other one alone; a payload
+// under another fingerprint, or none, is replaced by what this read settled.
+fn ci_cache_merge(saved: Option<CiCache>, settled: CiCache) -> CiCache {
+    match saved {
+        Some(mut saved) if saved.fingerprint == settled.fingerprint => {
             for (id, read) in settled.entries {
-                let entry = settle_entry(file.entries.remove(&id), read);
-                file.entries.insert(id, entry);
+                let entry = settle_entry(saved.entries.remove(&id), read);
+                saved.entries.insert(id, entry);
             }
-            file
+            saved
         }
         _ => settled,
     }
 }
 
-fn parse(bytes: &[u8]) -> Result<CiCache, Corrupt> {
-    if bytes.len() as u64 > MAX_FILE_BYTES {
-        return Err(Corrupt);
+fn parse(bytes: &[u8]) -> Result<CiCache, SavedIssue> {
+    if bytes.len() as u64 > MAX_PAYLOAD_BYTES {
+        return Err(SavedIssue::Corrupt);
     }
-    let cache: CiCache = serde_json::from_slice(bytes).map_err(|_| Corrupt)?;
+    let cache: CiCache = serde_json::from_slice(bytes).map_err(|_| SavedIssue::Corrupt)?;
     if well_formed(&cache) {
         Ok(cache)
     } else {
-        Err(Corrupt)
+        Err(SavedIssue::Corrupt)
     }
 }
 
-// None when there is no file.
-pub(super) fn load_ci_cache(path: &Path) -> Result<Option<CiCache>, Corrupt> {
-    match saved_file::read_bounded(path, MAX_FILE_BYTES) {
-        Ok(Some(bytes)) => parse(&bytes).map(Some),
-        Ok(None) => Ok(None),
-        Err(_) => Err(Corrupt),
-    }
+// The login a payload was saved under; None for one this app could not have written.
+pub(super) fn payload_login(bytes: &[u8]) -> Option<String> {
+    parse(bytes).ok().map(|cache| cache.fingerprint.login)
+}
+
+// The bytes of the legacy file beside `database`, when they are a valid payload.
+pub(super) fn legacy_seed(database: &Path) -> Option<Vec<u8>> {
+    let file = database.with_file_name(LEGACY_CI_CACHE_FILE);
+    let bytes = read_bounded(&file, MAX_PAYLOAD_BYTES).ok()??;
+    payload_login(&bytes).map(|_| bytes)
+}
+
+// None when no verdicts are saved.
+pub(super) fn load_ci_cache(path: &Path) -> Result<Option<CiCache>, SavedIssue> {
+    desktop_db::load(path, ROW, MAX_PAYLOAD_BYTES)?
+        .map(|bytes| parse(&bytes))
+        .transpose()
 }
 
 fn well_formed(cache: &CiCache) -> bool {
@@ -258,13 +268,12 @@ fn valid_pr_id(id: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'=' | b'-'))
 }
 
-// Merges into the file as it is now, not as the read loaded it, so entries another read stored
-// meanwhile survive. A file that exists but cannot be read fails the write, so what it holds
-// stays; a malformed or oversized one is replaced.
-pub(super) fn write_ci_cache(path: &Path, settled: CiCache) -> io::Result<()> {
-    let on_disk =
-        saved_file::read_bounded(path, MAX_FILE_BYTES)?.and_then(|bytes| parse(&bytes).ok());
-    let merged = ci_cache_merge(on_disk, settled);
-    let bytes = serde_json::to_vec(&merged).map_err(io::Error::other)?;
-    saved_file::write_owner_only(path, &bytes)
+// Merges into the payload as it is now, not as the read loaded it, so entries another read stored
+// meanwhile survive. A database that cannot be read fails the write, so what it holds stays; a
+// malformed or oversized payload is replaced.
+pub(super) fn write_ci_cache(path: &Path, settled: CiCache) -> Result<(), SavedIssue> {
+    desktop_db::update(path, ROW, MAX_PAYLOAD_BYTES, |saved| {
+        let merged = ci_cache_merge(saved.and_then(|bytes| parse(&bytes).ok()), settled);
+        Some(serde_json::to_vec(&merged).expect("strings, numbers and string-keyed maps serialise"))
+    })
 }

@@ -12,6 +12,7 @@ use std::fs::{self, File, OpenOptions};
 use std::io::{self, BufWriter, Write};
 use std::path::{Path, PathBuf};
 
+use crate::github::desktop_db::DB_FILE;
 use crate::telemetry::SPOOL_FILE;
 use rusqlite::Connection;
 use serde_json::Value;
@@ -107,6 +108,8 @@ fn app_owned(name: &OsStr) -> bool {
     let name = name.strip_suffix(".tmp").unwrap_or(&name);
     let wal = format!("{STORE_FILE}-wal");
     let shm = format!("{STORE_FILE}-shm");
+    let desktop_wal = format!("{DB_FILE}-wal");
+    let desktop_shm = format!("{DB_FILE}-shm");
     [
         USAGE_FILE,
         STORE_FILE,
@@ -117,6 +120,9 @@ fn app_owned(name: &OsStr) -> bool {
         DELETE_ENDED_FILE,
         INDEX_FILE,
         SPOOL_FILE,
+        DB_FILE,
+        desktop_wal.as_str(),
+        desktop_shm.as_str(),
     ]
     .contains(&name)
 }

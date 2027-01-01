@@ -3,12 +3,16 @@ use crate::github::project::cancel_project_pull;
 use crate::github::saved_sign_in::SavedSignIn;
 use crate::github::sign_in::disconnect_impl;
 use crate::github::test_support::{
-    client, connected_session, json_response_with_header, queued_http_server, read_json,
-    request_body, serve_in_order, usage_pull_request_answers, usage_pull_request_fixture,
-    write_json, LOGIN, TOKEN,
+    cache_row, client, connected_session, desktop_db_in, json_response_with_header,
+    queued_http_server, read_row, request_body, seed_cache_rows, serve_in_order, usage_list_body,
+    usage_list_entry, usage_list_pull_requests, usage_pull_request_answers,
+    usage_pull_request_fixture, write_row, GITHUB_CACHE_SCHEMA, LOGIN, SAVED_FULL_READ_MS, TOKEN,
 };
-use crate::github::{github_now, repository_instant, start_project_pull};
+use crate::github::{
+    cache, github_now, repository_instant, start_project_pull, CiEvidence, CiPermissions,
+};
 use crate::test_support::{json_response, TempDir, ThreadLogCapture};
+use rusqlite::Connection;
 use std::time::SystemTime;
 
 #[tokio::test]
@@ -529,41 +533,8 @@ fn disconnect_removes_the_saved_pull_request_list() {
 
 // ---- The saved Usage pull request list ------------------------------------------------------
 
-// The published file name, not the constant the code uses.
 fn usage_list_in(tmp: &TempDir) -> std::path::PathBuf {
-    tmp.0.join("github-usage-pull-request-list.json")
-}
-
-fn usage_list_temp_in(tmp: &TempDir) -> std::path::PathBuf {
-    tmp.0.join("github-usage-pull-request-list.json.tmp")
-}
-
-// When a seeded list, or a save a test makes, last read every pull request.
-const SAVED_FULL_READ_MS: u64 = 1_000_000_000_000;
-
-// The fixture's three pull requests, in the shape the page receives and the file keeps.
-fn usage_list_pull_requests() -> Value {
-    json!([
-        {"id":"PR_OPEN","number":42,"title":"Open <work>","state":"OPEN","isDraft":true,"createdAt":"2026-09-01T10:00:00Z","closedAt":null,"mergedAt":null,"headRefName":"job/6","headRepository":{"id":"R_USAGE","nameWithOwner":"octocat/usage-demo"}},
-        {"id":"PR_CLOSED","number":43,"title":"Closed work","state":"CLOSED","isDraft":false,"createdAt":"2026-09-02T10:00:00Z","closedAt":"2026-09-03T10:00:00Z","mergedAt":null,"headRefName":"deleted-branch","headRepository":null},
-        {"id":"PR_MERGED","number":44,"title":"Fork work","state":"MERGED","isDraft":false,"createdAt":"2026-09-04T10:00:00Z","closedAt":"2026-09-05T10:00:00Z","mergedAt":"2026-09-05T10:00:00Z","headRefName":"feature","headRepository":{"id":"R_FORK","nameWithOwner":"fork-owner/usage-demo"}}
-    ])
-}
-
-// octocat/usage-demo as the file keeps it.
-fn usage_list_entry() -> Value {
-    json!({
-        "installation_id": 101,
-        "name_with_owner": "octocat/usage-demo",
-        "is_private": false,
-        "is_archived": false,
-        "has_issues": false,
-        "default_branch": "develop",
-        "read_at": "2026-09-13T09:00:00Z",
-        "high_water": null,
-        "full_read_ms": SAVED_FULL_READ_MS,
-        "pull_requests": usage_list_pull_requests()
-    })
+    desktop_db_in(tmp)
 }
 
 // Another repository's list, saved beside it.
@@ -582,10 +553,6 @@ fn usage_list_other_entry() -> Value {
             {"id":"PR_OTHER","number":7,"title":"Other work","state":"OPEN","isDraft":false,"createdAt":"2026-09-10T10:00:00Z","closedAt":null,"mergedAt":null,"headRefName":"topic","headRepository":null}
         ]
     })
-}
-
-fn usage_list_body(login: &str, repositories: Value) -> Value {
-    json!({ "version": 1, "login": login, "repositories": repositories })
 }
 
 // A read of `name` under the node id `id`, one open pull request titled `title`.
@@ -616,7 +583,7 @@ fn usage_list_read(id: &str, name: &str, title: &str) -> UsagePullRequestRead {
     }
 }
 
-// That read as the file keeps it, saved with no high-water mark at SAVED_FULL_READ_MS.
+// That read as the payload keeps it, saved with no high-water mark at SAVED_FULL_READ_MS.
 fn usage_list_read_entry(name: &str, title: &str) -> Value {
     json!({
         "installation_id": 101,
@@ -671,8 +638,9 @@ fn usage_list_returns_the_saved_list_only_to_its_sign_in() {
     let capture = ThreadLogCapture::start();
     let lookup = |name: &str| usage_saved_impl(&state, Some(&path), name);
 
-    write_json(
+    write_row(
         &path,
+        "usage_list",
         &usage_list_body(LOGIN, json!({ "R_USAGE": usage_list_entry() })),
     );
     let saved = lookup("OctoCat/Usage-Demo")
@@ -695,8 +663,9 @@ fn usage_list_returns_the_saved_list_only_to_its_sign_in() {
         "no list is saved for another repository"
     );
 
-    write_json(
+    write_row(
         &path,
+        "usage_list",
         &usage_list_body("hubot", json!({ "R_USAGE": usage_list_entry() })),
     );
     assert!(
@@ -719,8 +688,9 @@ fn usage_list_returns_the_saved_list_only_to_its_sign_in() {
         ]
     );
 
-    write_json(
+    write_row(
         &path,
+        "usage_list",
         &usage_list_body(LOGIN, json!({ "R_USAGE": usage_list_entry() })),
     );
     disconnect_impl(&state, None);
@@ -823,8 +793,11 @@ fn usage_list_never_returns_a_file_it_cannot_read() {
     ];
     let capture = ThreadLogCapture::start();
     for (label, bytes) in &hostile {
-        std::fs::write(&path, bytes).unwrap();
-        assert!(usage_list::load_usage_list(&path).is_err(), "{label}");
+        seed_cache_rows(&path, &[("usage_list", bytes)]);
+        assert!(
+            matches!(usage_list::load_usage_list(&path), Err(SavedIssue::Corrupt)),
+            "{label}"
+        );
         assert!(
             usage_saved_impl(&state, Some(&path), "octocat/usage-demo")
                 .unwrap()
@@ -835,21 +808,27 @@ fn usage_list_never_returns_a_file_it_cannot_read() {
     std::fs::remove_file(&path).unwrap();
     std::fs::create_dir(&path).unwrap();
     assert!(
-        usage_list::load_usage_list(&path).is_err(),
+        matches!(
+            usage_list::load_usage_list(&path),
+            Err(SavedIssue::Unreadable)
+        ),
         "a directory at the path"
     );
-    assert!(usage_saved_impl(&state, Some(&path), "octocat/usage-demo")
-        .unwrap()
-        .is_none());
+    assert_eq!(
+        usage_saved_impl(&state, Some(&path), "octocat/usage-demo").unwrap_err(),
+        GithubFailure::SavedDataUnreadable
+    );
+    let mut expected = vec!["github usage list: lookup=corrupt"; hostile.len()];
+    expected.push("github usage list: lookup=unreadable");
     assert_eq!(
         usage_list_lines(&capture),
-        vec!["github usage list: lookup=corrupt"; hostile.len() + 1],
-        "each is logged as corrupt"
+        expected,
+        "each payload is logged as corrupt, and the directory as unreadable"
     );
 
     // The list those are edited from is returned.
     std::fs::remove_dir(&path).unwrap();
-    write_json(&path, &valid);
+    write_row(&path, "usage_list", &valid);
     assert!(usage_saved_impl(&state, Some(&path), "octocat/usage-demo")
         .unwrap()
         .is_some());
@@ -863,7 +842,7 @@ fn usage_list_refuses_a_pull_request_with_an_unknown_key() {
     let capture = ThreadLogCapture::start();
     let valid = usage_list_body(LOGIN, json!({ "R_USAGE": usage_list_entry() }));
 
-    write_json(&path, &valid);
+    write_row(&path, "usage_list", &valid);
     assert!(
         usage_saved_impl(&state, Some(&path), "octocat/usage-demo")
             .unwrap()
@@ -873,23 +852,23 @@ fn usage_list_refuses_a_pull_request_with_an_unknown_key() {
 
     let mut planted = valid.clone();
     planted["repositories"]["R_USAGE"]["pull_requests"][0]["planted"] = json!("x");
-    write_json(&path, &planted);
+    write_row(&path, "usage_list", &planted);
     assert!(
         usage_saved_impl(&state, Some(&path), "octocat/usage-demo")
             .unwrap()
             .is_none(),
-        "a pull request entry outside the saved shape makes the whole file corrupt"
+        "a pull request entry outside the saved shape makes the whole payload corrupt"
     );
 
     let mut planted = valid.clone();
     planted["repositories"]["R_USAGE"]["pull_requests"][0]["headRepository"]["planted"] =
         json!("x");
-    write_json(&path, &planted);
+    write_row(&path, "usage_list", &planted);
     assert!(
         usage_saved_impl(&state, Some(&path), "octocat/usage-demo")
             .unwrap()
             .is_none(),
-        "a head repository outside the saved shape makes the whole file corrupt"
+        "a head repository outside the saved shape makes the whole payload corrupt"
     );
     assert_eq!(
         usage_list_lines(&capture),
@@ -902,7 +881,7 @@ fn usage_list_refuses_a_pull_request_with_an_unknown_key() {
 }
 
 // With no session, a saved sign-in the start could not check, or none at all, still shows the list
-// under the login the file was saved by; one GitHub ended or Disconnect forgot does not.
+// under the login the list was saved by; one GitHub ended or Disconnect forgot does not.
 #[test]
 fn usage_list_answers_without_a_session_while_the_saved_sign_in_is_offline() {
     let tmp = TempDir::new("usage-list-no-session");
@@ -914,8 +893,9 @@ fn usage_list_answers_without_a_session_while_the_saved_sign_in_is_offline() {
         usage_saved_impl(&state, Some(&path), "octocat/usage-demo")
     };
 
-    write_json(
+    write_row(
         &path,
+        "usage_list",
         &usage_list_body("hubot", json!({ "R_USAGE": usage_list_entry() })),
     );
     for saved in [
@@ -937,7 +917,7 @@ fn usage_list_answers_without_a_session_while_the_saved_sign_in_is_offline() {
                     "pullRequests": usage_list_pull_requests()
                 }
             }),
-            "{saved:?}: the list under the file's own login"
+            "{saved:?}: the list under its own login"
         );
     }
     for saved in [
@@ -953,10 +933,10 @@ fn usage_list_answers_without_a_session_while_the_saved_sign_in_is_offline() {
         );
     }
 
-    std::fs::write(&path, b"{\"version\":1,").unwrap();
+    seed_cache_rows(&path, &[("usage_list", b"{\"version\":1,")]);
     assert!(
         without_session(SavedSignIn::Unchecked).unwrap().is_none(),
-        "a file that cannot be read is never returned"
+        "a corrupt list is never returned"
     );
     assert_eq!(
         usage_list_lines(&capture),
@@ -978,23 +958,24 @@ fn usage_list_save_merges_under_one_sign_in_owner_only() {
         usage_list::write_usage_list(&path, LOGIN, &read, None, SAVED_FULL_READ_MS).unwrap()
     };
 
-    assert!(save("New work"), "a first save, with no file");
+    assert!(save("New work"), "a first save, with no database");
     assert_eq!(
-        read_json(&path),
+        read_row(&path, "usage_list"),
         usage_list_body(
             LOGIN,
             json!({ "R_USAGE": usage_list_read_entry("octocat/usage-demo", "New work") })
         )
     );
 
-    write_json(
+    write_row(
         &path,
+        "usage_list",
         &usage_list_body(LOGIN, json!({ "R_OTHER": usage_list_other_entry() })),
     );
     assert!(save("New work"));
     assert!(save("Renamed work"));
     assert_eq!(
-        read_json(&path),
+        read_row(&path, "usage_list"),
         usage_list_body(
             LOGIN,
             json!({
@@ -1005,13 +986,14 @@ fn usage_list_save_merges_under_one_sign_in_owner_only() {
         "another repository saved under this sign-in stays, and this one's entry is replaced"
     );
 
-    write_json(
+    write_row(
         &path,
+        "usage_list",
         &usage_list_body("hubot", json!({ "R_OTHER": usage_list_other_entry() })),
     );
     assert!(save("New work"));
     assert_eq!(
-        read_json(&path),
+        read_row(&path, "usage_list"),
         usage_list_body(
             LOGIN,
             json!({ "R_USAGE": usage_list_read_entry("octocat/usage-demo", "New work") })
@@ -1019,8 +1001,9 @@ fn usage_list_save_merges_under_one_sign_in_owner_only() {
         "a list saved under another sign-in is replaced whole"
     );
 
-    write_json(
+    write_row(
         &path,
+        "usage_list",
         &usage_list_body(
             LOGIN,
             json!({
@@ -1031,7 +1014,7 @@ fn usage_list_save_merges_under_one_sign_in_owner_only() {
     );
     assert!(save("New work"));
     assert_eq!(
-        read_json(&path),
+        read_row(&path, "usage_list"),
         usage_list_body(
             LOGIN,
             json!({
@@ -1041,24 +1024,6 @@ fn usage_list_save_merges_under_one_sign_in_owner_only() {
         ),
         "a repository saved under this name with another id is dropped"
     );
-
-    let temp = usage_list_temp_in(&tmp);
-    std::fs::write(&temp, b"left by a write that never finished").unwrap();
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let world_readable = || std::fs::Permissions::from_mode(0o644);
-        std::fs::set_permissions(&temp, world_readable()).unwrap();
-        std::fs::set_permissions(&path, world_readable()).unwrap();
-    }
-    assert!(save("New work"));
-    assert!(!temp.exists(), "the stale temp file is gone");
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let mode = std::fs::metadata(&path).unwrap().permissions().mode() & 0o777;
-        assert_eq!(mode, 0o600, "owner-only, whatever the stale files said");
-    }
 }
 
 #[tokio::test]
@@ -1076,18 +1041,18 @@ async fn usage_list_save_keeps_an_unreadable_file() {
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        let saved = serde_json::to_vec(&usage_list_body(
-            LOGIN,
-            json!({ "R_OTHER": usage_list_other_entry() }),
-        ))
-        .unwrap();
-        std::fs::write(&path, &saved).unwrap();
+        write_row(
+            &path,
+            "usage_list",
+            &usage_list_body(LOGIN, json!({ "R_OTHER": usage_list_other_entry() })),
+        );
+        let saved = std::fs::read(&path).unwrap();
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o000)).unwrap();
         let label = usage_list_store(&state, &path, &read).await;
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
         assert_eq!(
             label, "unwritable",
-            "a file that cannot be read is not replaced"
+            "a database that cannot be read is not written"
         );
         assert_eq!(std::fs::read(&path).unwrap(), saved, "and keeps its bytes");
     }
@@ -1102,7 +1067,11 @@ async fn usage_list_oversize_keeps_only_this_repository_or_nothing() {
     let seventeen = "x".repeat(17 * MIB);
     let mut other = usage_list_other_entry();
     other["pull_requests"][0]["title"] = json!(seventeen);
-    write_json(&path, &usage_list_body(LOGIN, json!({ "R_OTHER": other })));
+    write_row(
+        &path,
+        "usage_list",
+        &usage_list_body(LOGIN, json!({ "R_OTHER": other })),
+    );
     assert!(
         matches!(usage_list::load_usage_list(&path), Ok(Some(_))),
         "a 17 MiB list is under the limit"
@@ -1111,7 +1080,7 @@ async fn usage_list_oversize_keeps_only_this_repository_or_nothing() {
     let read = usage_list_read("R_USAGE", "octocat/usage-demo", &seventeen);
     assert_eq!(usage_list_store(&state, &path, &read).await, "written");
     assert_eq!(
-        read_json(&path),
+        read_row(&path, "usage_list"),
         usage_list_body(
             LOGIN,
             json!({ "R_USAGE": usage_list_read_entry("octocat/usage-demo", &seventeen) })
@@ -1119,12 +1088,10 @@ async fn usage_list_oversize_keeps_only_this_repository_or_nothing() {
         "two 17 MiB lists are over the limit together, so only this repository's is kept"
     );
 
-    let temp = usage_list_temp_in(&tmp);
-    std::fs::write(&temp, b"left by a write that never finished").unwrap();
     let read = usage_list_read("R_USAGE", "octocat/usage-demo", &"x".repeat(33 * MIB));
     assert_eq!(usage_list_store(&state, &path, &read).await, "oversize");
     assert!(
-        !path.exists() && !temp.exists(),
+        cache_row(&path, "usage_list").is_none(),
         "a list over the limit alone saves nothing and leaves no older list behind"
     );
 }
@@ -1149,7 +1116,7 @@ async fn usage_list_a_completed_read_saves_the_list() {
     .expect("the pull requests load");
     let (latest, after) = (github_now(), u64::try_from(now_ms()).unwrap());
 
-    let mut saved = read_json(&path);
+    let mut saved = read_row(&path, "usage_list");
     let entry = saved["repositories"]["R_USAGE"].as_object_mut().unwrap();
     let read_at = entry.remove("read_at").unwrap();
     let full_read_ms = entry.remove("full_read_ms").unwrap();
@@ -1220,15 +1187,19 @@ async fn usage_list_save_after_disconnect_supersede_or_cancel_writes_nothing() {
 
     let state = connected_session();
     let ctx = begun(&native_client, &server.base, &state).await;
-    write_json(
+    write_row(
         &path,
+        "usage_list",
         &usage_list_body(LOGIN, json!({ "R_OTHER": usage_list_other_entry() })),
     );
     disconnect_impl(&state, Some(&tmp.0));
-    assert!(!path.exists(), "Disconnect deletes the saved list");
+    assert!(
+        cache_row(&path, "usage_list").is_none(),
+        "Disconnect clears the saved list"
+    );
     assert_eq!(store(&ctx), "not-current");
     assert!(
-        !path.exists(),
+        cache_row(&path, "usage_list").is_none(),
         "and a read that finished before it saves none of its own"
     );
 
@@ -1236,19 +1207,25 @@ async fn usage_list_save_after_disconnect_supersede_or_cancel_writes_nothing() {
     let ctx = begun(&native_client, &server.base, &state).await;
     start_project_pull(&state);
     assert_eq!(store(&ctx), "not-current");
-    assert!(!path.exists(), "a newer read superseded it");
+    assert!(
+        cache_row(&path, "usage_list").is_none(),
+        "a newer read superseded it"
+    );
 
     let state = connected_session();
     let ctx = begun(&native_client, &server.base, &state).await;
     cancel_project_pull(&state);
     assert_eq!(store(&ctx), "not-current");
-    assert!(!path.exists(), "the read was cancelled");
+    assert!(
+        cache_row(&path, "usage_list").is_none(),
+        "the read was cancelled"
+    );
 
     let state = connected_session();
     let ctx = begun(&native_client, &server.base, &state).await;
     assert_eq!(store(&ctx), "written");
     assert_eq!(
-        read_json(&path),
+        read_row(&path, "usage_list"),
         usage_list_body(
             LOGIN,
             json!({ "R_USAGE": usage_list_read_entry("octocat/usage-demo", "New work") })
@@ -1296,7 +1273,7 @@ async fn usage_pull_requests_repeat_read_fetches_only_what_changed() {
     let (first, raw) = usage_read_against(&path, usage_pull_request_answers(&fixture)).await;
     first.expect("the first load reads every pull request");
     assert_eq!(raw.len(), 5, "inventory, metadata, the probe and two pages");
-    let saved = read_json(&path);
+    let saved = read_row(&path, "usage_list");
     assert_eq!(
         saved["repositories"]["R_USAGE"]["high_water"], "2026-09-05T10:00:00Z",
         "the probe's newest change"
@@ -1320,7 +1297,7 @@ async fn usage_pull_requests_repeat_read_fetches_only_what_changed() {
             {"id":"PR_NEW","number":45,"title":"New work","state":"OPEN","isDraft":false,"createdAt":"2026-09-08T10:00:00Z","closedAt":null,"mergedAt":null,"headRefName":"job/8","headRepository":{"id":"R_USAGE","nameWithOwner":"octocat/usage-demo"}}
         ])
     );
-    let saved = read_json(&path);
+    let saved = read_row(&path, "usage_list");
     assert_eq!(
         saved["repositories"]["R_USAGE"]["high_water"],
         "2026-09-08T10:00:00Z"
@@ -1442,14 +1419,14 @@ async fn usage_pull_requests_fall_back_to_a_full_read() {
             probe(&|_| {}),
         ),
         (
-            "the file cannot be read",
+            "the list is corrupt",
             b"{\"version\":1,".to_vec(),
             probe(&|_| {}),
         ),
     ];
     let capture = ThreadLogCapture::start();
     for (label, bytes, probe) in &cases {
-        std::fs::write(&path, bytes).unwrap();
+        seed_cache_rows(&path, &[("usage_list", bytes)]);
         let mut answers = usage_pull_request_answers(&fixture);
         answers[2] = json_response(200, probe);
         let (read, raw) = usage_read_against(&path, answers).await;
@@ -1510,4 +1487,212 @@ async fn a_usage_read_without_a_live_credential_asks_nothing() {
         "a Usage read with no live credential asks GitHub nothing"
     );
     assert!(!path.exists(), "a refused read saves no list");
+}
+
+// ---- The database both GitHub caches share ----------------------------------------------------
+
+// What the lookup of octocat/usage-demo answers the page, a failure as its JSON.
+fn saved_answer(state: &GithubSession, path: &Path) -> Result<Value, Value> {
+    usage_saved_impl(state, Some(path), "octocat/usage-demo")
+        .map(|saved| serde_json::to_value(saved).unwrap())
+        .map_err(|failure| serde_json::to_value(failure).unwrap())
+}
+
+// octocat/usage-demo saved under LOGIN, as the payload holds it.
+fn usage_list_payload() -> Vec<u8> {
+    serde_json::to_vec(&usage_list_body(
+        LOGIN,
+        json!({ "R_USAGE": usage_list_entry() }),
+    ))
+    .unwrap()
+}
+
+// Mutation: drop the WAL pragma.
+#[tokio::test]
+async fn both_caches_share_one_wal_database_and_write_no_json() {
+    let tmp = TempDir::new("desktop-db-both");
+    let path = desktop_db_in(&tmp);
+    let read = usage_list_read("R_USAGE", "octocat/usage-demo", "New work");
+    assert_eq!(
+        usage_list_store(&connected_session(), &path, &read).await,
+        "written"
+    );
+    let permissions = CiPermissions::Read {
+        checks_missing: vec![],
+        actions_missing: vec![],
+        statuses_missing: vec![],
+    };
+    let mut verdicts = cache::CiCache::new(cache::ci_fingerprint(LOGIN, &permissions).unwrap());
+    verdicts.settle(
+        "PR_73",
+        "2026-08-10T15:40:00Z",
+        &CiEvidence::Counted {
+            failed_heads: 1,
+            green: true,
+        },
+        SAVED_FULL_READ_MS,
+    );
+    assert!(cache::write_ci_cache(&path, verdicts).is_ok());
+
+    let payload = |name: &str| -> Value {
+        let bytes = cache_row(&path, name).unwrap_or_else(|| panic!("no {name} row"));
+        serde_json::from_slice(&bytes).unwrap()
+    };
+    assert_eq!(payload("usage_list")["login"], LOGIN);
+    assert_eq!(payload("ci")["fingerprint"]["login"], LOGIN);
+    let conn = Connection::open(&path).unwrap();
+    let journal: String = conn
+        .pragma_query_value(None, "journal_mode", |row| row.get(0))
+        .unwrap();
+    assert_eq!(journal, "wal");
+    let version: i64 = conn
+        .pragma_query_value(None, "user_version", |row| row.get(0))
+        .unwrap();
+    assert_eq!(version, 1);
+    for name in [
+        "github-ci-cache.json",
+        "github-usage-pull-request-list.json",
+    ] {
+        assert!(!tmp.0.join(name).exists(), "{name} is not written");
+    }
+}
+
+// Mutations: give only a newly created database mode 0644; give an existing one 0600.
+#[cfg(unix)]
+#[test]
+fn new_database_files_are_owner_only_and_an_existing_mode_is_kept() {
+    use std::os::unix::fs::PermissionsExt;
+    let save = |path: &Path, title: &str| {
+        let read = usage_list_read("R_USAGE", "octocat/usage-demo", title);
+        assert!(matches!(
+            usage_list::write_usage_list(path, LOGIN, &read, None, SAVED_FULL_READ_MS),
+            Ok(true)
+        ));
+    };
+    let mode = |path: &Path| std::fs::metadata(path).unwrap().permissions().mode() & 0o777;
+
+    let tmp = TempDir::new("desktop-db-mode");
+    let path = desktop_db_in(&tmp);
+    save(&path, "New work");
+    assert!(cache_row(&path, "usage_list").is_some());
+
+    // A reader that stays open keeps the -wal and -shm files in place after the save closes.
+    let reader = Connection::open(&path).unwrap();
+    reader.execute_batch("BEGIN").unwrap();
+    let rows: i64 = reader
+        .query_row("SELECT count(*) FROM github_cache", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(rows, 1);
+    save(&path, "Renamed work");
+    for name in [
+        "desktop.sqlite3",
+        "desktop.sqlite3-wal",
+        "desktop.sqlite3-shm",
+    ] {
+        let file = tmp.0.join(name);
+        assert!(file.exists(), "{name} exists while a reader is open");
+        assert_eq!(mode(&file), 0o600, "{name} is owner-only");
+    }
+
+    let tmp = TempDir::new("desktop-db-kept-mode");
+    let path = desktop_db_in(&tmp);
+    seed_cache_rows(&path, &[("usage_list", &usage_list_payload())]);
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).unwrap();
+    save(&path, "New work");
+    assert_eq!(mode(&path), 0o644, "an existing database keeps its mode");
+}
+
+// Mutation: answer a busy database as no saved list.
+#[test]
+fn a_busy_database_is_reported_and_never_an_empty_list() {
+    let tmp = TempDir::new("desktop-db-busy");
+    let path = desktop_db_in(&tmp);
+    seed_cache_rows(&path, &[("usage_list", &usage_list_payload())]);
+    let unchecked = || {
+        let state = GithubSession::default();
+        lock_field(&state.cell).saved = SavedSignIn::Unchecked;
+        state
+    };
+
+    // In exclusive locking mode the lock a write takes is kept until the connection closes.
+    let holder = Connection::open(&path).unwrap();
+    holder
+        .pragma_update(None, "locking_mode", "EXCLUSIVE")
+        .unwrap();
+    holder
+        .execute("UPDATE github_cache SET payload = payload", [])
+        .unwrap();
+    let busy = Err(json!({ "kind": "saved-data-busy" }));
+    let signed_in = connected_session();
+    assert_eq!(saved_answer(&signed_in, &path), busy, "signed in");
+    assert_eq!(saved_answer(&unchecked(), &path), busy, "with no session");
+    assert_eq!(
+        disconnect_impl(&signed_in, Some(&tmp.0)),
+        ["database_busy"],
+        "Disconnect names the rows it could not clear"
+    );
+
+    drop(holder);
+    for (label, state) in [
+        ("signed in", connected_session()),
+        ("with no session", unchecked()),
+    ] {
+        let saved = saved_answer(&state, &path)
+            .unwrap_or_else(|e| panic!("{label}: refused {e} once the holder closed"));
+        assert_eq!(
+            saved["read"]["pullRequests"],
+            usage_list_pull_requests(),
+            "{label}: the list is still there once the holder closed"
+        );
+    }
+}
+
+// Mutations: remove the version check; ask for WAL before it.
+#[test]
+fn an_unreadable_or_newer_database_is_reported_and_kept() {
+    let garbage = TempDir::new("desktop-db-garbage");
+    std::fs::write(
+        desktop_db_in(&garbage),
+        "not a database, and not a list ".repeat(64),
+    )
+    .unwrap();
+
+    let newer = TempDir::new("desktop-db-newer");
+    let conn = Connection::open(desktop_db_in(&newer)).unwrap();
+    conn.execute_batch(GITHUB_CACHE_SCHEMA).unwrap();
+    conn.execute(
+        "INSERT INTO github_cache(name, payload) VALUES ('usage_list', ?1)",
+        [usage_list_payload()],
+    )
+    .unwrap();
+    conn.pragma_update(None, "user_version", 2).unwrap();
+    conn.close().unwrap();
+
+    for (label, tmp) in [("garbage", garbage), ("version 2", newer)] {
+        let path = desktop_db_in(&tmp);
+        let before = std::fs::read(&path).unwrap();
+        let state = connected_session();
+        assert_eq!(
+            saved_answer(&state, &path),
+            Err(json!({ "kind": "saved-data-unreadable" })),
+            "{label}"
+        );
+        assert_eq!(
+            disconnect_impl(&state, Some(&tmp.0)),
+            ["database_unreadable"],
+            "{label}"
+        );
+        assert!(
+            std::fs::read(&path).unwrap() == before,
+            "{label}: the file keeps its bytes"
+        );
+    }
+}
+
+// /dev/null never blocks, so a missing check shows as an empty file, not a hang. Mutation: drop
+// the regular-file check.
+#[cfg(unix)]
+#[test]
+fn a_legacy_path_that_is_not_a_regular_file_is_not_read() {
+    assert!(crate::github::saved_file::read_bounded(Path::new("/dev/null"), 1024).is_err());
 }

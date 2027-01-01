@@ -64,6 +64,7 @@ fn deletes_the_store_with_its_wal_and_shm_and_the_spool_and_keeps_every_other_fi
         "usage.jsonl.tmp",
         "usage-migrated.json.tmp",
         "github-usage-pull-request-list.json",
+        "desktop.sqlite3",
         "notes.txt",
     ] {
         fs::write(data.join(name), name).unwrap();

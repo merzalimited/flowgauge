@@ -73,7 +73,7 @@ Install **Flowgauge Desktop** on the GitHub organisation (required for Projects)
   2. A size check runs first; issue loads across the selected repositories cap at 100 GitHub requests with 50 in reserve (see [the GitHub connection](PRIVACY.md#the-github-connection-desktop-app) for PR review and deployment read limits).
   3. Repository loads read all filed issues without board columns or stage history, so stage metrics (**Cycle Time**, **Wait Time**, **Active Time**, **Flow Efficiency**, **Work Item Age**, Cumulative Flow Diagram) show as unavailable while **Lead Time**, **Throughput**, PR reviews, deployments, and CI signals work ([Cycle Time availability](METRICS.md#cycle-time-availability), [Engineering flow](METRICS.md#engineering-flow)).
 
-Successful loads save offline copies under **Boards**. **Disconnect** removes the local token, offline copies, CI cache, and cached Usage PR list; revoke upstream in `GitHub Settings → Applications → Authorized GitHub Apps` ([the GitHub connection](PRIVACY.md#the-github-connection-desktop-app)).
+Successful loads save offline copies under **Boards**. **Disconnect** removes the local token and offline copies, and tries to clear the CI cache and cached Usage PR list; revoke upstream in `GitHub Settings → Applications → Authorized GitHub Apps` ([the GitHub connection](PRIVACY.md#the-github-connection-desktop-app)).
 
 ### Troubleshooting GitHub connections
 

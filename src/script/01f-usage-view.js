@@ -1011,6 +1011,9 @@ function usageSameInstallation(read, choice) {
   return read.repository.id === choice.id && read.repository.installationId === choice.installationId;
 }
 
+// The saved list lookup's failures that say the database on this device could not be opened.
+const USAGE_SAVED_DATA_KINDS = /** @type {ReadonlySet<unknown>} */ (new Set(['saved-data-busy', 'saved-data-unreadable']));
+
 /** @param {'manual'|'choice'|'automatic'} [origin] */
 async function usageLoadPullRequests(origin = 'manual') {
   const fromChoice = origin === 'choice';
@@ -1059,9 +1062,16 @@ async function usageLoadPullRequests(origin = 'manual') {
     /** @type {unknown} */
     let saved = null;
     let listed = false;
+    let savedFailure = '';
     try {
       // The saved list is held until the listing confirms this sign-in still sees the same repository through the same installation.
-      saved = fromChoice ? null : await /** @type {TauriInvoke} */ (tauriInvoke())('github_usage_saved_pull_requests', { repository: name });
+      // One that cannot be opened is no reason to stop: the read goes on without it, and names it only if GitHub fails too.
+      try {
+        saved = fromChoice ? null : await /** @type {TauriInvoke} */ (tauriInvoke())('github_usage_saved_pull_requests', { repository: name });
+      } catch (e) {
+        if (!USAGE_SAVED_DATA_KINDS.has(/** @type {LiveFailure|null|undefined} */ (e)?.kind)) throw e;
+        savedFailure = `${liveFailureText(GITHUB_ERRORS, e)} `;
+      }
       if (!current()) return;
       /** @type {UsageRepositoryChoice[]} */
       let choices = fromChoice ? [/** @type {UsageRepositoryChoice} */ (chosen)] : await request('github_repositories', { onProgress: makeLiveProgressChannel() });
@@ -1112,7 +1122,7 @@ async function usageLoadPullRequests(origin = 'manual') {
           read: confirmed ?? saved.read, error: usagePrOffline(saved.login) });
         return;
       }
-      const error = `PR matching unavailable. Retry. ${liveFailureText(GITHUB_ERRORS, e)}`;
+      const error = `PR matching unavailable. Retry. ${savedFailure}${liveFailureText(GITHUB_ERRORS, e)}`;
       if (liveSignedOut(e)) githubPaintIdle();
       Object.assign(load, { status: 'unavailable', offline: false, error, read: null });
       if (confirmed) usageWithdrawRead();

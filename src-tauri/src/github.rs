@@ -32,6 +32,7 @@ mod changes;
 mod checks;
 mod ci;
 mod commands;
+pub(crate) mod desktop_db;
 mod engineering;
 mod estimate;
 mod failure;
@@ -58,6 +59,7 @@ use checks::{
     CiReader, CiRoute, CiStop, CiSubject, CiUpdate, GithubCiRetry, LimitClock, OnRateLimit,
     PullHead,
 };
+use desktop_db::SavedIssue;
 use engineering::{
     engineering_flow_fetch_impl, project_engineering_fetch_impl, EngineeringFlowRead,
 };
@@ -98,8 +100,9 @@ use usage::{
     usage_pull_requests_impl, usage_saved_impl, UsagePullRequestRead, UsageSavedPullRequests,
 };
 
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Instant;
 
 use serde::{Deserialize, Serialize};
@@ -142,6 +145,10 @@ pub struct GithubSession {
     // The secure store and restore block, set once at start-up in the desktop app; None leaves the
     // sign-in for this run only.
     persistence: Mutex<Option<Arc<GithubPersistence>>>,
+    // The database both at-rest caches live in, set once at start-up in the desktop app even when it
+    // could not be opened then; a sign-in clears what another login saved there. Unset, it clears
+    // nothing.
+    saved_data: OnceLock<PathBuf>,
     // Whether this process has tried to restore the saved sign-in; held across the attempt so the
     // first status read waits for it.
     restore: tokio::sync::Mutex<bool>,
@@ -287,12 +294,12 @@ fn safe_positive(value: &Value) -> Option<u64> {
     value.as_u64().filter(|n| *n > 0 && *n <= JS_SAFE_INTEGER)
 }
 
-// What the at-rest cache did for one read: how many verdicts it supplied, and whether the file was
-// ignored as corrupt or could not be written.
+// What the at-rest cache did for one read: how many verdicts it supplied, why the saved ones could
+// not be used, and whether a save failed.
 #[derive(Default)]
 struct CiCacheNote {
     cached: u32,
-    corrupt: bool,
+    load: Option<SavedIssue>,
     unwritable: bool,
 }
 

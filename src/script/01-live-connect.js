@@ -2324,6 +2324,9 @@ const GITHUB_ERRORS = {
     }],
     ['query-error', 'GitHub reported an error while running the request. Try again in a few minutes.'],
     ['bad-page', 'GitHub sent an incomplete answer: details Flowgauge needs were missing or inconsistent. Try again; if it keeps happening, check for a Flowgauge update.'],
+    // The saved pull request list lookup's own kinds: the database on this device, not GitHub.
+    ['saved-data-busy', 'Another program is using the GitHub data saved on this device. Close any program that has desktop.sqlite3 open, then try again.'],
+    ['saved-data-unreadable', 'Flowgauge couldn’t open the GitHub data saved on this device. Update Flowgauge, check that the app’s data folder is writable and its disk has space, then try again.'],
   ])),
   floor: 'Couldn’t reach GitHub. Check your connection and try again.',
 };
@@ -2467,7 +2470,7 @@ async function githubRetrySavedSignIn() {
   if (flow !== state.githubSignInGeneration) return 'superseded';
   if (status === null) return 'declined';
   if (status.connected && status.login) {
-    githubPaintConnected(status.login, status.saved, status.userId);
+    githubPaintSignedIn(status.login, status);
     return 'signed-in';
   }
   githubRenderSaved(status.saved, false);
@@ -2582,6 +2585,15 @@ function githubPaintConnected(login, saved, userId) {
   if (state.usage.open && document.getElementById('usagePrLoad')) usagePaintPrStatus();
 }
 
+// Paint a sign-in Rust has just installed or still holds, and say so when it could not clear what another account saved.
+/** @param {string} login @param {Pick<GithubConnected, 'saved'|'userId'|'savedDataKept'>} answer */
+function githubPaintSignedIn(login, answer) {
+  githubPaintConnected(login, answer.saved, answer.userId);
+  if (answer.savedDataKept) {
+    showError('Could not clear CI results and pull requests another GitHub account may have saved on this device. Any left stay hidden while you are signed in; Disconnect tries to delete them.');
+  }
+}
+
 async function githubConnect() {
   const invoke = tauriInvoke();
   if (!invoke) return;
@@ -2629,7 +2641,7 @@ async function githubConnect() {
   try {
     const c = await invoke('github_device_wait');
     if (flow !== state.githubSignInGeneration) return;
-    githubPaintConnected(c.login, c.saved, c.userId);
+    githubPaintSignedIn(c.login, c);
     githubSetStatus('Connected.');
   } catch (e) {
     if (flow !== state.githubSignInGeneration) return;
@@ -2687,13 +2699,15 @@ async function githubCheck() {
 
 /** @type {Record<GithubUnremovedFile, string>} */
 const GITHUB_UNREMOVED_FILES = {
-  ci_cache: 'Could not delete the CI results saved on this device; you can delete github-ci-cache.json from the app’s data folder yourself.',
-  usage_list: 'Could not delete the pull request list saved on this device; you can delete github-usage-pull-request-list.json from the app’s data folder yourself.',
+  ci_cache: 'Could not delete the CI results file an earlier version left on this device. “Clearing your data” in Flowgauge’s privacy guide says how to remove saved data yourself.',
+  usage_list: 'Could not delete the pull request list file an earlier version left on this device. “Clearing your data” in Flowgauge’s privacy guide says how to remove saved data yourself.',
+  database_busy: 'Could not clear the CI results and pull request list saved on this device, because another program is using them. Close any program that has desktop.sqlite3 open.',
+  database_unreadable: 'Could not clear the CI results and pull request list saved on this device, because Flowgauge couldn’t open them. “Clearing your data” in Flowgauge’s privacy guide says how to remove saved data yourself.',
 };
 const GITHUB_UNREMOVED_UNREPORTED = 'Could not confirm that the CI results and pull request list saved on this device were deleted.';
 
-// Disconnect drops the sign-in in Rust and answers whether the saved sign-in is gone and which saved files it could
-// not delete; only a confirmed drop paints the card idle, and the notice states the saved answer (a failed clear
+// Disconnect drops the sign-in in Rust and answers whether the saved sign-in is gone and which saved data it could
+// not remove; only a confirmed drop paints the card idle, and the notice states the saved answer (a failed clear
 // carries a retry that runs Disconnect again). A rejection (the process did not answer) leaves the connected row up
 // and says so, never a false "Disconnected" over a sign-in still held. Whatever this device kept follows either
 // sentence, never replaces it.
@@ -4459,7 +4473,7 @@ async function rehydrateGithubSession(afterJira, onStart, startup) {
   onStart(start);
   if (!status) { githubShowNotice(null); return; }
   if (!(status.connected && status.login)) { githubRenderSaved(status.saved, false); githubNameRememberedChoices(); return; }
-  githubPaintConnected(status.login, status.saved, status.userId);
+  githubPaintSignedIn(status.login, status);
   const loadGeneration = state.loadGeneration;
   const githubLoadGeneration = state.githubLoad.generation;
   const accountKey = githubAccount(status.login).accountKey;

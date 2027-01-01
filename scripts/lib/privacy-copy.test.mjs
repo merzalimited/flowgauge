@@ -32,24 +32,24 @@ test('docs/PRIVACY.md carries the GitHub connection section and the revoke point
   contains(privacy, 'read-only: Projects, repos, PRs, CI, deployments; no Flowgauge server');
 });
 
-test('docs/PRIVACY.md discloses the saved CI verdict file, what it holds and what deletes it', () => {
+test('docs/PRIVACY.md discloses the saved CI verdicts, what they hold and what clears them', () => {
   const privacy = read('PRIVACY.md');
-  contains(privacy, '`github-ci-cache.json` (user-only perms on macOS/Linux) stores GitHub login, withholding logins (Checks/Actions/Commit statuses), and per merged PR: GitHub ID, merge time, verdict, and no-checks first-read time + ≥24h confirmation flag.');
+  contains(privacy, '`desktop.sqlite3` (created with user-only perms on macOS/Linux) stores GitHub login, withholding logins (Checks/Actions/Commit statuses), and per merged PR: GitHub ID, merge time, verdict, and no-checks first-read time + ≥24h confirmation flag.');
   contains(privacy, 'Verdicts save immediately (partial loads keep them), no-checks PRs re-check until a ≥24h read agrees, and entries accumulate across Projects/repos.');
-  contains(privacy, '**Disconnect** deletes it; another sign-in replaces it after saving a verdict or finishing CI; quitting/expiry keeps it.');
-  contains(privacy, '**Disconnect** (connect card or top GitHub chip) forgets the token and deletes CI cache, offline copies, remembered selections, and Usage PR lists');
+  contains(privacy, '**Disconnect** and signing in under another login try to clear it; quitting/expiry keeps it.');
+  contains(privacy, '**Disconnect** (connect card or top GitHub chip) forgets the token and tries to clear CI cache, offline copies, remembered selections, and Usage PR lists');
 });
 
 test('docs/PRIVACY.md discloses the saved Usage pull request list, what it holds and what deletes it', () => {
   const privacy = read('PRIVACY.md');
-  contains(privacy, '`github-usage-pull-request-list.json` (user-only perms on macOS/Linux)');
-  contains(privacy, 'Later loads show the saved list marked updating once GitHub confirms access via the same installation, fetching changes only (full refresh ≥24h); lost access hides it while reachable without deleting it.');
+  contains(privacy, '`desktop.sqlite3` (created with user-only perms on macOS/Linux)');
+  contains(privacy, 'Later loads show the saved list marked updating once GitHub confirms access via the same installation, fetching changes only when that list can be brought up to date (otherwise, or ≥24h after the last one, a full refresh); lost access hides it while reachable without deleting it.');
   contains(privacy, 'Opening Usage while disconnected shows the chosen repository\'s saved list the same way, read from this device with no GitHub request.');
   contains(privacy, 'Automatic refresh on opening Usage stays off until you turn it on once, and makes the same reads.');
   contains(privacy, 'Shown unconfirmed, marked offline with saved login, when unreachable or disconnected — except after **Disconnect** or startup renew/accept refusal until next start with no unfinished **Disconnect** (still shows after read/Check-sign-in revoked refusal, so pre-revocation lists or lists **Disconnect** failed to delete — with notice — show after restart).');
   contains(privacy, 'Reads granted repos, repo metadata (ID, name, installation, private/archived/Issues flags, default branch, read/change/full-read times), and PRs (ID, number, title, state, draft, opened/closed/merged dates, head branch, head repo ID/name) — never usage, tokens, or costs.');
-  contains(privacy, 'Signed in, another login\'s list never shows. Unparseable files replace on next save; unreadable files stay until **Disconnect**/manual delete (neither shown).');
-  contains(privacy, 'Another sign-in replaces on finished load; quitting/expiry keeps it.');
+  contains(privacy, 'Signed in, another login\'s list never shows. Unparseable lists replace on next save; a busy or unreadable database is reported and kept (neither shown).');
+  contains(privacy, 'Signing in under another login tries to clear the list and says so if it cannot; quitting/expiry keeps it.');
 });
 
 // The published privacy page mirrors the modal: the desktop section names the coach conversation

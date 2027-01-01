@@ -88,14 +88,20 @@ test('A: after a restart with GitHub still connected, the last-loaded GitHub Pro
   await expect(fileStatus(next)).toContainText(PROJECT_TITLE);
 });
 
+// Mutation: call githubPaintConnected at the startup caller.
 test('B: after a restart, the last-loaded GitHub repository loads again from the installation it was loaded through', async ({ page }) => {
   await start(page, signedIn());
   await loadRepository(page);
   expect(await argsOf(page, 'github_repository_fetch')).toEqual([OTHER_REF]);
 
-  const next = await restart(page, signedIn());
+  const next = await restart(page, { ...signedIn(),
+    github_session_status: { ok: { connected: true, login: GITHUB_LOGIN, saved: 'remembered', savedDataKept: true } } });
   await expect.poll(() => argsOf(next, 'github_repository_fetch'), { timeout: 10_000 }).toEqual([OTHER_REF]);
   await expect(fileStatus(next)).toContainText(REPOSITORY_NAME);
+  // The restored sign-in could not clear another login's rows, and the page says so over the loaded repository.
+  const banner = next.getByRole('alert').locator('.error-banner-message');
+  await expect(banner).toBeVisible();
+  await expect(banner).toHaveText('Could not clear CI results and pull requests another GitHub account may have saved on this device. Any left stay hidden while you are signed in; Disconnect tries to delete them.');
 });
 
 test('C: after a restart with Jira still connected, the last-loaded Jira board loads again', async ({ page }) => {

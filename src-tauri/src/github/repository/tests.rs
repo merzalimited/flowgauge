@@ -5,21 +5,21 @@ use crate::github::project::cancel_project_pull;
 use crate::github::sign_in::{commit_if_current, disconnect_impl, Session};
 use crate::github::test_support::{
     aggregate_answers, aggregate_member_answers, aggregate_rate_answer, aggregate_refs,
-    budget_exhausted, ci_cache_body, ci_cache_in, ci_kind, client, commits, connected_session,
-    counted, every_grant, finish_repository_merged, github_read_lines, installations_body,
-    installations_line, json_response_with_header, member_reviews, more, no_check_runs,
-    no_statuses, ok, other_entry, pending_ids, queued_http_server, rate_limited, read_count,
-    read_field, read_json, read_keys, read_members, replace_quality_limits, repository_fixture,
-    repository_inventory_answers, repository_issue_answers, repository_read_and_merged,
-    request_body, request_line, request_lines, rest_ci_reads, runs, selected_repository_answers,
-    serve_in_order, with_aggregate_budget, with_entry, write_json, HeldServer, LOGIN, OID_110,
-    READ_LINE_KEYS, RESET, RESET_S, TOKEN,
+    budget_exhausted, cache_row, ci_cache_body, ci_cache_in, ci_kind, client, commits,
+    connected_session, counted, every_grant, finish_repository_merged, github_read_lines,
+    installations_body, installations_line, json_response_with_header, member_reviews, more,
+    no_check_runs, no_statuses, ok, other_entry, pending_ids, queued_http_server, rate_limited,
+    read_count, read_field, read_keys, read_members, read_row, replace_quality_limits,
+    repository_fixture, repository_inventory_answers, repository_issue_answers,
+    repository_read_and_merged, request_body, request_line, request_lines, rest_ci_reads, runs,
+    seed_cache_rows, selected_repository_answers, serve_in_order, with_aggregate_budget,
+    with_entry, write_row, HeldServer, LOGIN, OID_110, READ_LINE_KEYS, RESET, RESET_S, TOKEN,
 };
 use crate::github::test_support::{
     no_limit_wait, pr502_runs_answer, record_wait, repository_ci_routes,
     repository_ci_routes_answering_runs_502, HeldWait, PR502_RUNS,
 };
-use crate::github::{cache, github_instant, start_project_pull, CLOSING_PRS_READ};
+use crate::github::{github_instant, start_project_pull, CLOSING_PRS_READ};
 use crate::test_support::{
     json_response, scripted_http_server_in_turn, ScriptedServer, TempDir, ThreadLogCapture,
 };
@@ -2597,7 +2597,7 @@ async fn repository_ci_read_keeps_the_combined_budget_and_reports_its_limits() {
     assert!(lock_field(&state.repository_ci_pending).is_none());
 }
 
-// The two merged pull requests of the repository fixture as the cache file holds them once
+// The two merged pull requests of the repository fixture as the payload holds them once
 // their verdicts are read.
 fn pr502_entry() -> Value {
     json!({
@@ -2672,8 +2672,9 @@ async fn a_second_repository_load_sends_no_ci_request_and_gives_the_same_results
     let fixture = repository_fixture();
     let tmp = TempDir::new("ci-cache-repository-second-load");
     let path = ci_cache_in(&tmp);
-    write_json(
+    write_row(
         &path,
+        "ci",
         &ci_cache_body(LOGIN, &[], json!({ "PR_other": other_entry() })),
     );
     let state = connected_session();
@@ -2728,7 +2729,7 @@ async fn a_second_repository_load_sends_no_ci_request_and_gives_the_same_results
         repository_ci_answer()
     );
     assert_eq!(
-        read_json(&path),
+        read_row(&path, "ci"),
         ci_cache_body(
             LOGIN,
             &[],
@@ -2761,12 +2762,12 @@ async fn a_repository_load_stopped_partway_continues_from_what_it_saved() {
     .await;
     assert_eq!(stopped.err(), Some(GithubFailure::Cancelled));
     assert_eq!(
-        read_json(&path),
+        read_row(&path, "ci"),
         ci_cache_body(LOGIN, &[], json!({ "PR_502": pr502_entry() })),
         "the verdict read before the stop is kept, and the one after it is not read"
     );
 
-    // The next load answers #502 from the file and reads #501 alone.
+    // The next load answers #502 from the cache and reads #501 alone.
     let mut rest = answers[..9].to_vec();
     rest.extend_from_slice(&answers[12..15]);
     let second = queued_http_server(rest);
@@ -2789,13 +2790,13 @@ async fn a_repository_load_stopped_partway_continues_from_what_it_saved() {
         repository_ci_answer()
     );
     assert_eq!(
-        read_json(&path),
+        read_row(&path, "ci"),
         ci_cache_body(LOGIN, &[], repository_ci_entries())
     );
 
     // A Disconnect during the read deletes what it saved, and nothing after it writes again.
     let disconnected_folder = tmp.0.join("disconnected");
-    let disconnected = disconnected_folder.join(cache::CI_CACHE_FILE);
+    let disconnected = disconnected_folder.join("desktop.sqlite3");
     let state = connected_session();
     let server = queued_http_server(answers);
     read_repository_owing_ci(&server.base, &state).await;
@@ -2813,13 +2814,13 @@ async fn a_repository_load_stopped_partway_continues_from_what_it_saved() {
     .await;
     assert!(read.is_err(), "a disconnected load hands the page nothing");
     assert!(
-        !disconnected.exists(),
-        "Disconnect deleted the file and nothing wrote it again"
+        cache_row(&disconnected, "ci").is_none(),
+        "Disconnect cleared the row and nothing wrote it again"
     );
 }
 
 // The combined budget's reserve is spent before the CI read starts, with the fixture's two
-// members reading one installation that withholds the Actions read. `saved` is the file the
+// members reading one installation that withholds the Actions read. `saved` is the payload the
 // read finds.
 async fn budget_stopped_repository_ci(
     path: &Path,
@@ -2829,7 +2830,7 @@ async fn budget_stopped_repository_ci(
     Vec<Value>,
     usize,
 ) {
-    write_json(path, &ci_cache_body(LOGIN, &["octo-team"], saved));
+    write_row(path, "ci", &ci_cache_body(LOGIN, &["octo-team"], saved));
     let (mut answers, first_ci) = ci_order_answers();
     answers[first_ci - 1] =
         answers[first_ci - 1].replace("x-ratelimit-remaining: 500", "x-ratelimit-remaining: 49");
@@ -2916,7 +2917,7 @@ async fn a_repository_load_notes_a_corrupt_or_unwritable_file_and_still_answers(
     let fixture = repository_fixture();
     let tmp = TempDir::new("ci-cache-repository-file");
     let path = ci_cache_in(&tmp);
-    std::fs::write(&path, b"{ not the cache").unwrap();
+    seed_cache_rows(&path, &[("ci", b"{ not the cache")]);
     let state = connected_session();
     let server = queued_http_server(repository_issue_answers(&fixture));
     read_repository_owing_ci(&server.base, &state).await;
@@ -2931,14 +2932,14 @@ async fn a_repository_load_notes_a_corrupt_or_unwritable_file_and_still_answers(
     .await;
     let detail = repository_ci_detail(&read);
     assert_eq!(
-        serde_json::to_value(read.expect("a corrupt file still answers")).unwrap(),
+        serde_json::to_value(read.expect("a corrupt payload still answers")).unwrap(),
         repository_ci_answer()
     );
-    assert_eq!(rest_ci_reads(&server), 6, "the file is ignored whole");
+    assert_eq!(rest_ci_reads(&server), 6, "the payload is ignored whole");
     assert_eq!(read_count(&detail, "ci_cached"), 0, "{detail}");
     assert_eq!(read_field(&detail, "ci_cache"), "corrupt", "{detail}");
     assert_eq!(
-        read_json(&path),
+        read_row(&path, "ci"),
         ci_cache_body(LOGIN, &[], repository_ci_entries()),
         "and replaced by the verdicts read"
     );
@@ -2946,7 +2947,7 @@ async fn a_repository_load_notes_a_corrupt_or_unwritable_file_and_still_answers(
     // A data folder that is a file cannot hold the cache, and nor can no folder at all.
     let blocker = tmp.0.join("blocker");
     std::fs::write(&blocker, b"").unwrap();
-    let blocked = blocker.join(cache::CI_CACHE_FILE);
+    let blocked = blocker.join("desktop.sqlite3");
     for ci_cache in [Some(blocked.as_path()), None] {
         let server = queued_http_server(repository_issue_answers(&fixture));
         let state = connected_session();
@@ -2960,6 +2961,11 @@ async fn a_repository_load_notes_a_corrupt_or_unwritable_file_and_still_answers(
             repository_ci_answer()
         );
         assert!(detail.contains("ci_cache=unwritable"), "{detail}");
+        assert_eq!(
+            detail.contains("ci_cache=unreadable"),
+            ci_cache.is_some(),
+            "{detail}"
+        );
     }
 }
 
@@ -4215,8 +4221,9 @@ async fn held_ci_read(
 async fn a_saved_later_verdict_is_handed_on_after_the_earlier_read() {
     let tmp = TempDir::new("ci-cache-repository-saved-later");
     let path = ci_cache_in(&tmp);
-    write_json(
+    write_row(
         &path,
+        "ci",
         &ci_cache_body(LOGIN, &[], json!({ "PR_501": pr501_entry() })),
     );
     let stage = queued_http_server(repository_issue_answers(&repository_fixture()));

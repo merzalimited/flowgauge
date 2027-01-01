@@ -1,3 +1,4 @@
+use super::desktop_db::{self, SavedIssue};
 use super::failure::DeviceFlowConfigReason;
 use super::project::cancel_project_pull;
 use super::requests::{
@@ -8,7 +9,7 @@ use super::saved_sign_in::{
     StoreWrite,
 };
 use super::{cache, saved_file, str_field, u64_field, usage_list, GithubFailure, GithubSession};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant, SystemTime};
 
@@ -72,6 +73,9 @@ pub(super) struct SessionCell {
     // Whether the last restore failed without GitHub answering it, or on a server error: the one
     // failure a retry may repeat.
     pub(super) restore_unreachable: bool,
+    // Whether the last install could not clear what another login may have saved on this device. Only
+    // an install writes it, so every read until the next one reports the same.
+    pub(super) saved_data_kept: bool,
 }
 
 impl EpochCell for SessionCell {
@@ -107,6 +111,8 @@ pub struct Connected {
     pub(super) login: String,
     user_id: Option<String>,
     pub(super) saved: SavedSignIn,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    saved_data_kept: bool,
 }
 
 #[derive(Serialize)]
@@ -116,6 +122,8 @@ pub struct SessionStatus {
     login: Option<String>,
     user_id: Option<String>,
     pub(super) saved: SavedSignIn,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    saved_data_kept: bool,
 }
 
 // The parsed device-code response, bounds applied.
@@ -358,7 +366,8 @@ fn install_if_current(
     if state.cancel.load(Ordering::SeqCst) {
         return Err(GithubFailure::Cancelled);
     }
-    install_in(&mut cell, persistence, mine, session)
+    let saved_data = state.saved_data.get().map(PathBuf::as_path);
+    install_in(&mut cell, persistence, saved_data, mine, session)
 }
 
 // The device wait's time source, so its pacing and deadline are testable without real time.
@@ -438,10 +447,12 @@ pub(super) async fn device_wait_impl(
                 if let Some(write) = install_if_current(state, pending.epoch, session)? {
                     settle_install(state, write).await?;
                 }
+                let cell = lock_field(&state.cell);
                 return Ok(Connected {
                     login,
                     user_id,
-                    saved: lock_field(&state.cell).saved,
+                    saved: cell.saved,
+                    saved_data_kept: cell.saved_data_kept,
                 });
             }
         }
@@ -462,6 +473,7 @@ pub(super) fn session_status_impl(state: &GithubSession) -> SessionStatus {
         login: g.current.as_ref().map(|s| s.login.clone()),
         user_id: g.current.as_ref().and_then(|s| s.user_id.clone()),
         saved: g.saved,
+        saved_data_kept: g.saved_data_kept,
     }
 }
 
@@ -522,6 +534,8 @@ fn settle_check(
                 login,
                 user_id,
                 saved: g.saved,
+                // A check installs nothing, so it has no clear to report.
+                saved_data_kept: false,
             })
         }
         Err(failure) => {
@@ -551,13 +565,14 @@ pub(super) fn cancel_impl(state: &GithubSession) {
 
 // The saved CI verdicts, the saved Usage pull request list and the owed pull requests go with the
 // credential, removed under the lock the fence on their writes holds, so a read settling now either
-// wrote before this or writes nothing. Both files are always attempted. It returns each file it
-// could not remove, which Disconnect logs and the page reports. With persistence configured the saved sign-in goes too: the
+// wrote before this or writes nothing. The files an earlier version kept the two in and their rows
+// in the database are always all attempted. It returns what it could not remove, which Disconnect
+// logs and the page reports. With persistence configured the saved sign-in goes too: the
 // restore block goes up in the same hold, and the verified delete runs here, on the caller's
 // thread, once everything else is cancelled; `saved` reports how far it got.
 pub(super) fn disconnect_impl(state: &GithubSession, data_dir: Option<&Path>) -> Vec<&'static str> {
     let persistence = lock_field(&state.persistence).clone();
-    let (cache_removed, list_removed, forget) = {
+    let (cache_removed, list_removed, cleared, forget) = {
         let mut cell = lock_field(&state.cell);
         drop_current(&mut cell);
         let forget = persistence.map(|persistence| forget_in(&mut cell, persistence));
@@ -567,13 +582,14 @@ pub(super) fn disconnect_impl(state: &GithubSession, data_dir: Option<&Path>) ->
         *lock_field(&state.project_merged_pending) = None;
         *lock_field(&state.project_ci_pending) = None;
         *lock_field(&state.project_engineering_pending) = None;
-        let (cache_removed, list_removed) = data_dir.map_or((true, true), |dir| {
+        let (cache_removed, list_removed, cleared) = data_dir.map_or((true, true, Ok(())), |dir| {
             (
-                saved_file::remove_with_temp(&dir.join(cache::CI_CACHE_FILE)),
-                saved_file::remove_with_temp(&dir.join(usage_list::USAGE_LIST_FILE)),
+                saved_file::remove_with_temp(&dir.join(cache::LEGACY_CI_CACHE_FILE)),
+                saved_file::remove_with_temp(&dir.join(usage_list::LEGACY_USAGE_LIST_FILE)),
+                desktop_db::clear_all(&dir.join(desktop_db::DB_FILE)),
             )
         });
-        (cache_removed, list_removed, forget)
+        (cache_removed, list_removed, cleared, forget)
     };
     *lock_field(&state.pending) = None;
     state.cancel.store(true, Ordering::SeqCst);
@@ -587,6 +603,11 @@ pub(super) fn disconnect_impl(state: &GithubSession, data_dir: Option<&Path>) ->
     }
     if !list_removed {
         unremoved.push("usage_list");
+    }
+    match cleared {
+        Ok(()) => {}
+        Err(SavedIssue::Busy) => unremoved.push("database_busy"),
+        Err(_) => unremoved.push("database_unreadable"),
     }
     unremoved
 }

@@ -56,6 +56,9 @@ const CHANGED = { err: { kind: 'usage-changed' } };
 const ioFailure = (error: string) => ({ err: { kind: 'io', error } });
 const ioText = (error: string) => `Flowgauge couldn’t read or write a file (${error}). Check that the folders are readable and try again.`;
 const readIoText = (error: string) => `Flowgauge couldn’t read the usage file (${error}). Check that the app’s data folder is readable, then try again.`;
+const SAVED_DATA_BUSY = 'Another program is using the GitHub data saved on this device. Close any program that has desktop.sqlite3 open, then try again.';
+const SAVED_DATA_UNREADABLE = 'Flowgauge couldn’t open the GitHub data saved on this device.';
+const GITHUB_UNREACHABLE = 'Couldn’t reach GitHub. Check your connection and try again.';
 const RAN = { folder: '/home/test/.claude', claudeFound: true, codexFolder: '/home/test/.codex', codexFound: true, antigravityFolder: '/home/test/.gemini/antigravity-cli', antigravityFound: true, antigravityWorkspaces: 'read', rows: 7, skipped: 0, unkeyed: 0, unattributed: 0, lastRun: TODAY.getTime() };
 const AXE_TAGS = ['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa'];
 
@@ -778,6 +781,37 @@ test.describe('Refreshing over shown figures (desktop)', () => {
     // The Turns column, after Merged, Tools and Cycle time.
     await expect(row.locator('td').nth(3)).toHaveText('2');
     expect(await callCount(page, 'github_usage_pull_requests')).toBe(1);
+  });
+
+  // Mutation: drop the kind's GITHUB_ERRORS entry.
+  test('a saved list that cannot be opened is named while offline', async ({ page }) => {
+    await openDuringRun(page, PR_FIRST, PR_FIRST, {
+      github_session_status: { ok: { connected: false, login: null, saved: 'unchecked' } },
+      github_usage_saved_pull_requests: { err: { kind: 'saved-data-unreadable' } },
+    });
+    await pickUsageRepo(page, 'github.com/acme/app');
+    await pickUsageSubview(page, 'Delivery & PRs');
+    await page.locator('#usagePrLoad').click();
+    await expect(page.locator('#usagePrStatus')).toContainText(SAVED_DATA_UNREADABLE);
+  });
+
+  // Mutations: catch only one of the two kinds, each in turn; drop the database reason; drop the busy GITHUB_ERRORS entry.
+  test('a saved list that cannot be opened does not stop a connected refresh', async ({ page }) => {
+    await openDuringRun(page, PR_FIRST, PR_FIRST, {
+      github_session_status: { ok: { connected: true, login: 'octocat', saved: 'remembered' } },
+      github_usage_saved_pull_requests: [{ err: { kind: 'saved-data-unreadable' } }, { err: { kind: 'saved-data-busy' } }],
+      github_repositories: [{ ok: [ACME_APP] }, { err: { kind: 'network-error' } }],
+      github_usage_pull_requests: { ok: PULL_REQUESTS },
+    });
+    await pickUsageRepo(page, 'github.com/acme/app');
+    await pickUsageSubview(page, 'Delivery & PRs');
+    await page.locator('#usagePrLoad').click();
+    await expect(page.locator('#usagePrFreshness')).toHaveText('1 PR synced');
+
+    // The list is still held, and now GitHub cannot be reached either: both reasons are named.
+    await page.locator('#usagePrLoad').click();
+    await expect(page.locator('#usagePrStatus')).toContainText(SAVED_DATA_BUSY);
+    await expect(page.locator('#usagePrStatus')).toContainText(GITHUB_UNREACHABLE);
   });
 
   // existing behaviour

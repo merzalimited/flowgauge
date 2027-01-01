@@ -53,6 +53,9 @@ pub(crate) enum GithubFailure {
     RepositoryUnreadable,
     RepositoryIssuesDisabled,
     RepositoryInventoryIncomplete,
+    // The database the GitHub caches are in is held by another program, or could not be used.
+    SavedDataBusy,
+    SavedDataUnreadable,
 }
 
 // The documented token-endpoint errors that say the app's registration cannot do device sign-in,
@@ -133,6 +136,8 @@ impl fmt::Display for GithubFailure {
             Self::RepositoryInventoryIncomplete => {
                 f.write_str("repository-inventory-incomplete:choose-another-installation")
             }
+            Self::SavedDataBusy => f.write_str("saved-data-busy"),
+            Self::SavedDataUnreadable => f.write_str("saved-data-unreadable"),
         }
     }
 }
