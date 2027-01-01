@@ -12,7 +12,9 @@ use std::fs::{self, File, OpenOptions};
 use std::io::{self, BufWriter, Write};
 use std::path::{Path, PathBuf};
 
+use crate::github::cache::LEGACY_CI_CACHE_FILE;
 use crate::github::desktop_db::DB_FILE;
+use crate::github::usage_list::LEGACY_USAGE_LIST_FILE;
 use crate::telemetry::SPOOL_FILE;
 use rusqlite::Connection;
 use serde_json::Value;
@@ -123,6 +125,8 @@ fn app_owned(name: &OsStr) -> bool {
         DB_FILE,
         desktop_wal.as_str(),
         desktop_shm.as_str(),
+        LEGACY_USAGE_LIST_FILE,
+        LEGACY_CI_CACHE_FILE,
     ]
     .contains(&name)
 }

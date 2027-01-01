@@ -23,7 +23,7 @@ use super::{
 };
 
 // The file an earlier version kept the list in.
-pub(super) const LEGACY_USAGE_LIST_FILE: &str = "github-usage-pull-request-list.json";
+pub(crate) const LEGACY_USAGE_LIST_FILE: &str = "github-usage-pull-request-list.json";
 pub(super) const ROW: &str = "usage_list";
 const VERSION: u32 = 1;
 // A payload larger than this is refused before it is parsed, and a list that would be larger is not

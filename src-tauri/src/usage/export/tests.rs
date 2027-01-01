@@ -21,6 +21,15 @@ const LEGACY_EXPORT: &str = concat!(
     "/../fixtures/usage-store/legacy-export.jsonl"
 );
 
+// The files that hold GitHub data in the app data folder; the last two are the ones an earlier version left.
+const GITHUB_DATA_FILES: [&str; 5] = [
+    "desktop.sqlite3",
+    "desktop.sqlite3-wal",
+    "desktop.sqlite3-shm",
+    "github-usage-pull-request-list.json",
+    "github-ci-cache.json",
+];
+
 // An app data folder holding pre-store history, which the first export migrates.
 fn data_holding_legacy(tmp: &TempDir) -> PathBuf {
     let data = tmp.0.join("data");
@@ -69,7 +78,8 @@ fn export_streams_the_existing_format_from_the_store() {
 }
 
 // The backup is the only copy of the history from before the store; Export never writes over it.
-// Mutations: drop `usage-delete-ended` or `desktop.sqlite3` from `app_owned`.
+// Mutations: drop `usage-delete-ended`, `desktop.sqlite3`, `github-usage-pull-request-list.json` or
+// `github-ci-cache.json` from `app_owned`.
 #[test]
 fn export_refuses_an_app_owned_target() {
     let tmp = TempDir::new("export-reserved");
@@ -99,11 +109,7 @@ fn export_refuses_an_app_owned_target() {
         "an export to usage-delete-ended"
     );
     assert!(!ended_marker.exists());
-    for name in [
-        "desktop.sqlite3",
-        "desktop.sqlite3-wal",
-        "desktop.sqlite3-shm",
-    ] {
+    for name in GITHUB_DATA_FILES {
         let target = data.join(name);
         fs::write(&target, b"saved GitHub data").unwrap();
         assert_eq!(
@@ -650,6 +656,7 @@ fn turns_export_for_an_earlier_revision_answers_usage_changed() {
     assert!(target.exists());
 }
 
+// Mutations: drop `desktop.sqlite3`, `github-usage-pull-request-list.json` or `github-ci-cache.json` from `app_owned`.
 #[test]
 fn turns_export_refuses_an_app_owned_target() {
     let tmp = TempDir::new("turns-export-reserved");
@@ -665,4 +672,20 @@ fn turns_export_refuses_an_app_owned_target() {
         )),
         Err(json!({ "kind": "export-target-reserved" }))
     );
+    for name in GITHUB_DATA_FILES {
+        let target = data.join(name);
+        fs::write(&target, b"saved GitHub data").unwrap();
+        assert_eq!(
+            wire(export_turns(
+                &UsageLocks::default(),
+                &data.join(USAGE_FILE),
+                &q1(),
+                0,
+                || Some(target.clone())
+            )),
+            Err(json!({ "kind": "export-target-reserved" })),
+            "an export to {name}"
+        );
+        assert_eq!(fs::read(&target).unwrap(), b"saved GitHub data", "{name}");
+    }
 }
