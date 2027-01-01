@@ -191,10 +191,10 @@ async fn a_refused_saved_sign_in_is_removed_and_reported_ended() {
 
 #[tokio::test]
 async fn an_unreachable_github_keeps_the_saved_sign_in_and_reports_unchecked() {
-    let closed = "http://127.0.0.1:9";
+    let dropped = scripted_http_server(vec![(ACCESS.into(), String::new())]);
     let unavailable = scripted_http_server(vec![(ACCESS.into(), json_response(503, &json!({})))]);
     for (case, base) in [
-        ("refused connection", closed.to_string()),
+        ("dropped connection", dropped.base.clone()),
         ("refresh 503", unavailable.base.clone()),
     ] {
         let dir = TempDir::new("github-restore-unchecked");
@@ -1390,14 +1390,14 @@ async fn a_refused_renewal_ends_the_sign_in_and_removes_the_record() {
 
 #[tokio::test]
 async fn a_network_failure_during_renewal_keeps_the_sign_in() {
-    let closed = "http://127.0.0.1:9";
+    let dropped = scripted_http_server(vec![(ACCESS.into(), String::new())]);
 
     // Ten minutes left: the read goes on with the token it holds.
     let dir = TempDir::new("github-renew-offline");
     let store = FakeStore::holding(&record(REFRESH));
     let fixture = project_fixture();
     let github = queued_http_server(project_answers(&fixture, |_, _| {}));
-    let state = held_session(&store, &block_in(&dir), closed, ten_minutes_left());
+    let state = held_session(&store, &block_in(&dir), &dropped.base, ten_minutes_left());
     let (read, _) = fetch_project(&github.base, &state).await;
     assert!(read.is_ok(), "{:?}", read.err());
     assert!(
@@ -1418,7 +1418,7 @@ async fn a_network_failure_during_renewal_keeps_the_sign_in() {
     let state = held_session(
         &store,
         &block_in(&dir),
-        closed,
+        &dropped.base,
         SystemTime::now() - Duration::from_secs(1),
     );
     let (read, _) = fetch_project(&unread.base, &state).await;
