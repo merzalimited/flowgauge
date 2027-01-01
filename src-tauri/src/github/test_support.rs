@@ -649,7 +649,7 @@ pub(super) async fn fetch_project(
     fetch_project_with(base, state, None).await
 }
 
-// The same load, saving and reusing CI verdicts in the cache file at `ci_cache`.
+// The same load, saving and reusing CI verdicts in the database at `ci_cache`.
 pub(super) async fn fetch_project_with(
     base: &str,
     state: &GithubSession,
@@ -771,7 +771,7 @@ pub(super) fn check_runs_line(repo: &str, sha: &str, page: u32) -> String {
     format!("GET {repo}/commits/{sha}/check-runs?filter=all&per_page=100&page={page} HTTP/1.1")
 }
 
-// The cache file for `login`, with no account withholding the Checks or the Commit statuses
+// The CI cache payload for `login`, with no account withholding the Checks or the Commit statuses
 // read.
 pub(super) fn ci_cache_body(login: &str, actions_missing: &[&str], entries: Value) -> Value {
     json!({
@@ -787,7 +787,7 @@ pub(super) fn ci_cache_body(login: &str, actions_missing: &[&str], entries: Valu
 }
 
 pub(super) fn ci_cache_in(tmp: &TempDir) -> std::path::PathBuf {
-    tmp.0.join(cache::CI_CACHE_FILE)
+    desktop_db_in(tmp)
 }
 
 pub(super) const CI_READ_MS: i64 = 1_788_220_800_000;
@@ -802,7 +802,7 @@ pub(super) fn ci_window_cache(tmp: &TempDir, old: &str, future: &str) -> std::pa
         entries[id] = other_entry();
         entries[id]["merged_at"] = json!(at);
     }
-    write_json(&path, &ci_cache_body(LOGIN, &[], entries));
+    write_row(&path, "ci", &ci_cache_body(LOGIN, &[], entries));
     path
 }
 
@@ -998,8 +998,9 @@ pub(super) fn rate_limited(reset_s: u64) -> String {
     )
 }
 
-pub(super) fn read_json(path: &Path) -> Value {
-    serde_json::from_slice(&std::fs::read(path).expect("the cache file exists")).unwrap()
+// The payload saved under `name`, parsed.
+pub(super) fn read_row(path: &Path, name: &str) -> Value {
+    serde_json::from_slice(&cache_row(path, name).expect("the cache has a row")).unwrap()
 }
 
 // The read with PR_110's REST answers replaced by `rest`, and the requests PR_110 made.
@@ -1103,8 +1104,8 @@ pub(super) fn with_entry(mut entries: Value, id: &str, entry: Value) -> Value {
     entries
 }
 
-pub(super) fn write_json(path: &Path, body: &Value) {
-    std::fs::write(path, serde_json::to_vec(body).unwrap()).unwrap();
+pub(super) fn write_row(path: &Path, name: &str, body: &Value) {
+    seed_cache_rows(path, &[(name, &serde_json::to_vec(body).unwrap())]);
 }
 
 pub(super) const OID_110: &str = "110a000000000000000000000000000000000001";
@@ -1618,7 +1619,7 @@ pub(super) fn cache_row(path: &Path, name: &str) -> Option<Vec<u8>> {
 // When a seeded list, or a save a test makes, last read every pull request.
 pub(super) const SAVED_FULL_READ_MS: u64 = 1_000_000_000_000;
 
-// The fixture's three pull requests, in the shape the page receives and the file keeps.
+// The fixture's three pull requests, in the shape the page receives and the payload keeps.
 pub(super) fn usage_list_pull_requests() -> Value {
     json!([
         {"id":"PR_OPEN","number":42,"title":"Open <work>","state":"OPEN","isDraft":true,"createdAt":"2026-09-01T10:00:00Z","closedAt":null,"mergedAt":null,"headRefName":"job/6","headRepository":{"id":"R_USAGE","nameWithOwner":"octocat/usage-demo"}},
@@ -1627,7 +1628,7 @@ pub(super) fn usage_list_pull_requests() -> Value {
     ])
 }
 
-// octocat/usage-demo as the file keeps it.
+// octocat/usage-demo as the payload keeps it.
 pub(super) fn usage_list_entry() -> Value {
     json!({
         "installation_id": 101,

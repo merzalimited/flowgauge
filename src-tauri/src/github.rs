@@ -32,7 +32,7 @@ mod changes;
 mod checks;
 mod ci;
 mod commands;
-mod desktop_db;
+pub(crate) mod desktop_db;
 mod engineering;
 mod estimate;
 mod failure;
@@ -59,6 +59,7 @@ use checks::{
     CiReader, CiRoute, CiStop, CiSubject, CiUpdate, GithubCiRetry, LimitClock, OnRateLimit,
     PullHead,
 };
+use desktop_db::SavedIssue;
 use engineering::{
     engineering_flow_fetch_impl, project_engineering_fetch_impl, EngineeringFlowRead,
 };
@@ -288,12 +289,12 @@ fn safe_positive(value: &Value) -> Option<u64> {
     value.as_u64().filter(|n| *n > 0 && *n <= JS_SAFE_INTEGER)
 }
 
-// What the at-rest cache did for one read: how many verdicts it supplied, and whether the file was
-// ignored as corrupt or could not be written.
+// What the at-rest cache did for one read: how many verdicts it supplied, why the saved ones could
+// not be used, and whether a save failed.
 #[derive(Default)]
 struct CiCacheNote {
     cached: u32,
-    corrupt: bool,
+    load: Option<SavedIssue>,
     unwritable: bool,
 }
 

@@ -5,16 +5,16 @@ use crate::github::project::{
 };
 use crate::github::sign_in::disconnect_impl;
 use crate::github::test_support::{
-    batch_pull, budget_exhausted, check_runs, check_runs_line, ci_cache_body, ci_cache_in, ci_kind,
-    ci_of, client, commits, connected_session, counted, every_grant, expected_ci, expected_read,
-    fetch_project, fetch_project_with, has_tokens, installations_body, installations_line,
-    json_response_with_header, more, no_check_runs, no_limit_wait, no_statuses, ok, on_pr110,
-    other_entry, page2_item, pending_ids, pr502_runs_answer, project_answers, project_fixture,
-    queued_http_server, rate_limited, read_count, read_json, read_pr110, read_until_exhausted,
-    request_lines, rest_ci_reads, retry_answers, retry_with, reverts_of, runs, runs_line,
-    serve_in_order, sign_in_again, staged_ci_detail, statuses, statuses_line, with_entry,
-    without_ci, write_json, AnswerEdit, INSTALLATIONS_ANSWER, LOGIN, OID_110, PR110_ANSWER,
-    PR81_ANSWER, PROJECT_REF, REPO, RESET, RESET_S, TOKEN,
+    batch_pull, budget_exhausted, cache_row, check_runs, check_runs_line, ci_cache_body,
+    ci_cache_in, ci_kind, ci_of, client, commits, connected_session, counted, every_grant,
+    expected_ci, expected_read, fetch_project, fetch_project_with, has_tokens, installations_body,
+    installations_line, json_response_with_header, more, no_check_runs, no_limit_wait, no_statuses,
+    ok, on_pr110, other_entry, page2_item, pending_ids, pr502_runs_answer, project_answers,
+    project_fixture, queued_http_server, rate_limited, read_count, read_pr110, read_row,
+    read_until_exhausted, request_lines, rest_ci_reads, retry_answers, retry_with, reverts_of,
+    runs, runs_line, seed_cache_rows, serve_in_order, sign_in_again, staged_ci_detail, statuses,
+    statuses_line, with_entry, without_ci, write_row, AnswerEdit, INSTALLATIONS_ANSWER, LOGIN,
+    OID_110, PR110_ANSWER, PR81_ANSWER, PROJECT_REF, REPO, RESET, RESET_S, TOKEN,
 };
 use crate::github::{ci_retry_detail, drop_current, start_project_pull};
 use crate::test_support::{json_response, TempDir, ThreadLogCapture};
@@ -39,7 +39,7 @@ impl<'g, 'w> LimitClock<'g, 'w> {
 const FIRST_READ_MS: u64 = 1_000_000_000_000;
 const DAY_MS: u64 = 86_400_000;
 
-// PR_110's entry as the cache file holds it.
+// PR_110's entry as the payload holds it.
 fn no_checks_entry(first_read_ms: u64, confirmed: bool) -> Value {
     json!({
         "merged_at": "2026-08-17T10:30:00Z",
@@ -47,7 +47,7 @@ fn no_checks_entry(first_read_ms: u64, confirmed: bool) -> Value {
     })
 }
 
-// The fixture's four merged closing pull requests as the cache file holds them once PR_110's
+// The fixture's four merged closing pull requests as the payload holds them once PR_110's
 // no-checks read is confirmed: the merge time each was read for and its verdict, from the
 // fixture's expected read, and nothing else.
 fn fixture_ci_entries() -> Value {
@@ -77,10 +77,10 @@ fn read_ci_entries() -> Value {
     )
 }
 
-// The file, with a pending no-checks entry's first read time pinned, since a read stamps the
+// The payload, with a pending no-checks entry's first read time pinned, since a read stamps the
 // clock.
 fn read_saved(path: &Path) -> Value {
-    let mut body = read_json(path);
+    let mut body = read_row(path, "ci");
     let ci = &mut body["entries"]["PR_110"]["ci"];
     if ci["kind"] == "nochecks" && ci["confirmed"] == false {
         ci["first_read_ms"] = json!(FIRST_READ_MS);
@@ -88,11 +88,11 @@ fn read_saved(path: &Path) -> Value {
     body
 }
 
-// The file after a day passed since PR_110's first read and a later read agreed.
+// The payload after a day passed since PR_110's first read and a later read agreed.
 fn confirm_no_checks(path: &Path) {
-    let mut body = read_json(path);
+    let mut body = read_row(path, "ci");
     body["entries"]["PR_110"]["ci"]["confirmed"] = json!(true);
-    write_json(path, &body);
+    write_row(path, "ci", &body);
 }
 
 // What one read settled under this login, with `actions_missing` withholding the Actions read.
@@ -228,7 +228,7 @@ async fn a_no_checks_read_is_read_again_until_a_read_a_day_later_agrees() {
     let (read, _) = fetch_project_with(&first.base, &state, Some(&path)).await;
     let after = u64::try_from(now_ms()).unwrap();
     assert!(read.is_ok());
-    let first_read = read_json(&path)["entries"]["PR_110"]["ci"]["first_read_ms"]
+    let first_read = read_row(&path, "ci")["entries"]["PR_110"]["ci"]["first_read_ms"]
         .as_u64()
         .expect("a no-checks entry records when it was first read");
     assert!(
@@ -254,16 +254,16 @@ async fn a_no_checks_read_is_read_again_until_a_read_a_day_later_agrees() {
         expected_read(&fixture)
     );
     assert_eq!(
-        read_json(&path)["entries"]["PR_110"]["ci"],
+        read_row(&path, "ci")["entries"]["PR_110"]["ci"],
         json!({ "kind": "nochecks", "first_read_ms": first_read, "confirmed": false }),
         "the second read, minutes later, keeps the first read's time and confirms nothing"
     );
 
     let now = u64::try_from(now_ms()).unwrap();
     let seed_first_read = |ago_ms: u64| {
-        let mut body = read_json(&path);
+        let mut body = read_row(&path, "ci");
         body["entries"]["PR_110"] = no_checks_entry(now - ago_ms, false);
-        write_json(&path, &body);
+        write_row(&path, "ci", &body);
         now - ago_ms
     };
 
@@ -274,7 +274,7 @@ async fn a_no_checks_read_is_read_again_until_a_read_a_day_later_agrees() {
     assert!(read.is_ok());
     assert_eq!(rest_ci_reads(&third), 3, "23 hours is not a day");
     assert_eq!(
-        read_json(&path)["entries"]["PR_110"],
+        read_row(&path, "ci")["entries"]["PR_110"],
         no_checks_entry(seeded, false)
     );
 
@@ -289,7 +289,7 @@ async fn a_no_checks_read_is_read_again_until_a_read_a_day_later_agrees() {
         "the confirming read is itself a read"
     );
     assert_eq!(
-        read_json(&path)["entries"]["PR_110"],
+        read_row(&path, "ci")["entries"]["PR_110"],
         no_checks_entry(seeded, true)
     );
 
@@ -304,13 +304,13 @@ async fn a_no_checks_read_is_read_again_until_a_read_a_day_later_agrees() {
         expected_read(&fixture)
     );
     assert_eq!(
-        read_json(&path)["entries"]["PR_110"],
+        read_row(&path, "ci")["entries"]["PR_110"],
         no_checks_entry(seeded, true),
         "and saving the reused verdict keeps its first read time and its confirmation"
     );
 }
 
-// The no-checks entry's clock rule, through the file merge a read ends with.
+// The no-checks entry's clock rule, through the merge a read ends with.
 #[test]
 fn a_no_checks_entry_confirms_at_24_hours_and_restarts_on_a_moved_clock() {
     let tmp = TempDir::new("ci-cache-no-checks-clock");
@@ -322,7 +322,7 @@ fn a_no_checks_entry_confirms_at_24_hours_and_restarts_on_a_moved_clock() {
         settled_at(read_ms, &[], &[("PR_110", merged_at, CiEvidence::NoChecks)])
     };
     let save = |cache| store_ci_cache_if_current(&state, 0, 0, &path, cache).unwrap();
-    let pr110 = || read_json(&path)["entries"]["PR_110"].clone();
+    let pr110 = || read_row(&path, "ci")["entries"]["PR_110"].clone();
 
     save(no_checks(merged, t));
     assert_eq!(
@@ -389,11 +389,11 @@ fn a_no_checks_entry_confirms_at_24_hours_and_restarts_on_a_moved_clock() {
     );
 
     // An unreadable read keeps nothing and leaves the entry as it was.
-    let saved = std::fs::read(&path).unwrap();
+    let saved = cache_row(&path, "ci").unwrap();
     let mut unreadable = settled(&[], &[]);
     assert!(!unreadable.settle("PR_110", moved, &CiEvidence::Unreadable, t + 8 * DAY_MS));
     save(unreadable);
-    assert_eq!(std::fs::read(&path).unwrap(), saved);
+    assert_eq!(cache_row(&path, "ci").unwrap(), saved);
 }
 
 #[tokio::test]
@@ -405,7 +405,7 @@ async fn a_changed_login_or_permission_fingerprint_ignores_and_replaces_the_file
     let with_other = || with_entry(fixture_ci_entries(), "PR_other", other_entry());
 
     // Saved under another login: every verdict matches this read's, and none is reused.
-    write_json(&path, &ci_cache_body("hubot", &[], with_other()));
+    write_row(&path, "ci", &ci_cache_body("hubot", &[], with_other()));
     let server = queued_http_server(project_answers(&fixture, |_, _| {}));
     let (read, _) = fetch_project_with(&server.base, &state, Some(&path)).await;
     assert_eq!(
@@ -420,11 +420,11 @@ async fn a_changed_login_or_permission_fingerprint_ignores_and_replaces_the_file
     assert_eq!(
         read_saved(&path),
         ci_cache_body(LOGIN, &[], read_ci_entries()),
-        "and the file is replaced whole, the other Project's entry with it"
+        "and the payload is replaced whole, the other Project's entry with it"
     );
 
     // The same login, but an account now withholds the Actions read.
-    write_json(&path, &ci_cache_body(LOGIN, &[], with_other()));
+    write_row(&path, "ci", &ci_cache_body(LOGIN, &[], with_other()));
     let server = queued_http_server(project_answers(&fixture, other_org_withholds_actions));
     let (read, _) = fetch_project_with(&server.base, &state, Some(&path)).await;
     assert!(read.is_ok());
@@ -436,7 +436,7 @@ async fn a_changed_login_or_permission_fingerprint_ignores_and_replaces_the_file
     assert_eq!(
         read_saved(&path),
         ci_cache_body(LOGIN, &["other-org"], read_ci_entries()),
-        "and replaces the file whole"
+        "and replaces the payload whole"
     );
 }
 
@@ -578,11 +578,14 @@ async fn a_corrupt_or_oversized_cache_file_is_ignored_whole() {
         ),
     ];
     for (label, bytes) in &hostile {
-        std::fs::write(&path, bytes).unwrap();
-        assert!(cache::load_ci_cache(&path).is_err(), "{label}");
+        seed_cache_rows(&path, &[("ci", bytes)]);
+        assert!(
+            matches!(cache::load_ci_cache(&path), Err(SavedIssue::Corrupt)),
+            "{label}"
+        );
     }
 
-    // The file those are edited from loads, at the largest failed-head count kept.
+    // The payload those are edited from loads, at the largest failed-head count kept.
     let at_limit = with_entry(
         fixture_ci_entries(),
         "PR_other",
@@ -591,9 +594,9 @@ async fn a_corrupt_or_oversized_cache_file_is_ignored_whole() {
             "ci": { "kind": "counted", "failed_heads": 10_000, "green": true }
         }),
     );
-    write_json(&path, &ci_cache_body(LOGIN, &[], at_limit));
+    write_row(&path, "ci", &ci_cache_body(LOGIN, &[], at_limit));
     let Ok(Some(saved)) = cache::load_ci_cache(&path) else {
-        panic!("a file in the shape this app writes loads");
+        panic!("a payload in the shape this app writes loads");
     };
     let permissions = CiPermissions::Read {
         checks_missing: vec![],
@@ -605,8 +608,9 @@ async fn a_corrupt_or_oversized_cache_file_is_ignored_whole() {
     assert!(cache::reusable_ci(&saved, &fingerprint, id, merged_at) == Some(verdict));
 
     // One hostile entry beside four that match this read: none of the four is reused.
-    write_json(
+    write_row(
         &path,
+        "ci",
         &ci_cache_body(
             LOGIN,
             &[],
@@ -627,7 +631,7 @@ async fn a_corrupt_or_oversized_cache_file_is_ignored_whole() {
         serde_json::to_value(read.expect("the read loads")).unwrap(),
         expected_read(&fixture)
     );
-    assert_eq!(rest_ci_reads(&server), 13, "the file is ignored whole");
+    assert_eq!(rest_ci_reads(&server), 13, "the payload is ignored whole");
     assert!(
         has_tokens(&detail, "ci_cached=0 ci_cache=corrupt"),
         "and logged by its kind: {detail}"
@@ -696,7 +700,7 @@ fn unfinal_evidence_is_never_cached() {
     );
     store_ci_cache_if_current(&GithubSession::default(), 0, 0, &path, read).unwrap();
     assert_eq!(
-        read_json(&path),
+        read_row(&path, "ci"),
         ci_cache_body(
             LOGIN,
             &[],
@@ -868,11 +872,11 @@ async fn a_verdict_with_an_unfinished_head_is_shown_but_never_saved_on_any_route
             "{what}: every queued answer was asked for once"
         );
         assert_eq!(ci_of(&read, "PR_110"), shown, "{what}: the verdict shown");
-        let entries = read_json(&path)["entries"].clone();
+        let entries = read_row(&path, "ci")["entries"].clone();
         assert_eq!(
             entries.get("PR_110").is_some(),
             saved,
-            "{what}: PR_110 saved in the file"
+            "{what}: PR_110 saved in the payload"
         );
         assert!(
             entries.get("PR_73").is_some(),
@@ -918,23 +922,19 @@ async fn a_read_stopped_partway_keeps_what_it_saved_and_writes_nothing_after() {
         );
         if kind == "disconnected" {
             assert!(
-                !path.exists(),
-                "{kind}: Disconnect deleted the file and nothing wrote it again"
+                cache_row(&path, "ci").is_none(),
+                "{kind}: Disconnect cleared the row and nothing wrote it again"
             );
             continue;
         }
-        assert!(
-            path.exists(),
-            "{kind}: PR_73's verdict was saved before the stop"
-        );
         assert_eq!(
-            read_json(&path),
+            read_row(&path, "ci"),
             ci_cache_body(
                 LOGIN,
                 &[],
                 json!({ "PR_73": fixture_ci_entries()["PR_73"].clone() })
             ),
-            "{kind}: the file holds what was read before the stop and nothing after it"
+            "{kind}: the row holds what was read before the stop and nothing after it"
         );
         if kind != "cancelled" {
             continue;
@@ -964,18 +964,24 @@ async fn disconnect_removes_the_cache_file() {
     let state = connected_session();
     let server = queued_http_server(project_answers(&fixture, |_, _| {}));
     let (read, _) = fetch_project_with(&server.base, &state, Some(&path)).await;
-    assert!(read.is_ok() && path.exists());
-    let temp = tmp.0.join(format!("{}.tmp", cache::CI_CACHE_FILE));
+    assert!(read.is_ok() && cache_row(&path, "ci").is_some());
+    let legacy = tmp.0.join("github-ci-cache.json");
+    let temp = tmp.0.join("github-ci-cache.json.tmp");
+    std::fs::write(&legacy, b"left by an earlier version").unwrap();
     std::fs::write(&temp, b"left by a write that stopped").unwrap();
     assert_eq!(
         serde_json::to_value(disconnect_impl(&state, Some(&tmp.0))).unwrap(),
         json!([])
     );
-    assert!(!path.exists(), "Disconnect deletes the saved verdicts");
+    assert!(
+        cache_row(&path, "ci").is_none(),
+        "Disconnect clears the saved verdicts"
+    );
+    assert!(!legacy.exists(), "and deletes an earlier version's file");
     assert!(!temp.exists(), "and the temp file a write left");
 
     // A file that cannot be removed is named in the answer, and the temp file is still removed.
-    std::fs::create_dir(&path).unwrap();
+    std::fs::create_dir(&legacy).unwrap();
     std::fs::write(&temp, b"left by a write that stopped").unwrap();
     assert_eq!(
         serde_json::to_value(disconnect_impl(&state, Some(&tmp.0))).unwrap(),
@@ -994,9 +1000,16 @@ fn a_disconnect_between_read_end_and_write_leaves_no_file() {
     let state = connected_session();
     let generation = start_project_pull(&state);
     let epoch = lock_field(&state.cell).epoch;
-    write_json(&path, &ci_cache_body(LOGIN, &[], fixture_ci_entries()));
+    write_row(
+        &path,
+        "ci",
+        &ci_cache_body(LOGIN, &[], fixture_ci_entries()),
+    );
     disconnect_impl(&state, Some(&tmp.0));
-    assert!(!path.exists(), "Disconnect deletes the saved verdicts");
+    assert!(
+        cache_row(&path, "ci").is_none(),
+        "Disconnect clears the saved verdicts"
+    );
     store_ci_cache_if_current(
         &state,
         epoch,
@@ -1006,7 +1019,7 @@ fn a_disconnect_between_read_end_and_write_leaves_no_file() {
     )
     .unwrap();
     assert!(
-        !path.exists(),
+        cache_row(&path, "ci").is_none(),
         "and a read that finished before it saves none of its own"
     );
 }
@@ -1052,7 +1065,7 @@ fn a_superseded_or_cancelled_read_writes_nothing() {
     let read = stamps(&state);
     store(&state, read);
     assert_eq!(
-        read_json(&path),
+        read_row(&path, "ci"),
         ci_cache_body(
             LOGIN,
             &[],
@@ -1217,7 +1230,7 @@ async fn a_missing_data_folder_is_created_and_an_unwritable_one_is_logged() {
         .0
         .join("app-data")
         .join("flowgauge")
-        .join(cache::CI_CACHE_FILE);
+        .join("desktop.sqlite3");
     let server = queued_http_server(project_answers(&fixture, |_, _| {}));
     let (read, _) = fetch_project_with(&server.base, &connected_session(), Some(&nested)).await;
     assert!(read.is_ok() && !staged_ci_detail(&read).contains("ci_cache=unwritable"));
@@ -1234,7 +1247,7 @@ async fn a_missing_data_folder_is_created_and_an_unwritable_one_is_logged() {
     let (read, _) = fetch_project_with(
         &server.base,
         &connected_session(),
-        Some(&blocker.join(cache::CI_CACHE_FILE)),
+        Some(&blocker.join("desktop.sqlite3")),
     )
     .await;
     let detail = staged_ci_detail(&read);
@@ -1243,7 +1256,10 @@ async fn a_missing_data_folder_is_created_and_an_unwritable_one_is_logged() {
         expected_read(&fixture),
         "an unsaved verdict leaves the read as it was"
     );
-    assert!(detail.contains("ci_cache=unwritable"), "{detail}");
+    assert!(
+        detail.contains("ci_cache=unreadable ci_cache=unwritable"),
+        "{detail}"
+    );
 
     // No data folder at all is unwritable too.
     let server = queued_http_server(project_answers(&fixture, |_, _| {}));
@@ -1257,50 +1273,20 @@ fn an_unreadable_file_is_kept_and_the_write_fails() {
     use std::os::unix::fs::PermissionsExt;
     let tmp = TempDir::new("ci-cache-unreadable");
     let path = ci_cache_in(&tmp);
-    let saved = serde_json::to_vec(&ci_cache_body(LOGIN, &[], fixture_ci_entries())).unwrap();
-    std::fs::write(&path, &saved).unwrap();
+    write_row(
+        &path,
+        "ci",
+        &ci_cache_body(LOGIN, &[], fixture_ci_entries()),
+    );
+    let saved = std::fs::read(&path).unwrap();
     std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o000)).unwrap();
     let written = cache::write_ci_cache(&path, settled(&[], &[pr73_verdict()]));
     std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
     assert!(
         written.is_err(),
-        "a file that cannot be read is not replaced"
+        "a database that cannot be read is not written"
     );
     assert_eq!(std::fs::read(&path).unwrap(), saved, "and keeps its bytes");
-}
-
-#[cfg(unix)]
-#[test]
-fn a_stale_temp_file_never_weakens_the_mode() {
-    use std::os::unix::fs::PermissionsExt;
-    let tmp = TempDir::new("ci-cache-mode");
-    let path = ci_cache_in(&tmp);
-    let temp = tmp.0.join(format!("{}.tmp", cache::CI_CACHE_FILE));
-    let world_readable = || std::fs::Permissions::from_mode(0o644);
-    std::fs::write(&temp, b"left by a write that never finished").unwrap();
-    std::fs::set_permissions(&temp, world_readable()).unwrap();
-    write_json(&path, &ci_cache_body(LOGIN, &[], json!({})));
-    std::fs::set_permissions(&path, world_readable()).unwrap();
-
-    store_ci_cache_if_current(
-        &GithubSession::default(),
-        0,
-        0,
-        &path,
-        settled(&[], &[pr73_verdict()]),
-    )
-    .unwrap();
-    let mode = std::fs::metadata(&path).unwrap().permissions().mode() & 0o777;
-    assert_eq!(mode, 0o600, "owner-only, whatever the stale files said");
-    assert!(!temp.exists());
-    assert_eq!(
-        read_json(&path),
-        ci_cache_body(
-            LOGIN,
-            &[],
-            json!({ "PR_73": fixture_ci_entries()["PR_73"].clone() })
-        )
-    );
 }
 
 #[tokio::test]
@@ -1308,8 +1294,9 @@ async fn another_projects_entries_survive_a_read() {
     let fixture = project_fixture();
     let tmp = TempDir::new("ci-cache-other-project");
     let path = ci_cache_in(&tmp);
-    write_json(
+    write_row(
         &path,
+        "ci",
         &ci_cache_body(LOGIN, &[], json!({ "PR_other": other_entry() })),
     );
     let server = queued_http_server(project_answers(&fixture, |_, _| {}));
@@ -1343,13 +1330,13 @@ fn a_stale_read_finishing_late_cannot_shrink_the_file() {
         settled(&["other-org"], &[pr73_verdict()]),
     )
     .unwrap();
-    let newer = std::fs::read(&path).expect("the newer read saved its verdicts");
+    let newer = cache_row(&path, "ci").expect("the newer read saved its verdicts");
 
-    // The older read, under the list it read before, would replace the file whole.
+    // The older read, under the list it read before, would replace the payload whole.
     store_ci_cache_if_current(&state, epoch, stale, &path, settled(&[], &[pr81_verdict()]))
         .unwrap();
     assert_eq!(
-        std::fs::read(&path).unwrap(),
+        cache_row(&path, "ci").unwrap(),
         newer,
         "the stale read writes nothing"
     );
@@ -1364,7 +1351,7 @@ fn a_stale_read_finishing_late_cannot_shrink_the_file() {
     .unwrap();
     let entries = fixture_ci_entries();
     assert_eq!(
-        read_json(&path),
+        read_row(&path, "ci"),
         ci_cache_body(
             LOGIN,
             &["other-org"],
@@ -1379,11 +1366,12 @@ async fn a_write_merges_what_another_read_stored_meanwhile() {
     let fixture = project_fixture();
     let tmp = TempDir::new("ci-cache-meanwhile");
     let path = ci_cache_in(&tmp);
-    write_json(
+    write_row(
         &path,
+        "ci",
         &ci_cache_body(LOGIN, &[], json!({ "PR_saved": other_entry() })),
     );
-    // Held at PR_73's runs read, after the file was loaded and before any verdict is saved.
+    // Held at PR_73's runs read, after the cache was loaded and before any verdict is saved.
     let server = serve_in_order(
         project_answers(&fixture, |_, _| {}),
         Some(INSTALLATIONS_ANSWER + 1),
@@ -1397,8 +1385,9 @@ async fn a_write_merges_what_another_read_stored_meanwhile() {
             .0
     });
     server.wait_received().await;
-    write_json(
+    write_row(
         &path,
+        "ci",
         &ci_cache_body(
             LOGIN,
             &[],
@@ -1415,7 +1404,7 @@ async fn a_write_merges_what_another_read_stored_meanwhile() {
             &[],
             with_entry(entries, "PR_meanwhile", other_entry())
         ),
-        "the write merges into the file as it is when written, not as it was loaded"
+        "the write merges into the payload as it is when written, not as it was loaded"
     );
 }
 
@@ -1432,7 +1421,7 @@ async fn a_changed_merge_time_is_read_again_not_reused() {
             "ci": { "kind": "counted", "failed_heads": 7, "green": false }
         }),
     );
-    write_json(&path, &ci_cache_body(LOGIN, &[], saved));
+    write_row(&path, "ci", &ci_cache_body(LOGIN, &[], saved));
     // The GraphQL reads, the installations page and PR_73's runs, merged-head check runs and
     // statuses: nothing else.
     let answers = project_answers(&fixture, |_, _| {})[..=INSTALLATIONS_ANSWER + 3].to_vec();
@@ -1447,7 +1436,7 @@ async fn a_changed_merge_time_is_read_again_not_reused() {
     assert_eq!(rest_ci_reads(&server), 3);
     assert!(has_tokens(&detail, "ci_cached=3"), "{detail}");
     assert_eq!(
-        read_json(&path),
+        read_row(&path, "ci"),
         ci_cache_body(LOGIN, &[], fixture_ci_entries())
     );
 }
@@ -1474,7 +1463,7 @@ async fn the_cache_file_holds_only_ids_merge_times_verdicts_and_the_fingerprint(
         expected,
         "the fingerprint names the accounts withholding each read, Commit statuses included"
     );
-    let bytes = String::from_utf8(std::fs::read(&path).unwrap()).unwrap();
+    let payload = String::from_utf8(cache_row(&path, "ci").unwrap()).unwrap();
     for never in [
         "flowgauge-labs",
         "flow-metrics-dashboard",
@@ -1493,10 +1482,17 @@ async fn the_cache_file_holds_only_ids_merge_times_verdicts_and_the_fingerprint(
         TOKEN,
     ] {
         assert!(
-            !bytes.contains(never),
-            "the cache file carries {never}: {bytes}"
+            !payload.contains(never),
+            "the payload carries {never}: {payload}"
         );
     }
+    let file = std::fs::read(&path).unwrap();
+    assert!(
+        !file
+            .windows(TOKEN.len())
+            .any(|bytes| bytes == TOKEN.as_bytes()),
+        "and the database file carries no token"
+    );
 }
 
 // ---- T14: CI evidence per merged closing pull request -----------------------------
@@ -2835,16 +2831,18 @@ async fn a_retry_merges_into_the_cache() {
     let fixture = project_fixture();
     let tmp = TempDir::new("ci-cache-retry");
     let path = ci_cache_in(&tmp);
-    write_json(
+    write_row(
         &path,
+        "ci",
         &ci_cache_body(LOGIN, &[], json!({ "PR_other": other_entry() })),
     );
     let state = connected_session();
     read_until_exhausted(&state, Some(&path)).await;
     let entries = fixture_ci_entries();
     // Another read saved PR_81's verdict meanwhile.
-    write_json(
+    write_row(
         &path,
+        "ci",
         &ci_cache_body(
             LOGIN,
             &[],
@@ -2986,7 +2984,7 @@ async fn a_retry_that_runs_out_again_keeps_what_is_still_owed() {
 }
 
 // The stop lands once PR_81's verdict is saved and before the next owed read: that verdict
-// stays in the file, and nothing after the stop writes, which the write's own fence covers.
+// stays in the cache, and nothing after the stop writes, which the write's own fence covers.
 #[tokio::test]
 async fn a_cancelled_or_superseded_retry_returns_no_updates_and_saves_nothing_after_the_stop() {
     let fixture = project_fixture();
@@ -3017,7 +3015,7 @@ async fn a_cancelled_or_superseded_retry_returns_no_updates_and_saves_nothing_af
             "{kind}: the installations page and PR_81's three reads, and no more"
         );
         assert_eq!(
-            read_json(&path),
+            read_row(&path, "ci"),
             ci_cache_body(
                 LOGIN,
                 &[],

@@ -20,8 +20,8 @@ use super::{
     github_instant, has_next_page, is_rest_rate_limit, lacking, lock_field, parse_numeric_header,
     pull_is_current, rate_limit_kind, rate_limit_wait, read_installations, rest_send,
     settle_project_fetch, str_field, unique_header_value, CiCacheNote, GithubFailure,
-    GithubProjectProgress, GithubSession, PullCtx, RepoPath, RestPath, Sha, RATE_LIMIT_RETRIES,
-    REST_RESERVE, UNREADABLE_MARK,
+    GithubProjectProgress, GithubSession, PullCtx, RepoPath, RestPath, SavedIssue, Sha,
+    RATE_LIMIT_RETRIES, REST_RESERVE, UNREADABLE_MARK,
 };
 
 // What the installations read says about the reads CI evidence needs: the accounts whose
@@ -509,7 +509,7 @@ struct CiWalk {
     network_failed: bool,
 }
 
-// The verdicts saved under one sign-in and permission list: the file as the load found it, where
+// The verdicts saved under one sign-in and permission list: the cache as the load found it, where
 // verdicts are saved (none: nowhere), and whether a save failed.
 struct CiStore<'a> {
     fingerprint: cache::Fingerprint,
@@ -575,7 +575,7 @@ async fn read_ci_walk<'w>(
         OnRateLimit::Settle => 1,
         OnRateLimit::WaitOut { lanes, .. } => lanes,
     };
-    // The file is fixed for the walk, so every reuse is known before any lane starts.
+    // The loaded cache is fixed for the walk, so every reuse is known before any lane starts.
     let saved: Vec<Option<CiEvidence>> = subjects
         .iter()
         .map(|pr| reused_ci(store.as_deref(), pr))
@@ -1023,7 +1023,7 @@ pub(super) async fn read_ci_saved<'w>(
         (Some(_), Some(path)) => Some(cache::load_ci_cache(path)),
         _ => None,
     };
-    let corrupt = matches!(loaded, Some(Err(cache::Corrupt)));
+    let load = loaded.as_ref().and_then(|l| l.as_ref().err().copied());
     let mut store = fingerprint.map(|fingerprint| CiStore {
         fingerprint,
         loaded: loaded.and_then(Result::ok).flatten(),
@@ -1043,7 +1043,7 @@ pub(super) async fn read_ci_saved<'w>(
         on_limit,
     )
     .await?;
-    // The walk's last write, empty when it saved nothing: it replaces a file this read found
+    // The walk's last write, empty when it saved nothing: it replaces a cache this read found
     // corrupt or under another fingerprint, and it is how a read with nowhere to save is noted.
     let unwritable = store.is_some_and(|store| {
         store.unwritable
@@ -1057,14 +1057,14 @@ pub(super) async fn read_ci_saved<'w>(
         ci,
         CiCacheNote {
             cached,
-            corrupt,
+            load,
             unwritable,
         },
         network_failed,
     ))
 }
 
-// Only a read still current under the lock a disconnect removes the file under writes. A read
+// Only a read still current under the lock a disconnect clears the cache under writes. A read
 // that is not current writes nothing, which is no failure.
 pub(super) fn store_ci_cache_if_current(
     state: &GithubSession,
@@ -1072,7 +1072,7 @@ pub(super) fn store_ci_cache_if_current(
     generation: u64,
     path: &Path,
     settled: cache::CiCache,
-) -> std::io::Result<()> {
+) -> Result<(), SavedIssue> {
     let cell = lock_field(&state.cell);
     if !pull_is_current(&cell, state, epoch, generation) {
         return Ok(());

@@ -11,11 +11,11 @@ use super::sign_in::{
     session_status_impl, Connected, DeviceBegin, SessionStatus, WallClock,
 };
 use super::{
-    cache, ci_retry_impl, engineering_flow_fetch_impl, project_engineering_fetch_impl,
+    ci_retry_impl, desktop_db, engineering_flow_fetch_impl, project_engineering_fetch_impl,
     repositories_fetch_impl, repositories_impl, repository_ci_fetch_impl, repository_fetch_impl,
-    repository_merged_fetch_impl, usage_list, usage_pull_requests_impl, usage_saved_impl,
-    CiCacheNote, CiEvidence, CiPermissions, CiUpdate, EngineeringFlowRead, GithubCiRetry,
-    GithubFailure, GithubRepositoriesFailure, GithubRepositoriesRead, GithubRepositoryChoice,
+    repository_merged_fetch_impl, usage_pull_requests_impl, usage_saved_impl, CiCacheNote,
+    CiEvidence, CiPermissions, CiUpdate, EngineeringFlowRead, GithubCiRetry, GithubFailure,
+    GithubRepositoriesFailure, GithubRepositoriesRead, GithubRepositoryChoice,
     GithubRepositoryCiRead, GithubRepositoryMergedRead, GithubRepositoryRead, GithubRepositoryRef,
     GithubSession, UsagePullRequestRead, UsageSavedPullRequests,
 };
@@ -174,13 +174,15 @@ fn ci_kinds_detail<'a>(evidence: impl Iterator<Item = Option<&'a CiEvidence>>) -
 }
 
 fn ci_cache_detail(note: &CiCacheNote) -> String {
-    let flag = |set: bool, kind: &'static str| if set { kind } else { "" };
-    format!(
-        "ci_cached={}{}{}",
-        note.cached,
-        flag(note.corrupt, " ci_cache=corrupt"),
-        flag(note.unwritable, " ci_cache=unwritable")
-    )
+    let load = note
+        .load
+        .map_or_else(String::new, |issue| format!(" ci_cache={}", issue.label()));
+    let save = if note.unwritable {
+        " ci_cache=unwritable"
+    } else {
+        ""
+    };
+    format!("ci_cached={}{load}{save}", note.cached)
 }
 
 fn connected_detail(r: &Result<Connected, GithubFailure>) -> String {
@@ -376,7 +378,7 @@ pub async fn github_usage_pull_requests(
         &http_client().map_err(|_| GithubFailure::ClientInit)?,
         API_BASE,
         state.inner(),
-        usage_list_file(&app).as_deref(),
+        desktop_db_file(&app).as_deref(),
         installation_id,
         &repository_id,
         &|p| {
@@ -387,15 +389,15 @@ pub async fn github_usage_pull_requests(
 }
 
 // The Usage pull request list saved for `repository`, the name the page holds, under the
-// connected login, or with no session under the file's own login in the saved sign-in states
+// connected login, or with no session under the list's own login in the saved sign-in states
 // usage_saved_impl lists.
 #[tauri::command]
-pub async fn github_usage_saved_pull_requests(
+pub async fn github_usage_saved_pull_requests<R: tauri::Runtime>(
     repository: String,
-    app: tauri::AppHandle,
+    app: tauri::AppHandle<R>,
     state: State<'_, GithubSession>,
 ) -> Result<Option<UsageSavedPullRequests>, GithubFailure> {
-    usage_saved_impl(state.inner(), usage_list_file(&app).as_deref(), &repository)
+    usage_saved_impl(state.inner(), desktop_db_file(&app).as_deref(), &repository)
 }
 
 // Load one organisation Project. `projectRef` from the page is the board address the user
@@ -469,14 +471,13 @@ pub async fn github_project_ci_fetch(
     app: tauri::AppHandle,
     state: State<'_, GithubSession>,
 ) -> Result<GithubProjectCiRead, GithubFailure> {
-    let ci_cache = ci_cache_file(&app);
     let r = match http_client() {
         Ok(client) => {
             project_ci_fetch_impl(
                 &client,
                 API_BASE,
                 state.inner(),
-                ci_cache.as_deref(),
+                desktop_db_file(&app).as_deref(),
                 &|updates| {
                     // As on a read, a dead channel never fails it.
                     let _ = on_results.send(updates);
@@ -502,14 +503,13 @@ pub async fn github_ci_retry(
     app: tauri::AppHandle,
     state: State<'_, GithubSession>,
 ) -> Result<GithubCiRetry, GithubFailure> {
-    let ci_cache = ci_cache_file(&app);
     let r = match http_client() {
         Ok(client) => {
             ci_retry_impl(
                 &client,
                 API_BASE,
                 state.inner(),
-                ci_cache.as_deref(),
+                desktop_db_file(&app).as_deref(),
                 &|p| {
                     // As on a read, a dead channel never fails the retry.
                     let _ = on_progress.send(p);
@@ -545,12 +545,11 @@ pub async fn github_repository_ci_fetch(
     app: tauri::AppHandle,
     state: State<'_, GithubSession>,
 ) -> Result<GithubRepositoryCiRead, GithubFailure> {
-    let ci_cache = ci_cache_file(&app);
     let r = repository_ci_fetch_impl(
         &http_client().map_err(|_| GithubFailure::ClientInit)?,
         API_BASE,
         state.inner(),
-        ci_cache.as_deref(),
+        desktop_db_file(&app).as_deref(),
         &|updates| {
             let _ = on_results.send(updates);
         },
@@ -631,7 +630,7 @@ pub fn github_project_cancel(state: State<'_, GithubSession>) {
     log::info!("{}", event_line("github project cancel", ""));
 }
 
-// What Disconnect answers the page: the saved sign-in's state and the files it could not remove,
+// What Disconnect answers the page: the saved sign-in's state and what it could not remove,
 // None when the worker had not said within STORE_WAIT.
 #[derive(Serialize)]
 pub struct GithubDisconnected {
@@ -642,7 +641,7 @@ pub struct GithubDisconnected {
 // Disconnect waits on the secure store, so it runs off the main thread and answers within
 // STORE_WAIT; a store that answers later still settles `saved` for the next status read.
 #[tauri::command]
-pub async fn github_disconnect(app: tauri::AppHandle) -> GithubDisconnected {
+pub async fn github_disconnect<R: tauri::Runtime>(app: tauri::AppHandle<R>) -> GithubDisconnected {
     let worker = app.clone();
     let disconnecting = tauri::async_runtime::spawn_blocking(move || {
         disconnect_impl(
@@ -650,7 +649,7 @@ pub async fn github_disconnect(app: tauri::AppHandle) -> GithubDisconnected {
             worker.path().app_data_dir().ok().as_deref(),
         )
     });
-    // A worker still waiting on the store has not said which files it removed.
+    // A worker still waiting on the store has not said what it removed.
     let unremoved = match tokio::time::timeout(STORE_WAIT, disconnecting).await {
         Ok(Ok(files)) => Some(files),
         _ => None,
@@ -675,22 +674,13 @@ pub async fn github_disconnect(app: tauri::AppHandle) -> GithubDisconnected {
     GithubDisconnected { saved, unremoved }
 }
 
-// The one fixed place the saved CI verdicts live; None when Tauri cannot name the app data folder,
-// which leaves nothing to reuse and a read's verdicts unsaved.
-fn ci_cache_file(app: &tauri::AppHandle) -> Option<std::path::PathBuf> {
+// The one fixed place the saved CI verdicts and the saved Usage pull request list live; None when
+// Tauri cannot name the app data folder, which leaves nothing to reuse or show and a read unsaved.
+fn desktop_db_file<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Option<std::path::PathBuf> {
     app.path()
         .app_data_dir()
         .ok()
-        .map(|dir| dir.join(cache::CI_CACHE_FILE))
-}
-
-// The one fixed place the saved Usage pull request list lives; None when Tauri cannot name the app
-// data folder, which leaves nothing to show and a read's list unsaved.
-fn usage_list_file(app: &tauri::AppHandle) -> Option<std::path::PathBuf> {
-    app.path()
-        .app_data_dir()
-        .ok()
-        .map(|dir| dir.join(usage_list::USAGE_LIST_FILE))
+        .map(|dir| dir.join(desktop_db::DB_FILE))
 }
 
 #[cfg(test)]

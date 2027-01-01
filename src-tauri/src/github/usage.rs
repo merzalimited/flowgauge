@@ -15,7 +15,7 @@ use super::{
     parse_connection_page, pick, post_project_query, pull_is_current, repository_node_id, rest_get,
     settle_project_fetch, str_field, usage_list, validate_repository_connection_response,
     ConnectionRead, GithubFailure, GithubProjectProgress, GithubRepositoryChoice, GithubSession,
-    PullCtx, RepoPath, RepositoryConnectionIdentity, JS_SAFE_INTEGER,
+    PullCtx, RepoPath, RepositoryConnectionIdentity, SavedIssue, JS_SAFE_INTEGER,
 };
 use crate::diagnostics::event_line;
 use crate::sync::lock_field;
@@ -78,7 +78,8 @@ const USAGE_PULL_REQUESTS_CHANGED_QUERY: &str =
   nodes { id number title state isDraft createdAt closedAt mergedAt updatedAt \
   headRefName headRepository { id nameWithOwner } } } } } }";
 
-// `usage_list` is the saved list's file, None when Tauri cannot name the app data folder.
+// `usage_list` is the database the saved list is in, None when Tauri cannot name the app data
+// folder.
 pub(super) async fn usage_pull_requests_impl(
     client: &reqwest::Client,
     api_base: &str,
@@ -195,10 +196,9 @@ async fn usage_pull_requests_body(
     let save = usage_list.map_or("no-folder", |path| {
         store_usage_list_if_current(ctx, path, &read, high_water.as_deref(), full_read_ms)
     });
-    let file = if matches!(saved, Some(Err(usage_list::Corrupt))) {
-        " file=corrupt"
-    } else {
-        ""
+    let file = match saved {
+        Some(Err(issue)) => format!(" file={}", issue.label()),
+        _ => String::new(),
     };
     log::info!(
         "{}",
@@ -248,14 +248,14 @@ fn merge_changes(
 
 // The Usage pull request list saved for this repository, which the page shows while it reads the
 // list again. With a session, only a list saved under the signed-in login is returned. With none, the
-// list is returned under the file's own login unless GitHub ended the saved sign-in or Disconnect
+// list is returned under its own login unless GitHub ended the saved sign-in or Disconnect
 // forgot it (or is forgetting it), which answers not-connected: the same split as the page's start
 // modes (githubSavedPullStart). That covers a saved sign-in the start could not check or never had,
-// and a remembered one whose session a revoked check dropped before the page reloaded. A file that
-// cannot be read is never returned. The sign-in and the file are taken under one hold of the lock a
-// disconnect removes the file under, so a lookup either finishes before Disconnect or returns
-// not-connected. The log line names which, and the saved sign-in on the no-session path, never the
-// login or the repository.
+// and a remembered one whose session a revoked check dropped before the page reloaded. A corrupt
+// list is never returned, and a database that is busy or cannot be read is a failure, never an
+// absent list. The sign-in and the list are taken under one hold of the lock a disconnect clears the
+// list under, so a lookup either finishes before Disconnect or returns not-connected. The log line
+// names which, and the saved sign-in on the no-session path, never the login or the repository.
 pub(super) fn usage_saved_impl(
     state: &GithubSession,
     path: Option<&Path>,
@@ -275,21 +275,28 @@ pub(super) fn usage_saved_impl(
     } else {
         Some(credential_in(&mut cell)?.1)
     };
-    let (lookup, saved) = match path.map(usage_list::load_usage_list) {
-        None | Some(Ok(None)) => ("absent", None),
-        Some(Err(usage_list::Corrupt)) => ("corrupt", None),
+    let (lookup, answer) = match path.map(usage_list::load_usage_list) {
+        None | Some(Ok(None)) => ("absent", Ok(None)),
+        Some(Err(issue)) => (
+            issue.label(),
+            match issue {
+                SavedIssue::Corrupt => Ok(None),
+                SavedIssue::Busy => Err(GithubFailure::SavedDataBusy),
+                SavedIssue::Unreadable => Err(GithubFailure::SavedDataUnreadable),
+            },
+        ),
         Some(Ok(Some(list))) => {
             let login = login.as_deref().unwrap_or(&list.login);
             match usage_list::saved_read(&list, login, repository) {
                 Some(read) => (
                     "found",
-                    Some(UsageSavedPullRequests {
+                    Ok(Some(UsageSavedPullRequests {
                         login: list.login,
                         read,
-                    }),
+                    })),
                 ),
-                None if list.login != login => ("other-sign-in", None),
-                None => ("absent", None),
+                None if list.login != login => ("other-sign-in", Ok(None)),
+                None => ("absent", Ok(None)),
             }
         }
     };
@@ -307,7 +314,7 @@ pub(super) fn usage_saved_impl(
         "{}",
         event_line("github usage list", &format!("lookup={lookup}{sign_in}"))
     );
-    Ok(saved)
+    answer
 }
 
 pub(super) fn read_usage_pull_request(node: &Value) -> Result<UsagePullRequest, GithubFailure> {
@@ -344,7 +351,7 @@ pub(super) fn read_usage_pull_request(node: &Value) -> Result<UsagePullRequest, 
 }
 
 // The saved Usage pull request list, written only while the read is current under the lock a
-// disconnect removes the file under; a read that is not current writes nothing.
+// disconnect clears the list under; a read that is not current writes nothing.
 fn store_usage_list_if_current(
     ctx: &PullCtx<'_>,
     path: &Path,

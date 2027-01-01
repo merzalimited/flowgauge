@@ -129,6 +129,11 @@ fn expected(failure: GithubFailure) -> (serde_json::Value, &'static str) {
             json!({ "kind": "repository-inventory-incomplete" }),
             "repository-inventory-incomplete:choose-another-installation",
         ),
+        F::SavedDataBusy => (json!({ "kind": "saved-data-busy" }), "saved-data-busy"),
+        F::SavedDataUnreadable => (
+            json!({ "kind": "saved-data-unreadable" }),
+            "saved-data-unreadable",
+        ),
     }
 }
 
@@ -201,6 +206,8 @@ fn every_github_kind_serialises_and_logs_as_pinned() {
         F::RepositoryUnreadable,
         F::RepositoryIssuesDisabled,
         F::RepositoryInventoryIncomplete,
+        F::SavedDataBusy,
+        F::SavedDataUnreadable,
     ];
     for failure in failures {
         let (wire, logged) = expected(failure);

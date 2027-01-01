@@ -1,3 +1,4 @@
+use super::desktop_db::{self, SavedIssue};
 use super::failure::DeviceFlowConfigReason;
 use super::project::cancel_project_pull;
 use super::requests::{
@@ -551,13 +552,14 @@ pub(super) fn cancel_impl(state: &GithubSession) {
 
 // The saved CI verdicts, the saved Usage pull request list and the owed pull requests go with the
 // credential, removed under the lock the fence on their writes holds, so a read settling now either
-// wrote before this or writes nothing. Both files are always attempted. It returns each file it
-// could not remove, which Disconnect logs and the page reports. With persistence configured the saved sign-in goes too: the
+// wrote before this or writes nothing. The files an earlier version kept the two in and their rows
+// in the database are always all attempted. It returns what it could not remove, which Disconnect
+// logs and the page reports. With persistence configured the saved sign-in goes too: the
 // restore block goes up in the same hold, and the verified delete runs here, on the caller's
 // thread, once everything else is cancelled; `saved` reports how far it got.
 pub(super) fn disconnect_impl(state: &GithubSession, data_dir: Option<&Path>) -> Vec<&'static str> {
     let persistence = lock_field(&state.persistence).clone();
-    let (cache_removed, list_removed, forget) = {
+    let (cache_removed, list_removed, cleared, forget) = {
         let mut cell = lock_field(&state.cell);
         drop_current(&mut cell);
         let forget = persistence.map(|persistence| forget_in(&mut cell, persistence));
@@ -567,13 +569,14 @@ pub(super) fn disconnect_impl(state: &GithubSession, data_dir: Option<&Path>) ->
         *lock_field(&state.project_merged_pending) = None;
         *lock_field(&state.project_ci_pending) = None;
         *lock_field(&state.project_engineering_pending) = None;
-        let (cache_removed, list_removed) = data_dir.map_or((true, true), |dir| {
+        let (cache_removed, list_removed, cleared) = data_dir.map_or((true, true, Ok(())), |dir| {
             (
-                saved_file::remove_with_temp(&dir.join(cache::CI_CACHE_FILE)),
-                saved_file::remove_with_temp(&dir.join(usage_list::USAGE_LIST_FILE)),
+                saved_file::remove_with_temp(&dir.join(cache::LEGACY_CI_CACHE_FILE)),
+                saved_file::remove_with_temp(&dir.join(usage_list::LEGACY_USAGE_LIST_FILE)),
+                desktop_db::clear_all(&dir.join(desktop_db::DB_FILE)),
             )
         });
-        (cache_removed, list_removed, forget)
+        (cache_removed, list_removed, cleared, forget)
     };
     *lock_field(&state.pending) = None;
     state.cancel.store(true, Ordering::SeqCst);
@@ -587,6 +590,11 @@ pub(super) fn disconnect_impl(state: &GithubSession, data_dir: Option<&Path>) ->
     }
     if !list_removed {
         unremoved.push("usage_list");
+    }
+    match cleared {
+        Ok(()) => {}
+        Err(SavedIssue::Busy) => unremoved.push("database_busy"),
+        Err(_) => unremoved.push("database_unreadable"),
     }
     unremoved
 }

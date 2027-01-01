@@ -1,0 +1,181 @@
+// The database both at-rest GitHub caches live in: `desktop.sqlite3` in the app data folder, one
+// row per cache holding its payload whole. Each cache owns its payload's format and validation.
+//
+// Every operation connects, works and closes, and every write is one transaction. The database is
+// never deleted here, and one a newer version of the app wrote is left alone.
+
+use std::fs;
+use std::io;
+use std::path::Path;
+use std::time::Duration;
+
+use rusqlite::{params, Connection, ErrorCode, OpenFlags, OptionalExtension, TransactionBehavior};
+
+pub(crate) const DB_FILE: &str = "desktop.sqlite3";
+const VERSION: i64 = 1;
+const SCHEMA: &str = "CREATE TABLE github_cache(
+  name TEXT PRIMARY KEY CHECK (name IN ('ci', 'usage_list')),
+  payload BLOB NOT NULL
+) STRICT;";
+// How long a statement waits while another program holds the database.
+const BUSY_WAIT: Duration = Duration::from_millis(250);
+
+// Why saved data could not be used.
+#[derive(Clone, Copy, Debug)]
+pub(super) enum SavedIssue {
+    // A payload this app could not have written, in a healthy database: ignored, and replaced at
+    // the next save.
+    Corrupt,
+    // Another program is holding the database.
+    Busy,
+    // The database could not be opened, read or written, or a newer version of the app wrote it.
+    Unreadable,
+}
+
+impl SavedIssue {
+    // The word the diagnostics log names it by.
+    pub(super) fn label(self) -> &'static str {
+        match self {
+            Self::Corrupt => "corrupt",
+            Self::Busy => "busy",
+            Self::Unreadable => "unreadable",
+        }
+    }
+}
+
+impl From<rusqlite::Error> for SavedIssue {
+    fn from(error: rusqlite::Error) -> Self {
+        match error.sqlite_error_code() {
+            Some(ErrorCode::DatabaseBusy | ErrorCode::DatabaseLocked) => Self::Busy,
+            _ => Self::Unreadable,
+        }
+    }
+}
+
+impl From<io::Error> for SavedIssue {
+    fn from(_: io::Error) -> Self {
+        Self::Unreadable
+    }
+}
+
+// The folder and the file are created when missing, the file owner-only on unix, which SQLite gives
+// its -wal and -shm files too; on Windows the per-user app data folder's access list is what keeps
+// it private. An existing file keeps its mode. The version is checked before anything that could
+// write to the file.
+fn connect(path: &Path) -> Result<Connection, SavedIssue> {
+    if let Some(dir) = path.parent() {
+        fs::create_dir_all(dir)?;
+    }
+    let mut options = fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    match options.open(path) {
+        Err(e) if e.kind() != io::ErrorKind::AlreadyExists => return Err(e.into()),
+        _ => {}
+    }
+    let conn = Connection::open_with_flags(
+        path,
+        OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+    )?;
+    conn.busy_timeout(BUSY_WAIT)?;
+    // What a save or a clear removes is overwritten, not only unlinked.
+    conn.pragma_update(None, "secure_delete", true)?;
+    version(&conn)?;
+    require_wal(&conn)?;
+    Ok(conn)
+}
+
+// 0 for a database with no table yet; any version this app does not know is refused.
+fn version(conn: &Connection) -> Result<i64, SavedIssue> {
+    let version = conn.pragma_query_value(None, "user_version", |row| row.get(0))?;
+    if (0..=VERSION).contains(&version) {
+        Ok(version)
+    } else {
+        Err(SavedIssue::Unreadable)
+    }
+}
+
+// SQLite answers the request with the mode in force, which is another one where it cannot use WAL.
+fn require_wal(conn: &Connection) -> Result<(), SavedIssue> {
+    let mode: String = conn.query_row("PRAGMA journal_mode = WAL", [], |row| row.get(0))?;
+    if mode == "wal" {
+        Ok(())
+    } else {
+        Err(SavedIssue::Unreadable)
+    }
+}
+
+// Called inside a write transaction, so the version read here is the one the table is created under.
+fn create_if_new(conn: &Connection) -> Result<(), SavedIssue> {
+    if version(conn)? == 0 {
+        conn.execute_batch(SCHEMA)?;
+        conn.pragma_update(None, "user_version", VERSION)?;
+    }
+    Ok(())
+}
+
+fn open(path: &Path) -> Result<Connection, SavedIssue> {
+    let mut conn = connect(path)?;
+    if version(&conn)? == 0 {
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        create_if_new(&tx)?;
+        tx.commit()?;
+    }
+    Ok(conn)
+}
+
+// The payload saved under `name`. One longer than `max` bytes is Corrupt and never loaded.
+fn payload(conn: &Connection, name: &str, max: u64) -> Result<Option<Vec<u8>>, SavedIssue> {
+    conn.query_row(
+        "SELECT CASE WHEN length(payload) <= ?2 THEN payload END FROM github_cache WHERE name = ?1",
+        params![name, max as i64],
+        |row| row.get::<_, Option<Vec<u8>>>(0),
+    )
+    .optional()?
+    .map(|payload| payload.ok_or(SavedIssue::Corrupt))
+    .transpose()
+}
+
+// None when nothing is saved under `name`.
+pub(super) fn load(path: &Path, name: &str, max: u64) -> Result<Option<Vec<u8>>, SavedIssue> {
+    payload(&open(path)?, name, max)
+}
+
+// Replaces the payload saved under `name` with what `f` makes of it as it is now, or deletes the row
+// when `f` returns None. A payload longer than `max` bytes reaches `f` as None.
+pub(super) fn update(
+    path: &Path,
+    name: &str,
+    max: u64,
+    f: impl FnOnce(Option<Vec<u8>>) -> Option<Vec<u8>>,
+) -> Result<(), SavedIssue> {
+    let mut conn = open(path)?;
+    let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let saved = match payload(&tx, name, max) {
+        Err(SavedIssue::Corrupt) => None,
+        saved => saved?,
+    };
+    match f(saved) {
+        Some(bytes) => tx.execute(
+            "INSERT OR REPLACE INTO github_cache(name, payload) VALUES (?1, ?2)",
+            params![name, bytes],
+        )?,
+        None => tx.execute("DELETE FROM github_cache WHERE name = ?1", [name])?,
+    };
+    tx.commit()?;
+    Ok(())
+}
+
+// Disconnect's clear: both rows go in one transaction.
+pub(super) fn clear_all(path: &Path) -> Result<(), SavedIssue> {
+    let mut conn = connect(path)?;
+    let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    create_if_new(&tx)?;
+    tx.execute("DELETE FROM github_cache", [])?;
+    tx.commit()?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests;
