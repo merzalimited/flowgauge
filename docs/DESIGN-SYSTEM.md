@@ -757,6 +757,8 @@ Show the matching reasons under Why Turns matched no pull request and incomplete
 An all-unpriced merge has an Unpriced row and no plotted mark. Search pull requests (`#usagePrSearch`) matches
 title, number or tool. Show above 85th percentile combines with the search. A `role="status"` line gives the
 filtered count. Both filters leave the summary and plots intact.
+Under Equivalent cost, a cost above zero draws a bar as wide as its share of the costliest row shown, in data blue,
+or in the percentile amber beside its "Above 85th percentile" label. An Unpriced or zero-cost row draws none.
 
 A sortable column head holds a `button.linklike.usage-sort` with `data-usage-sort` inside its `th`, in the head's own
 type, `--text-faint` with a 1px dotted underline at rest, `--text` on hover, and a 24px minimum target. Only the active
