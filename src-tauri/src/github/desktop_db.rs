@@ -3,6 +3,9 @@
 //
 // Every operation connects, works and closes, and every write is one transaction. The database is
 // never deleted here, and one a newer version of the app wrote is left alone.
+//
+// An earlier version kept each cache in a JSON file beside the database. The transaction that
+// creates the table for a read or a save imports them, so they are imported at most once.
 
 use std::fs;
 use std::io;
@@ -10,6 +13,8 @@ use std::path::Path;
 use std::time::Duration;
 
 use rusqlite::{params, Connection, ErrorCode, OpenFlags, OptionalExtension, TransactionBehavior};
+
+use super::{cache, usage_list};
 
 pub(crate) const DB_FILE: &str = "desktop.sqlite3";
 const VERSION: i64 = 1;
@@ -107,19 +112,42 @@ fn require_wal(conn: &Connection) -> Result<(), SavedIssue> {
 }
 
 // Called inside a write transaction, so the version read here is the one the table is created under.
-fn create_if_new(conn: &Connection) -> Result<(), SavedIssue> {
-    if version(conn)? == 0 {
+// True when this call created it.
+fn create_if_new(conn: &Connection) -> Result<bool, SavedIssue> {
+    let new = version(conn)? == 0;
+    if new {
         conn.execute_batch(SCHEMA)?;
         conn.pragma_update(None, "user_version", VERSION)?;
+    }
+    Ok(new)
+}
+
+// Copies each valid legacy file beside the database into its row as it is. The files stay, and one
+// that is missing or cannot be used is skipped.
+fn import_legacy(conn: &Connection, path: &Path) -> Result<(), SavedIssue> {
+    for (name, seed) in [
+        (cache::ROW, cache::legacy_seed(path)),
+        (usage_list::ROW, usage_list::legacy_seed(path)),
+    ] {
+        if let Some(bytes) = seed {
+            conn.execute(
+                "INSERT INTO github_cache(name, payload) VALUES (?1, ?2)",
+                params![name, bytes],
+            )?;
+        }
     }
     Ok(())
 }
 
-fn open(path: &Path) -> Result<Connection, SavedIssue> {
+// Whichever open first gets a database with no table imports the legacy files, in the transaction
+// that creates it. Success means the import is over, not that there was a file to import.
+pub(super) fn open(path: &Path) -> Result<Connection, SavedIssue> {
     let mut conn = connect(path)?;
     if version(&conn)? == 0 {
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        create_if_new(&tx)?;
+        if create_if_new(&tx)? {
+            import_legacy(&tx, path)?;
+        }
         tx.commit()?;
     }
     Ok(conn)
@@ -167,7 +195,8 @@ pub(super) fn update(
     Ok(())
 }
 
-// Disconnect's clear: both rows go in one transaction.
+// Disconnect's clear: both rows go in one transaction. On a database with no table it creates the
+// table without importing, so a legacy file Disconnect could not delete is never imported.
 pub(super) fn clear_all(path: &Path) -> Result<(), SavedIssue> {
     let mut conn = connect(path)?;
     let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;

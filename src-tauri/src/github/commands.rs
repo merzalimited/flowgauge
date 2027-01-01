@@ -28,7 +28,7 @@ use crate::http::http_client;
 
 // The diagnostics log carries numbers and outcome kinds only: never the codes, the token or the
 // login. These two builders are the only route from a result to a log line, and the log test
-// drives them (a command needs a Tauri `State`, which no test can construct).
+// drives them, not the commands, which need a Tauri `State` only a built app supplies.
 fn begin_detail(r: &Result<DeviceBegin, GithubFailure>) -> String {
     match r {
         Ok(b) => format!(
@@ -681,6 +681,21 @@ fn desktop_db_file<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Option<std::
         .app_data_dir()
         .ok()
         .map(|dir| dir.join(desktop_db::DB_FILE))
+}
+
+// Opens the saved GitHub data when the app starts, so the files an earlier version left are imported
+// before anything reads or clears it. A failure is only logged: the next open that succeeds imports
+// them. `closed` says the import is over, not that there was a file to import.
+pub fn start_saved_data<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
+    let outcome = match desktop_db_file(app).map(|path| desktop_db::open(&path)) {
+        Some(Ok(_)) => "closed",
+        Some(Err(issue)) => issue.label(),
+        None => "no-data-folder",
+    };
+    log::info!(
+        "{}",
+        event_line("github saved data", &format!("import={outcome}"))
+    );
 }
 
 #[cfg(test)]

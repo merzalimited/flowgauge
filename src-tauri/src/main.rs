@@ -141,6 +141,7 @@ fn main() {
             let started = desktop_instance::with_owned_session(
                 desktop_instance::production_paths(app.handle()),
                 |owner, block_path, github_block_path| -> Result<(), Box<dyn std::error::Error>> {
+                    github::start_saved_data(app.handle());
                     usage::launch_telemetry(app.handle());
                     app.state::<jira::JiraSession>()
                         .configure_persistence(owner.clone(), block_path);

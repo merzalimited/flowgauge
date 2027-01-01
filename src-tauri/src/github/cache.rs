@@ -17,11 +17,12 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use super::desktop_db::{self, SavedIssue};
+use super::saved_file::read_bounded;
 use super::{github_instant, valid_login, CiEvidence, CiPermissions};
 
 // The file an earlier version kept the verdicts in.
 pub(super) const LEGACY_CI_CACHE_FILE: &str = "github-ci-cache.json";
-const ROW: &str = "ci";
+pub(super) const ROW: &str = "ci";
 const VERSION: u32 = 5;
 // A no-checks read is final once a read this long after the first one agrees with it.
 const CONFIRM_AFTER_MS: u64 = 24 * 60 * 60 * 1000;
@@ -214,6 +215,18 @@ fn parse(bytes: &[u8]) -> Result<CiCache, SavedIssue> {
     } else {
         Err(SavedIssue::Corrupt)
     }
+}
+
+// The login a payload was saved under; None for one this app could not have written.
+fn payload_login(bytes: &[u8]) -> Option<String> {
+    parse(bytes).ok().map(|cache| cache.fingerprint.login)
+}
+
+// The bytes of the legacy file beside `database`, when they are a valid payload.
+pub(super) fn legacy_seed(database: &Path) -> Option<Vec<u8>> {
+    let file = database.with_file_name(LEGACY_CI_CACHE_FILE);
+    let bytes = read_bounded(&file, MAX_PAYLOAD_BYTES).ok()??;
+    payload_login(&bytes).map(|_| bytes)
 }
 
 // None when no verdicts are saved.

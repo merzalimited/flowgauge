@@ -15,6 +15,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use super::desktop_db::{self, SavedIssue};
+use super::saved_file::read_bounded;
 use super::usage::{read_usage_pull_request, UsagePullRequest, UsagePullRequestRead};
 use super::{
     github_instant, repository_instant, repository_node_id, valid_login, GithubRepositoryChoice,
@@ -23,7 +24,7 @@ use super::{
 
 // The file an earlier version kept the list in.
 pub(super) const LEGACY_USAGE_LIST_FILE: &str = "github-usage-pull-request-list.json";
-const ROW: &str = "usage_list";
+pub(super) const ROW: &str = "usage_list";
 const VERSION: u32 = 1;
 // A payload larger than this is refused before it is parsed, and a list that would be larger is not
 // saved whole.
@@ -71,6 +72,18 @@ fn parse(bytes: &[u8]) -> Result<UsageList, SavedIssue> {
     } else {
         Err(SavedIssue::Corrupt)
     }
+}
+
+// The login a payload was saved under; None for one this app could not have written.
+fn payload_login(bytes: &[u8]) -> Option<String> {
+    parse(bytes).ok().map(|list| list.login)
+}
+
+// The bytes of the legacy file beside `database`, when they are a valid payload.
+pub(super) fn legacy_seed(database: &Path) -> Option<Vec<u8>> {
+    let file = database.with_file_name(LEGACY_USAGE_LIST_FILE);
+    let bytes = read_bounded(&file, MAX_PAYLOAD_BYTES).ok()??;
+    payload_login(&bytes).map(|_| bytes)
 }
 
 // None when no list is saved.
