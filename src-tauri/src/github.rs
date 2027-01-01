@@ -27,7 +27,7 @@
 // or disconnect superseded may keep polling until its 15-minute deadline. It can never install a
 // token (the epoch guard refuses it), so the cost is a wasted poll, never a custody break.
 
-mod cache;
+pub(crate) mod cache;
 mod changes;
 mod checks;
 mod ci;
@@ -47,7 +47,7 @@ mod saved_sign_in;
 mod sign_in;
 mod timelines;
 mod usage;
-mod usage_list;
+pub(crate) mod usage_list;
 
 // main.rs registers the commands at `github::<command>`; only a glob re-export carries the
 // hidden items `#[tauri::command]` generates beside each.

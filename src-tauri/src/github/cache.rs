@@ -21,7 +21,7 @@ use super::saved_file::read_bounded;
 use super::{github_instant, valid_login, CiEvidence, CiPermissions};
 
 // The file an earlier version kept the verdicts in.
-pub(super) const LEGACY_CI_CACHE_FILE: &str = "github-ci-cache.json";
+pub(crate) const LEGACY_CI_CACHE_FILE: &str = "github-ci-cache.json";
 pub(super) const ROW: &str = "ci";
 const VERSION: u32 = 5;
 // A no-checks read is final once a read this long after the first one agrees with it.
