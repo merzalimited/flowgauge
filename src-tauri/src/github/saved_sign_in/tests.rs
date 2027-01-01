@@ -1,18 +1,22 @@
 use super::*;
 use crate::github::sign_in::{cancel_impl, device_wait_impl, disconnect_impl, session_status_impl};
 use crate::github::test_support::{
-    begin_against, client, device_body, fetch_project, granted, persistence, project_answers,
-    project_fixture, queued_http_server, record, remembered_session, request_body, restart,
-    serve_in_order, token_body, user_body, user_route, FakeStore, SteppedClock, ACCESS,
+    begin_against, cache_row, client, desktop_db_in, device_body, fetch_project, github_app_in,
+    granted, persistence, project_answers, project_fixture, queued_http_server, record,
+    remembered_session, request_body, restart, serve_in_order, token_body, usage_list_body,
+    usage_list_entry, user_body, user_route, write_row, FakeStore, SteppedClock, ACCESS,
     ANSWER_ORDER, DEVICE, LOGIN, REFRESH, ROTATED_REFRESH, ROTATED_TOKEN, TOKEN, USER,
 };
-use crate::github::{begin_pull, settle_project_fetch};
+use crate::github::{begin_pull, settle_project_fetch, start_saved_data, usage_saved_impl};
 use crate::test_support::{
     json_response, scripted_http_server, scripted_http_server_in_turn, ScriptedServer, TempDir,
+    ThreadLogCapture,
 };
+use rusqlite::Connection;
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::sync::atomic::Ordering;
+use tauri::Manager;
 
 // The name and value of each field of a recorded form request.
 fn form(raw: &str) -> BTreeMap<String, String> {
@@ -187,13 +191,10 @@ async fn a_refused_saved_sign_in_is_removed_and_reported_ended() {
 
 #[tokio::test]
 async fn an_unreachable_github_keeps_the_saved_sign_in_and_reports_unchecked() {
-    let closed = {
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        format!("http://127.0.0.1:{}", listener.local_addr().unwrap().port())
-    };
+    let closed = "http://127.0.0.1:9";
     let unavailable = scripted_http_server(vec![(ACCESS.into(), json_response(503, &json!({})))]);
     for (case, base) in [
-        ("refused connection", closed),
+        ("refused connection", closed.to_string()),
         ("refresh 503", unavailable.base.clone()),
     ] {
         let dir = TempDir::new("github-restore-unchecked");
@@ -219,6 +220,62 @@ async fn an_unreachable_github_keeps_the_saved_sign_in_and_reports_unchecked() {
     assert_eq!(status["connected"], false);
     assert_eq!(store.item_text(), Some(record(ROTATED_REFRESH)));
     assert!(!block.exists());
+}
+
+// Mutations: omit the clear; return before the store write when the clear fails; leave the flag
+// false in `SessionStatus`.
+#[tokio::test]
+async fn a_restore_clears_another_login_and_survives_a_busy_database() {
+    for busy in [false, true] {
+        let tmp = TempDir::new("github-restore-rows");
+        let path = desktop_db_in(&tmp);
+        let app = github_app_in(&tmp.0);
+        start_saved_data(app.handle());
+        let list = usage_list_body("hubot", json!({ "R_USAGE": usage_list_entry() }));
+        write_row(&path, "usage_list", &list);
+        let saved = cache_row(&path, "usage_list");
+
+        let state = app.state::<GithubSession>();
+        let store = FakeStore::holding(&record(REFRESH));
+        let block = block_in(&tmp);
+        let github = rotating_github();
+        *lock_field(&state.persistence) = Some(persistence(&store, &block, &github.base));
+        let holder = busy.then(|| {
+            let holder = Connection::open(&path).unwrap();
+            holder.execute_batch("BEGIN IMMEDIATE").unwrap();
+            holder
+        });
+        let capture = ThreadLogCapture::start();
+        restore_once(&client(), &github.base, &state).await;
+        let status = status_of(&state);
+        drop(holder);
+
+        if !busy {
+            assert!(
+                cache_row(&path, "usage_list").is_none(),
+                "a restore clears another login's row"
+            );
+            assert_eq!(status["connected"], true, "{status}");
+            assert_eq!(status.get("savedDataKept"), None, "{status}");
+            continue;
+        }
+        assert_eq!(status["connected"], true, "{status}");
+        assert_eq!(status["saved"], "remembered", "{status}");
+        assert_eq!(status["savedDataKept"], true, "{status}");
+        assert_eq!(store.item_text(), Some(record(ROTATED_REFRESH)));
+        let clears: Vec<String> = capture
+            .lines()
+            .into_iter()
+            .filter(|line| line.starts_with("github saved data:"))
+            .collect();
+        assert_eq!(clears, ["github saved data: clear=busy"]);
+        assert!(
+            cache_row(&path, "usage_list") == saved,
+            "the row the restore could not clear is still there"
+        );
+        let shown = usage_saved_impl(&state, Some(&path), "octocat/usage-demo").unwrap();
+        assert_eq!(serde_json::to_value(shown).unwrap(), Value::Null);
+    }
 }
 
 // The restore's refresh meets a 503 page, which does not read as JSON, so the saved sign-in stays
@@ -1333,17 +1390,14 @@ async fn a_refused_renewal_ends_the_sign_in_and_removes_the_record() {
 
 #[tokio::test]
 async fn a_network_failure_during_renewal_keeps_the_sign_in() {
-    let closed = {
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        format!("http://127.0.0.1:{}", listener.local_addr().unwrap().port())
-    };
+    let closed = "http://127.0.0.1:9";
 
     // Ten minutes left: the read goes on with the token it holds.
     let dir = TempDir::new("github-renew-offline");
     let store = FakeStore::holding(&record(REFRESH));
     let fixture = project_fixture();
     let github = queued_http_server(project_answers(&fixture, |_, _| {}));
-    let state = held_session(&store, &block_in(&dir), &closed, ten_minutes_left());
+    let state = held_session(&store, &block_in(&dir), closed, ten_minutes_left());
     let (read, _) = fetch_project(&github.base, &state).await;
     assert!(read.is_ok(), "{:?}", read.err());
     assert!(
@@ -1364,7 +1418,7 @@ async fn a_network_failure_during_renewal_keeps_the_sign_in() {
     let state = held_session(
         &store,
         &block_in(&dir),
-        &closed,
+        closed,
         SystemTime::now() - Duration::from_secs(1),
     );
     let (read, _) = fetch_project(&unread.base, &state).await;

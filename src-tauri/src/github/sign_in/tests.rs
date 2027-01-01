@@ -1,14 +1,16 @@
 use super::*;
 use crate::github::test_support::{
     begin_against, cache_row, ci_cache_body, client, connected_session, desktop_db_in, device_body,
-    granted, persistence, queued_http_server, record, restart, seed_cache_rows, serve_in_order,
-    token_body, usage_list_body, usage_list_entry, user_body, user_route, FakeStore, HeldServer,
-    SteppedClock, ACCESS, DEVICE, DEVICE_CODE, LOGIN, REFRESH, ROTATED_REFRESH, ROTATED_TOKEN,
-    TOKEN, USER, USER_CODE,
+    github_app_in, granted, other_entry, persistence, queued_http_server, record, restart,
+    seed_cache_rows, serve_in_order, token_body, usage_list_body, usage_list_entry, user_body,
+    user_route, FakeStore, HeldServer, SteppedClock, ACCESS, DEVICE, DEVICE_CODE, LOGIN, REFRESH,
+    ROTATED_REFRESH, ROTATED_TOKEN, TOKEN, USER, USER_CODE,
 };
 use crate::test_support::{json_response, scripted_http_server, ProcessLogCapture, TempDir};
+use rusqlite::Connection;
 use serde_json::json;
 use std::sync::Mutex;
+use tauri::Manager;
 
 fn held_http_server(responses: Vec<String>) -> HeldServer {
     serve_in_order(responses, Some(0))
@@ -769,6 +771,149 @@ fn disconnect_clears_both_rows() {
         assert!(cache_row(&path, name).is_none(), "the {name} row is gone");
     }
     assert!(!holds_title(), "and so are the bytes it held");
+}
+
+// What the page receives when a parked device sign-in completes against `base`.
+async fn sign_in_answer(base: &str, state: &GithubSession) -> Value {
+    park(state, 1, Duration::from_secs(30));
+    let connected = device_wait_impl(&client(), base, base, state, &SteppedClock::new())
+        .await
+        .expect("the sign-in succeeds");
+    serde_json::to_value(connected).unwrap()
+}
+
+// The app started over `list` in the file an earlier version left, with `verdicts` saved as its CI
+// row.
+fn app_holding(
+    tmp: &TempDir,
+    list: &[u8],
+    verdicts: &[u8],
+) -> tauri::App<tauri::test::MockRuntime> {
+    std::fs::write(tmp.0.join("github-usage-pull-request-list.json"), list).unwrap();
+    let app = github_app_in(&tmp.0);
+    crate::github::start_saved_data(app.handle());
+    let path = desktop_db_in(tmp);
+    assert!(
+        cache_row(&path, "usage_list").as_deref() == Some(list),
+        "the start imports the list"
+    );
+    seed_cache_rows(&path, &[("ci", verdicts)]);
+    app
+}
+
+// Mutations: remove the clear; drop the login comparison; keep a corrupt row; clear before the
+// epoch check; leave the flag false in `Connected`; take the flag on read, in `device_wait_impl`
+// and in `session_status_impl`, each in turn; keep the earlier flag when a clear succeeds.
+#[tokio::test]
+async fn a_sign_in_keeps_only_its_own_rows() {
+    let list_of = |login: &str| {
+        let list = usage_list_body(login, json!({ "R_USAGE": usage_list_entry() }));
+        serde_json::to_vec(&list).unwrap()
+    };
+    let verdicts_of = |login: &str| {
+        let verdicts = ci_cache_body(login, &[], json!({ "PR_81": other_entry() }));
+        serde_json::to_vec(&verdicts).unwrap()
+    };
+    let server = scripted_http_server(vec![
+        (ACCESS.into(), json_response(200, &token_body())),
+        user_route(),
+    ]);
+
+    for (case, list, verdicts, kept) in [
+        (
+            "another login's list",
+            list_of("hubot"),
+            verdicts_of(LOGIN),
+            "ci",
+        ),
+        (
+            "another login's verdicts",
+            list_of(LOGIN),
+            verdicts_of("hubot"),
+            "usage_list",
+        ),
+        (
+            "corrupt verdicts",
+            list_of(LOGIN),
+            b"{".to_vec(),
+            "usage_list",
+        ),
+    ] {
+        let tmp = TempDir::new("sign-in-rows");
+        let path = desktop_db_in(&tmp);
+        let app = app_holding(&tmp, &list, &verdicts);
+        let answer = sign_in_answer(&server.base, &app.state::<GithubSession>()).await;
+        for (name, saved) in [("usage_list", list), ("ci", verdicts)] {
+            let row = cache_row(&path, name);
+            if name == kept {
+                assert!(row == Some(saved), "{case}: the {name} row stays as it was");
+            } else {
+                assert!(row.is_none(), "{case}: the {name} row goes");
+            }
+        }
+        assert_eq!(answer.get("savedDataKept"), None, "{case}");
+    }
+
+    // A Disconnect while the token request is held supersedes the sign-in, so it clears nothing.
+    let tmp = TempDir::new("sign-in-rows");
+    let path = desktop_db_in(&tmp);
+    let (list, verdicts) = (list_of("hubot"), verdicts_of("hubot"));
+    let app = app_holding(&tmp, &list, &verdicts);
+    let state = app.state::<GithubSession>();
+    let held = held_http_server(vec![
+        json_response(200, &token_body()),
+        json_response(200, &user_body()),
+    ]);
+    park(&state, 1, Duration::from_secs(30));
+    let (http, clock) = (client(), SteppedClock::new());
+    let (answer, ()) = tokio::join!(
+        device_wait_impl(&http, &held.base, &held.base, &state, &clock),
+        async {
+            held.wait_received().await;
+            drop_current(&mut lock_field(&state.cell));
+            held.release();
+        }
+    );
+    assert_eq!(answer.err(), Some(GithubFailure::Superseded));
+    for (name, saved) in [("usage_list", list), ("ci", verdicts)] {
+        assert!(
+            cache_row(&path, name) == Some(saved),
+            "a superseded sign-in keeps the {name} row"
+        );
+    }
+
+    // Another program holds the database, so the row cannot go, and the sign-in says so until the
+    // next one.
+    let tmp = TempDir::new("sign-in-rows");
+    let path = desktop_db_in(&tmp);
+    let list = list_of("hubot");
+    let app = app_holding(&tmp, &list, &verdicts_of(LOGIN));
+    let state = app.state::<GithubSession>();
+    let status = || serde_json::to_value(session_status_impl(&state)).unwrap();
+    let holder = Connection::open(&path).unwrap();
+    holder.execute_batch("BEGIN IMMEDIATE").unwrap();
+    let answer = sign_in_answer(&server.base, &state).await;
+    assert_eq!(answer["savedDataKept"], true, "{answer}");
+    for read in ["first", "second"] {
+        let status = status();
+        assert_eq!(status["connected"], true, "{read} read: {status}");
+        assert_eq!(status["savedDataKept"], true, "{read} read: {status}");
+    }
+    drop(holder);
+    assert!(
+        cache_row(&path, "usage_list") == Some(list),
+        "the row the sign-in could not clear is still there"
+    );
+
+    let answer = sign_in_answer(&server.base, &state).await;
+    assert_eq!(answer.get("savedDataKept"), None, "{answer}");
+    let status = status();
+    assert_eq!(status["connected"], true, "{status}");
+    assert_eq!(status.get("savedDataKept"), None, "{status}");
+    assert!(
+        cache_row(&path, "usage_list").is_none(),
+        "the next sign-in clears it"
+    );
 }
 
 // ---- status, expiry and the check -------------------------------------------------------

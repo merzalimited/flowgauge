@@ -534,6 +534,7 @@ const PROJECT_READ = JSON.parse(fs.readFileSync(path.resolve(__dirname, '..', 'f
 const PROJECT_URL = 'https://github.com/orgs/flowgauge-labs/projects/7';
 const PROJECT_SCRIPT: Script = githubProjectScript(PROJECT_READ);
 const UNREACHABLE_GITHUB = 'Couldn’t reach GitHub. Check your connection and try again.';
+const SAVED_DATA_KEPT = 'Could not clear CI results and pull requests another GitHub account may have saved on this device. Any left stay hidden while you are signed in; Disconnect tries to delete them.';
 const DEVICE_BEGIN = { userCode: 'WDJB-MJHT', verificationUri: 'https://github.com/login/device', expiresIn: 899, interval: 5, browserOpened: true };
 // A usage file whose Turns all sit in one repository, so the Usage view offers its sign-in controls.
 const USAGE_LEDGER = fs.readFileSync(path.resolve(__dirname, '..', 'fixtures', 'usage-view', 'compare.jsonl'), 'utf8');
@@ -561,6 +562,7 @@ const offlineNote = (account: string, issues: string) =>
   new RegExp(`^Offline: showing data from .+ · ${escapeRegExp(account)} · ${escapeRegExp(issues)}$`);
 const emitJiraStatus = (page: Page, status: unknown) =>
   page.evaluate((status) => (window as any).__emitJiraStatus(status), status);
+const errorBanner = (page: Page) => page.getByRole('alert').locator('.error-banner-message');
 const savedOf = async (page: Page, source: string) => (await savedCopies(page)).filter(record => record.source === source);
 const jiraNotice = (page: Page) => page.locator('#liveCredentialNotice');
 const githubNotice = (page: Page) => page.locator('#githubCredentialNotice');
@@ -757,12 +759,13 @@ test.describe('The saved copies after a restart', () => {
     expect(await savedCopies(next)).toEqual(saved);
   });
 
+  // Mutation: call githubPaintConnected at the device caller.
   test('connecting another GitHub login withdraws the saved Project on screen even after Disconnect deleted it', async ({ page }) => {
     const online = await pullProject(page, 'ada-l', {
       github_project_fetch: [PROJECT_SCRIPT.github_project_fetch as Step, { err: { kind: 'network-error' } }],
       github_disconnect: { ok: { saved: 'forgotten', unremoved: [] } },
       github_device_begin: { ok: DEVICE_BEGIN },
-      github_device_wait: { ok: { login: 'hubot', saved: 'remembered' } },
+      github_device_wait: { ok: { login: 'hubot', saved: 'remembered', savedDataKept: true } },
     }, USAGE_LEDGER);
 
     // Load the same address with no connection: the saved Project shows under its login.
@@ -788,6 +791,9 @@ test.describe('The saved copies after a restart', () => {
     await expect(page.locator('#usageView')).toBeHidden();
     await expect(page.locator('#emptyState')).toBeVisible();
     await expect(page.locator('#fileStatus')).not.toContainText('Offline:');
+    // The sign-in could not clear the other login's rows, and the page says so.
+    await expect(errorBanner(page)).toBeVisible();
+    await expect(errorBanner(page)).toHaveText(SAVED_DATA_KEPT);
   });
 
   test('a restart that cannot read the saved copies says so for each source, and shows and offers neither', async ({ page }) => {
@@ -930,6 +936,7 @@ test.describe('Delete saved copy', () => {
     await expect.poll(() => savedCopies(next)).toEqual([]);
   });
 
+  // Mutation: call githubPaintConnected at the retry caller alone.
   test('Delete saved copy in the Filters drawer withdraws the shown saved Project and deletes it with no connection', async ({ page }) => {
     const online = await pullProject(page, 'ada-l');
 
@@ -957,6 +964,24 @@ test.describe('Delete saved copy', () => {
     await expect(showSavedProject(next)).toHaveCount(0);
     await expect.poll(() => savedOf(next, 'github-project')).toEqual([]);
     expect(await toolCalls(next)).toBe(calls);
+
+    // With no saved copy left, no board shows offline, so nothing retries the sign-in but the button.
+    const again = await restart(next, {
+      jira_session_status: { ok: JIRA_NONE },
+      github_session_status: { ok: githubSignedOut('unchecked') },
+      github_session_retry: { ok: { ...githubSignedIn('ada-l'), savedDataKept: true } },
+    });
+    const retries = () => again.evaluate(() => (window as any).__TAURI_CALLS__.filter((cmd: string) => cmd === 'github_session_retry').length as number);
+    await pickTab(again, 'GitHub');
+    const tryAgain = githubNotice(again).getByRole('button', { name: 'Try again', exact: true });
+    await expect(tryAgain).toBeVisible();
+    expect(await retries()).toBe(0);
+    await tryAgain.click();
+    await expect(again.locator('#githubConnectedLine')).toBeVisible();
+    await expect(again.locator('#githubConnectedLine')).toContainText('Connected to GitHub as ada-l.');
+    expect(await retries()).toBe(1);
+    await expect(errorBanner(again)).toBeVisible();
+    await expect(errorBanner(again)).toHaveText(SAVED_DATA_KEPT);
   });
 });
 
@@ -964,6 +989,7 @@ test.describe('Delete saved copy', () => {
 // Disconnect states its own sentence, then every saved thing it could not delete, so a copy left on the device is never
 // reported as gone.
 test.describe('GitHub Disconnect', () => {
+  // Mutation: drop one label's sentence.
   test('GitHub Disconnect says what it could not delete after its own sentence', async ({ page }) => {
     const D = 'Disconnected. To also revoke the token, use GitHub Settings → Applications → Authorized GitHub Apps.';
     const RETRY = 'Connect again and press Disconnect to retry.';
@@ -972,6 +998,8 @@ test.describe('GitHub Disconnect', () => {
         { ok: { saved: 'forgotten', unremoved: [] } },
         { ok: { saved: 'forgotten', unremoved: ['usage_list'] } },
         { ok: { saved: 'forgotten', unremoved: ['ci_cache', 'usage_list'] } },
+        { ok: { saved: 'forgotten', unremoved: ['database_busy'] } },
+        { ok: { saved: 'forgotten', unremoved: ['database_unreadable'] } },
         { ok: { saved: 'forget-pending', unremoved: null } },
       ],
     });
@@ -989,13 +1017,21 @@ test.describe('GitHub Disconnect', () => {
 
     // The board copy goes now; the native answer names the Usage list it could not remove.
     await disconnectAgain();
-    await expect(status).toHaveText(`${D} Could not delete the pull request list saved on this device; you can delete github-usage-pull-request-list.json from the app’s data folder yourself. ${RETRY}`);
+    await expect(status).toHaveText(`${D} Could not delete the pull request list file an earlier version left on this device. “Clearing your data” in Flowgauge’s privacy guide says how to remove saved data yourself. ${RETRY}`);
     await expect(status).toHaveClass(/live-connect-error/);
     await expect.poll(() => savedOf(page, 'github-project')).toEqual([]);
 
     // Both files, in the order the answer lists them.
     await disconnectAgain();
-    await expect(status).toHaveText(`${D} Could not delete the CI results saved on this device; you can delete github-ci-cache.json from the app’s data folder yourself. Could not delete the pull request list saved on this device; you can delete github-usage-pull-request-list.json from the app’s data folder yourself. ${RETRY}`);
+    await expect(status).toHaveText(`${D} Could not delete the CI results file an earlier version left on this device. “Clearing your data” in Flowgauge’s privacy guide says how to remove saved data yourself. Could not delete the pull request list file an earlier version left on this device. “Clearing your data” in Flowgauge’s privacy guide says how to remove saved data yourself. ${RETRY}`);
+    await expect(status).toHaveClass(/live-connect-error/);
+
+    // The saved rows themselves: the database another program holds, then one the app cannot open.
+    await disconnectAgain();
+    await expect(status).toHaveText(`${D} Could not clear the CI results and pull request list saved on this device, because another program is using them. Close any program that has desktop.sqlite3 open. ${RETRY}`);
+    await expect(status).toHaveClass(/live-connect-error/);
+    await disconnectAgain();
+    await expect(status).toHaveText(`${D} Could not clear the CI results and pull request list saved on this device, because Flowgauge couldn’t open them. “Clearing your data” in Flowgauge’s privacy guide says how to remove saved data yourself. ${RETRY}`);
     await expect(status).toHaveClass(/live-connect-error/);
 
     // The worker had not said within the wait: the page says it could not confirm.
