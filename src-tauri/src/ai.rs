@@ -5,9 +5,10 @@
 //
 // The host is chosen ONCE, at connect, and stored beside the credential: either a provider
 // constant below or a user-typed endpoint that validate_endpoint accepted. Every later
-// request is built from that stored base, so neither a body nor a command argument can move a
-// request off it: ai_connect is the only command that names an endpoint at all, and the byte
-// guard in the tests pins that.
+// request of the session is built from that stored base, so neither a body nor a command argument
+// can move one off it. Only one other command names an endpoint: ai_local_models asks a model
+// server on this machine what it offers, takes nothing but that address, and so has no key or
+// board data to send. The byte guard in the tests pins both signatures.
 //
 // Division of labour: Rust attaches the key and sends whatever request body page
 // JS built; every prompt, schema, and provider-shape decision lives in src/script/07c-coach-ai.js.
@@ -44,12 +45,18 @@ const OPENAI_API_BASE: &str = "https://api.openai.com/v1";
 const ANTHROPIC_VERSION: &str = "2023-06-01";
 const PROVIDER_ANTHROPIC: &str = "anthropic";
 const PROVIDER_OPENAI: &str = "openai";
+// A model server on this machine. It has no host of its own, so a connect always types one.
+const PROVIDER_LOCAL: &str = "local";
 // An API key is a short ASCII token; anything longer or carrying whitespace or control bytes is
 // refused before it can reach a header (a rejected key is never sent anywhere). A model id is the
 // same shape, and an endpoint is a URL: both are capped for the same reason.
 const MAX_KEY_BYTES: usize = 512;
 const MAX_MODEL_BYTES: usize = 128;
 const MAX_ENDPOINT_BYTES: usize = 2048;
+// Whatever program answers on a local port is untrusted, so its model list is read only this far.
+const MAX_MODEL_LIST_BYTES: usize = 1024 * 1024;
+// And only this many of its names are offered.
+const MAX_LOCAL_MODELS: usize = 200;
 // How often an in-flight completion looks at the cancel bit while the provider is still answering.
 const CANCEL_POLL: Duration = Duration::from_millis(50);
 
@@ -115,7 +122,8 @@ fn valid_key(key: &str) -> bool {
     !key.is_empty() && key.len() <= MAX_KEY_BYTES && key.bytes().all(|b| b.is_ascii_graphic())
 }
 
-// A user-typed endpoint, validated ONCE at connect and then the only host that session reaches.
+// A user-typed endpoint, validated before any request; at connect, ONCE, and then it is the only
+// host that session reaches.
 // The rules mirror valid_site's defence in depth in jira/validate.rs: https anywhere, plaintext http only
 // to this machine (a local model server), and never a URL carrying credentials, a query, or a
 // fragment that the transport would replay with the key attached. The Err is a kind and never
@@ -143,6 +151,16 @@ fn validate_endpoint(text: &str) -> Result<String, AiFailure> {
         return Err(AiFailure::EndpointExtra);
     }
     Ok(url.as_str().trim_end_matches('/').to_string())
+}
+
+// Local's endpoint, for connect and discovery alike: the rules above, and then this machine only,
+// for https as well as http.
+fn validate_local_endpoint(text: &str) -> Result<String, AiFailure> {
+    let endpoint = validate_endpoint(text)?;
+    if !reqwest::Url::parse(&endpoint).is_ok_and(|url| is_loopback_host(&url)) {
+        return Err(AiFailure::EndpointNotLocal);
+    }
+    Ok(endpoint)
 }
 
 // "localhost", or an address in a loopback range (127.0.0.0/8, ::1). Parsed as an address, so a
@@ -194,12 +212,19 @@ fn provider_of(name: &str) -> Result<&'static str, AiFailure> {
     match name {
         PROVIDER_ANTHROPIC => Ok(PROVIDER_ANTHROPIC),
         PROVIDER_OPENAI => Ok(PROVIDER_OPENAI),
+        PROVIDER_LOCAL => Ok(PROVIDER_LOCAL),
         _ => Err(AiFailure::UnsupportedProvider),
     }
 }
 
+// Which wire shape a provider speaks: Local servers speak OpenAI's, everything else Anthropic's.
+fn openai_shape(provider: &str) -> bool {
+    matches!(provider, PROVIDER_OPENAI | PROVIDER_LOCAL)
+}
+
 // The provider's own host: the base a connect with no endpoint uses, and the yardstick the status
-// uses to tell a user-typed endpoint apart from the constant.
+// uses to tell a user-typed endpoint apart from the constant. Local has none: a connect that names
+// no endpoint is refused before this base could be used.
 fn provider_base(provider: &str) -> &'static str {
     if provider == PROVIDER_OPENAI {
         OPENAI_API_BASE
@@ -208,27 +233,27 @@ fn provider_base(provider: &str) -> &'static str {
     }
 }
 
-// One provider round trip. The errors are KINDS only (the log line quotes them); a provider
-// body, a header, or the key never reaches an Err. Each provider gets its own auth header; an
-// empty key is the local-endpoint case and gets none.
-async fn ai_request(
+// Send one provider request and map its status, leaving the body unread. The errors are KINDS only
+// (the log line quotes them); a provider body, a header, or the key never reaches an Err. Each wire
+// shape gets its own auth header; an empty key is the local-endpoint case and gets none.
+async fn ai_send(
     client: &reqwest::Client,
     method: reqwest::Method,
     url: &str,
     provider: &str,
     key: &str,
     body: Option<&Value>,
-) -> Result<Value, AiFailure> {
+) -> Result<reqwest::Response, AiFailure> {
     let mut req = client
         .request(method, url)
         .header("accept", "application/json");
     // The version header names the wire shape, not the credential, so a keyless
     // Anthropic-compatible endpoint still gets it.
-    if provider != PROVIDER_OPENAI {
+    if !openai_shape(provider) {
         req = req.header("anthropic-version", ANTHROPIC_VERSION);
     }
     if !key.is_empty() {
-        req = if provider == PROVIDER_OPENAI {
+        req = if openai_shape(provider) {
             req.header("authorization", format!("Bearer {key}"))
         } else {
             req.header("x-api-key", key)
@@ -250,10 +275,33 @@ async fn ai_request(
         529 => Some(AiFailure::Overloaded),
         status => Some(AiFailure::HttpStatus { status }),
     };
-    if let Some(failure) = failure {
-        return Err(failure);
-    }
+    failure.map_or(Ok(resp), Err)
+}
+
+// One provider round trip: the request above, then its whole answer as JSON.
+async fn ai_request(
+    client: &reqwest::Client,
+    method: reqwest::Method,
+    url: &str,
+    provider: &str,
+    key: &str,
+    body: Option<&Value>,
+) -> Result<Value, AiFailure> {
+    let resp = ai_send(client, method, url, provider, key, body).await?;
     resp.json::<Value>().await.map_err(|_| AiFailure::BadJson)
+}
+
+// A local server's model list as JSON, refused as soon as the bytes read pass the limit rather than
+// once the server has finished sending.
+async fn bounded_json(mut resp: reqwest::Response) -> Result<Value, AiFailure> {
+    let mut bytes = Vec::new();
+    while let Some(chunk) = resp.chunk().await.map_err(|_| AiFailure::BadJson)? {
+        if bytes.len() + chunk.len() > MAX_MODEL_LIST_BYTES {
+            return Err(AiFailure::BadJson);
+        }
+        bytes.extend_from_slice(&chunk);
+    }
+    serde_json::from_slice(&bytes).map_err(|_| AiFailure::BadJson)
 }
 
 // Validate the key with one cheap probe (the models listing costs no tokens), then install it
@@ -270,7 +318,13 @@ async fn ai_connect_impl(
 ) -> Result<AiConnectInfo, AiFailure> {
     let r = async {
         let provider = provider_of(provider)?;
-        let endpoint = endpoint.map(validate_endpoint).transpose()?;
+        let local = provider == PROVIDER_LOCAL;
+        let endpoint = if local {
+            let typed = endpoint.ok_or(AiFailure::EndpointMalformed)?;
+            Some(validate_local_endpoint(typed)?)
+        } else {
+            endpoint.map(validate_endpoint).transpose()?
+        };
         if !valid_model(model) {
             return Err(AiFailure::InvalidModel);
         }
@@ -282,12 +336,17 @@ async fn ai_connect_impl(
         }
         let base = endpoint.as_deref().unwrap_or(fixed_base).to_string();
         let client = ai_client(&base)?;
-        let probe = if provider == PROVIDER_OPENAI {
+        let probe = if openai_shape(provider) {
             format!("{base}/models")
         } else {
             format!("{base}/v1/models?limit=1")
         };
-        ai_request(&client, reqwest::Method::GET, &probe, provider, key, None).await?;
+        let get = reqwest::Method::GET;
+        if local {
+            bounded_json(ai_send(&client, get, &probe, provider, key, None).await?).await?;
+        } else {
+            ai_request(&client, get, &probe, provider, key, None).await?;
+        }
         // The vendor's own host typed into the base URL field is not a custom endpoint: the page
         // reads `endpoint` to decide the lean body.
         let endpoint = endpoint.filter(|e| e != fixed_base);
@@ -329,12 +388,67 @@ pub async fn ai_connect(
     .await
 }
 
+// What a local server offers. `omitted` says the list is incomplete: an entry had no name this app
+// could send, or came after the last one offered.
+#[derive(Serialize)]
+pub(crate) struct AiLocalModels {
+    models: Vec<String>,
+    omitted: bool,
+}
+
+// The names in an OpenAI-shaped model list, in the server's order. A null list is an empty one
+// (some servers encode it so), a repeat is no loss, and an answer with no list is a failure rather
+// than an empty offer.
+fn local_model_list(list: &Value) -> Result<AiLocalModels, AiFailure> {
+    let entries = match list.get("data") {
+        Some(Value::Array(entries)) => entries.as_slice(),
+        Some(Value::Null) => &[],
+        _ => return Err(AiFailure::BadJson),
+    };
+    let mut models: Vec<String> = Vec::new();
+    let mut omitted = false;
+    for entry in entries {
+        match entry.get("id").and_then(Value::as_str) {
+            Some(id) if models.iter().any(|kept| kept == id) => {}
+            Some(id) if valid_model(id) && models.len() < MAX_LOCAL_MODELS => {
+                models.push(id.to_string());
+            }
+            _ => omitted = true,
+        }
+    }
+    Ok(AiLocalModels { models, omitted })
+}
+
+// One keyless read of a local server's model list, before any session exists. The impl takes the
+// client builder so the tests can inject a proxy; the command always passes http_client_builder.
+async fn ai_local_models_impl(
+    builder: reqwest::ClientBuilder,
+    endpoint: &str,
+) -> Result<AiLocalModels, AiFailure> {
+    let r = async {
+        let base = validate_local_endpoint(endpoint)?;
+        let client = ai_client_from(builder, &base)?;
+        let url = format!("{base}/models");
+        let get = reqwest::Method::GET;
+        let resp = ai_send(&client, get, &url, PROVIDER_LOCAL, "", None).await?;
+        local_model_list(&bounded_json(resp).await?)
+    }
+    .await;
+    log::info!("{}", event_line("ai local models", &result_detail(&r)));
+    r
+}
+
+#[tauri::command]
+pub async fn ai_local_models(endpoint: String) -> Result<AiLocalModels, AiFailure> {
+    ai_local_models_impl(http_client_builder(), &endpoint).await
+}
+
 // The one allowlist applied to a body (see the header): with no `tools` field the body is
 // untouched; with one, every entry must be an object the page defined. Anthropic spells that
-// with `type` absent or "custom"; both OpenAI routes require the explicit "function".
+// with `type` absent or "custom"; the OpenAI shape requires the explicit "function".
 // Every other spelling is a provider-run tool.
 fn only_page_tools(body: &Value, provider: &str) -> bool {
-    let openai = provider == PROVIDER_OPENAI;
+    let openai = openai_shape(provider);
     // Chat Completions' hosted web search lives in `web_search_options`, and OpenRouter's in a
     // top-level `plugins` list; neither is a `tools[]` entry, so both are refused by name on
     // either shape (a gateway may speak the Anthropic shape and still read them).
@@ -384,7 +498,7 @@ async fn ai_complete_impl(
             .map(|c| (c.base.clone(), c.key.clone(), c.endpoint.clone()))
             .ok_or(AiFailure::NotConnected)?;
         let client = ai_client(&base)?;
-        let url = if provider == PROVIDER_OPENAI {
+        let url = if openai_shape(provider) {
             let path = if endpoint.is_none() {
                 "responses"
             } else {

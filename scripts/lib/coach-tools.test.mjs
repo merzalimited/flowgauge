@@ -27,8 +27,8 @@ const uploadFixture = (name, options) => loadUploadedPage(readFileSync(`fixtures
 let constant;
 const constantBoard = () => constant ??= uploadFixture('jira_constant_throughput.csv');
 
-const run = (context, name, input) => {
-  const r = context.aiRunTool(name, input);
+const run = (context, name, input, session) => {
+  const r = context.aiRunTool(name, input, session);
   return { isError: r.isError, result: JSON.parse(r.content) };
 };
 
@@ -223,6 +223,29 @@ describe('read-only tools over the constant-throughput board', () => {
       assert.deepEqual(plain, ['37']);
     });
   });
+});
+
+// new behaviour
+test('readGuide returns each guide in full, and only a Local session has it', () => {
+  const context = constantBoard();
+  const local = { provider: 'local', endpoint: 'http://localhost:11434/v1', model: 'qwen3:8b' };
+  const { COACH_GUIDES } = loadPage('', ['COACH_GUIDES'], context).page;
+  for (const guide of COACH_GUIDES) {
+    const { isError, result } = run(context, 'readGuide', { id: guide.id }, local);
+    assert.equal(isError, false, result.error);
+    assert.deepEqual({ id: result.id, title: result.title, summary: result.summary }, { id: guide.id, title: guide.title, summary: guide.summary });
+    for (const section of guide.sections) {
+      for (const text of [section.heading, ...context.coachGuideParagraphs(section), ...section.bullets]) assert.ok(result.text.includes(text), `${guide.id}: ${text}`);
+    }
+  }
+  assert.equal(COACH_GUIDES.length, 19);
+
+  const unknown = run(context, 'readGuide', { id: 'no-such-guide' }, local);
+  assert.equal(unknown.isError, true);
+  assert.ok(unknown.result.error.includes('must be one of'), unknown.result.error);
+
+  const anthropic = run(context, 'readGuide', { id: 'flow-efficiency' }, { provider: 'anthropic', endpoint: null, model: 'claude-sonnet-5-5' });
+  assert.deepEqual(anthropic, { isError: true, result: { error: 'no tool named readGuide' } });
 });
 
 // The hosted demo's written conversation (07e-coach-sample.js) types its figures in, and nothing feeds them from the

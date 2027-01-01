@@ -153,8 +153,17 @@
     flex: 1 1 180px; min-width: 0; padding: var(--space-2); font: inherit; font-size: var(--fs-sm);
     color: var(--text); background-color: var(--surface-2); border: 1px solid var(--control-border); border-radius: var(--r-md);
   }
-  /* The provider picker holds two short words: it takes its own width, not an input's. */
+  /* The provider picker holds one short word: it takes its own width, not an input's. */
   .coach-ai-row select { flex: 0 1 auto; padding-right: var(--space-5); background-position: right 10px center; }
+  /* Local's form: a found model's name can be long, so its list takes the whole row, its buttons
+     reach the 24px pointer target, and the key box sits on the form's own row gap. */
+  #coachAiFoundModels { flex: 1 1 100%; }
+  .coach-ai:has(#coachAiFindModels) .coach-ai-row .btn { min-height: var(--space-5); }
+  /* The empty Model field is named to the eye by its placeholder alone, so it needs text contrast. */
+  .coach-ai:has(#coachAiFindModels) .coach-ai-row input::placeholder { color: var(--text-dim); opacity: 1; }
+  #coachAiKeyBox { margin-top: 0; }
+  #coachAiKeyToggle { min-height: var(--space-6); }
+  #coachAiKeyBox .coach-ai-row { margin-top: var(--space-2); }
   .coach-ai-row input:focus-visible, .coach-ai-row select:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
   .coach-ai-status { font-size: var(--fs-sm); color: var(--text-dim); line-height: var(--lh-normal); }
   /* An empty live region stays rendered, so a screen reader already holds it when its first text arrives;

@@ -80,6 +80,13 @@ test('docs/PRIVACY.md carries the coach conversation section and keeps the web p
   lacks(privacy, 'charged by Anthropic');
   contains(privacy, 'Your Jira data is never transmitted.');
   contains(privacy, 'the hosted web app has no AI feature at all');
+  contains(privacy, 'Optional desktop-only Coach tab chat; nothing from your board leaves until you start a conversation. Before that, only **Connect** (checks the provider or server you chose, with your key if you gave one) and **Find models** (asks a Local server for its model list, with no key and no board data) send a request, each only when pressed; the hosted web app has no AI feature at all.');
+  contains(privacy, '| Local model discovery | A request for the model list, with no key and no board data, only on **Find models** | Nothing | To the Local server on this computer only |');
+  contains(privacy, '- **Local servers (Ollama, LM Studio):** **Local** accepts only `localhost`, `127.x` or `[::1]`, `https` included. It sends coach cards for the fired findings only, and a guide only when the coach looks it up. A local server can pass a conversation on, as Ollama does for its cloud models, and then your data leaves this computer.');
+  lacks(privacy, 'nothing leaves unless started with your own key');
+  const firstRun = read('DESKTOP-FIRST-RUN.md');
+  contains(firstRun, 'On desktop you can also start an optional **Coach conversation** with your own model key or a model server on this computer; nothing from your board is sent unless you start one');
+  lacks(firstRun, 'nothing leaves your machine unless you start one');
 });
 
 test('docs disclose transient GitHub pull request bodies and typed Snapshot evidence', () => {

@@ -193,7 +193,7 @@ A plain-language reference article in the Coach library explaining a metric or c
 _Avoid_: help page, tooltip, card (a card is a Finding's explanation text).
 
 **Coach conversation**:
-Desktop-only conversation with a user-configured model that calls Flowgauge's metric tools so every figure comes from the engine; nothing leaves the machine unless you start it.
+Desktop-only conversation with a user-configured model that calls Flowgauge's metric tools so every figure comes from the engine; nothing from your board leaves the machine unless you start it.
 _Avoid_: chatbot, narrator, BYOK (bring your own key) as user-facing words.
 
 ### Build and usage

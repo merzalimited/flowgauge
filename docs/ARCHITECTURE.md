@@ -27,7 +27,7 @@ flowchart LR
     Jira["Jira Cloud / Atlassian"]
     GitHub["GitHub"]
     Relay["Jira sign-in relay (Hosted or self-hosted)"]
-    AI["User-selected AI provider (Anthropic, OpenAI, custom)"]
+    AI["User-selected AI provider (Anthropic, OpenAI, custom, Local)"]
     Events["Hosted demo events Worker (app.flowgauge.app)"]
 
     Analyst -->|"CSV upload and controls"| Flowgauge
@@ -46,7 +46,7 @@ flowchart LR
 2. **Flowgauge and Jira Cloud (desktop):** Reads accounts, fields, boards, issues, and changelogs directly from Atlassian; board data never touches a Flowgauge server.
 3. **Flowgauge, Jira sign-in relay, and Atlassian (desktop):** Sends only the 3-Legged OAuth (3LO) authorization code or refresh token to the configured relay (hosted or self-hosted), which injects the confidential client secret to exchange grants with Atlassian.
 4. **Flowgauge and GitHub (desktop):** Runs OAuth device flow directly with `github.com` and reads Projects, repositories, issues, pull requests, reviews, deployments, and Continuous Integration (CI) verdicts from `api.github.com`.
-5. **Flowgauge and AI provider (desktop, opt-in):** Sends Coach findings, guides, questions, and bounded tool results directly to Anthropic, OpenAI, or a custom compatible endpoint under the user's key.
+5. **Flowgauge and AI provider (desktop, opt-in):** Sends Coach findings, guides, questions, and bounded tool results directly to Anthropic, OpenAI, or a custom compatible endpoint under the user's key, or to a Local model server on this computer (key optional). A Local session is sent the cards for its findings only, and a guide only when the coach looks it up.
 6. **Flowgauge and hosted demo events Worker (hosted web only):** On `app.flowgauge.app` only, sends a fixed no-data event name and optional allowlisted link label.
 
 ## Containers and subsystems
@@ -106,7 +106,7 @@ flowchart TB
 9. **Native HTTP transports ↔ `oauth-relay` → Jira Cloud:** Sends only 3LO authorization codes and refresh tokens to `oauth-relay` (stateless, no storage bindings, per-IP and shared upstream rate limits), which attaches `ATLASSIAN_CLIENT_SECRET` to exchange grants with Atlassian.
 10. **Native HTTP transports ↔ Jira Cloud:** Reads accounts, fields, boards, issues, and changelogs directly (redirects off); board data never passes through `oauth-relay`.
 11. **Native HTTP transports ↔ GitHub:** Runs OAuth device flow and reads Projects, repositories, issues, pull requests, reviews, deployments, and CI verdicts directly; raw pull request (PR) bodies and actors stay in Rust.
-12. **Native HTTP transports ↔ AI Provider:** Forwards opt-in Coach conversation turns directly to Anthropic, OpenAI, or a user-typed compatible endpoint under a session-only key with redirects off and provider web tools blocked.
+12. **Native HTTP transports ↔ AI Provider:** Forwards opt-in Coach conversation turns directly to Anthropic, OpenAI, or a user-typed compatible endpoint (Local's on this computer only) under a session-only key, if any, with redirects off and provider web tools blocked.
 
 ### Frontend subsystem map
 
@@ -224,8 +224,8 @@ sequenceDiagram
 1. **Initiate OAuth:** The analyst clicks "Connect with Jira" in the webview, which invokes Rust to begin OAuth sign-in; Rust binds `127.0.0.1:8117`, generates Cross-Site Request Forgery (CSRF) `state`, and opens Atlassian's authorize URL for read-only Jira scopes plus `offline_access`.
 2. **Approve, callback, and relay exchange:** The analyst approves on Atlassian, which redirects `GET /callback?code&state` to `127.0.0.1:8117`. Rust verifies `state` and attempt identity, posts only the code and loopback redirect URI to the relay, and receives the access and rotating refresh token pair after the relay attaches `client_secret` (without storing tokens).
 3. **Custody, direct board read, and webview handoff:** Rust saves the rotating refresh token in the OS secure credential store with exact readback, holds the access token in native memory only, reads boards, issues, and changelogs directly from Jira Cloud (bypassing the relay), and returns a typed board payload with no tokens to the webview.
-4. **Coach conversation request and guard:** The analyst asks a question in the Coach conversation; the webview sends the prompt, fired findings, and page-defined tools to Rust, which enforces its tool allowlist (blocking provider web search/fetch tools) and forwards the request to the AI provider under the session-only key with redirects off.
-5. **Deterministic tool calls and figure grounding:** When the provider requests a Flowgauge tool call (up to eight per turn), Rust passes the parameters to the webview, which runs the metric engine under per-tool field allowlists and a 20-item cap and returns bounded JSON through Rust to the provider. When the final answer returns to the webview, Flowgauge runs figure grounding (labelling unverified numbers and flagging figures from superseded filter or date-range scopes) and renders the escaped answer with `Computed:` citations.
+4. **Coach conversation request and guard:** The analyst asks a question in the Coach conversation; the webview sends the prompt, fired findings, and page-defined tools to Rust, which enforces its tool allowlist (blocking provider web search/fetch tools) and forwards the request to the AI provider or Local server under the session-only key, if any, with redirects off.
+5. **Deterministic tool calls and figure grounding:** When the provider requests a Flowgauge tool call (up to eight per turn), Rust passes the parameters to the webview, which runs the metric engine under per-tool field allowlists and a 20-item cap and returns bounded JSON through Rust to the provider. When the final answer returns to the webview, Flowgauge runs figure grounding (labelling unverified numbers and flagging figures from superseded filter or date-range scopes) and renders the escaped answer with `Computed:` citations; a Local session's guide lookups are shown as `Read guide:`, never as `Computed:`.
 
 ## Live connect and desktop
 
@@ -315,7 +315,7 @@ Five ordered boundaries define Flowgauge's security and privacy posture:
 
 1. **Zero-egress web and offline default.** `index.html` makes zero outbound requests on load, except that the hosted demo fetches its bundled sample board and sample AI usage from its own origin; only the hosted demo emits allowlisted, no-data action labels to `events-relay`.
 2. **Credential custody and native isolation.** Rust isolates transports, OS secure credential store access, and single-instance locking from webview JavaScript. Access tokens and AI keys stay in native memory; rotating refresh tokens and manual Jira credentials live in the OS secure store fenced by monotonic authentication epochs and zero-byte restore-block files, while the relay keeps `client_secret` off devices and never sees board data.
-3. **Vendor integrity and strict CSP.** Libraries and fonts are hash-pinned and inlined; desktop CSP blocks remote subresources and widens `connect-src` only for local IPC. Native clients disable redirects, and custom AI endpoints require HTTPS outside loopback addresses (which bypass proxies).
+3. **Vendor integrity and strict CSP.** Libraries and fonts are hash-pinned and inlined; desktop CSP blocks remote subresources and widens `connect-src` only for local IPC. Native clients disable redirects, and custom AI endpoints require HTTPS outside loopback addresses (which bypass proxies), while Local accepts loopback addresses only.
 4. **Untrusted-input escaping boundary.** All external and user-controlled strings reaching Document Object Model (DOM) markup pass through centralized HTML escaping (`escapeHtml`) with context-specific validation for URLs and attributes, and CSV exports escape formula-leading cells.
 5. **Coach conversation, PR-body, and usage data minimization.** Coach conversation sends no raw export rows, enforces field allowlists and 20-item caps, blocks provider web tools in Rust, and grounds figures client-side. GitHub connectors strip PR bodies, actors, commit messages, and check outputs in Rust; Usage scanning and loopback OTLP discard conversation text and identity attributes before disk write.
 

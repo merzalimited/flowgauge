@@ -2,6 +2,7 @@ use super::failure::AiFailure;
 use super::*;
 use crate::test_support::{json_response, scripted_http_server, ThreadLogCapture};
 use serde_json::json;
+use std::io::{Read, Write};
 
 const KEY: &str = "sk-ant-test-0000wxyz";
 const MODEL: &str = "claude-sonnet-5-5";
@@ -41,14 +42,22 @@ fn connected_session(provider: &'static str, base: &str) -> AiSession {
     session
 }
 
-// The byte guard: ai_connect is the ONE command that names an
-// endpoint, no other command names a host, endpoint, URL, or base, so page JS has no
+// The whole parameter list of a command that is handed an address and nothing else.
+fn takes_only_an_endpoint(params: &str) -> bool {
+    let params = params.trim();
+    params.strip_suffix(',').unwrap_or(params).trim_end() == "endpoint: String"
+}
+
+// The byte guard: ai_connect and ai_local_models are the ONLY commands that name an
+// endpoint, and ai_local_models takes nothing else, so it can be handed no key, body or
+// session. No other command names a host, endpoint, URL, or base, so page JS has no
 // argument through which to move a request off the connected host, and both provider hosts
 // are literal constants in this file.
 #[test]
 fn no_command_takes_a_host_parameter_and_the_host_is_the_fixed_constant() {
     let source = include_str!("../ai.rs");
     let mut signatures = 0;
+    let mut local_models = None;
     // The attribute on its own line, so this test's own string literal is not counted.
     for (i, _) in source.match_indices("#[tauri::command]\n") {
         let rest = &source[i..];
@@ -57,8 +66,16 @@ fn no_command_takes_a_host_parameter_and_the_host_is_the_fixed_constant() {
             .find(')')
             .expect("a command parameter list closes");
         let name = rest[..open].rsplit("fn ").next().unwrap().trim();
-        let params = rest[open..open + close].to_ascii_lowercase();
-        let allowed = if name == "ai_connect" { "endpoint" } else { "" };
+        let list = &rest[open + 1..open + close];
+        if name == "ai_local_models" {
+            local_models = Some(list);
+        }
+        let params = list.to_ascii_lowercase();
+        let allowed = if ["ai_connect", "ai_local_models"].contains(&name) {
+            "endpoint"
+        } else {
+            ""
+        };
         for forbidden in ["host", "endpoint", "url", "base"] {
             assert!(
                 forbidden == allowed || !params.contains(forbidden),
@@ -67,20 +84,34 @@ fn no_command_takes_a_host_parameter_and_the_host_is_the_fixed_constant() {
         }
         signatures += 1;
     }
-    assert_eq!(signatures, 5, "the five commands");
+    assert_eq!(signatures, 6, "the six commands");
+    assert!(
+        local_models.is_some_and(takes_only_an_endpoint),
+        "ai_local_models takes exactly an endpoint: {local_models:?}"
+    );
+    // The same matcher tells the two signatures apart.
+    assert!(takes_only_an_endpoint("endpoint: String"));
+    assert!(!takes_only_an_endpoint("endpoint: String, key: String"));
     assert!(source.contains("\"https://api.anthropic.com\""));
     assert!(source.contains("\"https://api.openai.com/v1\""));
-    // Every client this transport builds goes through ai_client, so a loopback base never
+    // Every client this transport builds goes through ai_client_from, so a loopback base never
     // picks up an environment proxy: the shared `http_client` is not reachable from here.
     let production = source.split("#[cfg(test)]").next().unwrap();
     assert!(
         !production.contains("http_client("),
-        "ai.rs builds its clients through ai_client"
+        "ai.rs builds its clients through ai_client_from"
     );
     assert_eq!(
         production.matches("ai_client(&base)?").count(),
         2,
         "connect and complete each build their client from the connected base"
+    );
+    assert_eq!(
+        production
+            .matches("ai_client_from(builder, &base)?")
+            .count(),
+        1,
+        "discovery builds its client from the address it was given"
     );
 }
 
@@ -226,6 +257,319 @@ async fn a_loopback_http_endpoint_connects_and_completes() {
     );
     assert!(status.contains("\"model\":\"gpt-5\""), "{status}");
     assert!(!status.contains(KEY), "status carries the key: {status}");
+}
+
+// Local is the OpenAI shape on this machine: the check and the completion go to the OpenAI paths,
+// the key is optional, and the status the page restores from says `local`. Whatever program
+// answers on that port is untrusted, so the check gives up on a model list over 1 MiB.
+#[tokio::test]
+async fn a_local_session_connects_completes_and_bounds_its_model_list() {
+    let answer = json!({ "choices": [{ "message": { "content": "ok" } }] });
+    let body = json!({
+        "model": "qwen3:8b",
+        "messages": [{ "role": "user", "content": "hi" }],
+        "tools": [{ "type": "function", "function": { "name": "calculate", "parameters": { "type": "object" } } }],
+    });
+    for (key, auth) in [
+        ("", &[][..]),
+        ("local-key-0000", &["Bearer local-key-0000"][..]),
+    ] {
+        let server = scripted_http_server(vec![
+            (
+                "GET /v1/models".to_string(),
+                json_response(200, &json!({ "data": [{ "id": "qwen3:8b" }] })),
+            ),
+            (
+                "POST /v1/chat/completions".to_string(),
+                json_response(200, &answer),
+            ),
+        ]);
+        let endpoint = format!("{}/v1", server.base);
+        let session = AiSession::default();
+        let connected = ai_connect_impl(
+            &session,
+            ANTHROPIC_API_BASE,
+            "local",
+            Some(&endpoint),
+            "qwen3:8b",
+            key,
+        )
+        .await;
+        if let Err(failure) = connected {
+            panic!(
+                "a local server connects, got {}",
+                serde_json::to_string(&failure).unwrap()
+            );
+        }
+        let status = serde_json::to_value(ai_session_status_impl(&session)).unwrap();
+        assert_eq!(status["connected"], json!(true));
+        assert_eq!(status["provider"], json!("local"));
+        assert_eq!(status["endpoint"], json!(endpoint));
+        assert_eq!(status["model"], json!("qwen3:8b"));
+
+        let result = ai_complete_impl(&session, "local", &body).await;
+        assert_eq!(result, Ok(answer.clone()));
+        assert_eq!(
+            server.request_lines(),
+            vec!["GET /v1/models", "POST /v1/chat/completions"]
+        );
+        let raw = server.raw_requests();
+        for request in &raw {
+            let (head, _) = request.split_once("\r\n\r\n").unwrap();
+            let authorization: Vec<&str> = head
+                .lines()
+                .filter_map(|line| line.split_once(':'))
+                .filter(|(name, _)| name.eq_ignore_ascii_case("authorization"))
+                .map(|(_, value)| value.trim())
+                .collect();
+            assert_eq!(authorization, auth, "{head}");
+            let head = head.to_ascii_lowercase();
+            assert!(!head.contains("x-api-key"), "{head}");
+            assert!(!head.contains("anthropic-version"), "{head}");
+        }
+        let (_, sent) = raw[1].split_once("\r\n\r\n").unwrap();
+        assert_eq!(serde_json::from_str::<Value>(sent).unwrap(), body);
+    }
+
+    // Valid JSON, so only its size can refuse it.
+    let oversized = scripted_http_server(vec![(
+        "GET /v1/models".to_string(),
+        json_response(200, &json!({ "data": [{ "id": "m".repeat(1_048_577) }] })),
+    )]);
+    let session = AiSession::default();
+    let wire = on_the_wire(
+        ai_connect_impl(
+            &session,
+            ANTHROPIC_API_BASE,
+            "local",
+            Some(&format!("{}/v1", oversized.base)),
+            "qwen3:8b",
+            "",
+        )
+        .await,
+    );
+    assert_eq!(wire, "{\"kind\":\"bad-json\"}");
+    assert_eq!(oversized.request_lines(), vec!["GET /v1/models"]);
+    assert!(lock_field(&session.credential).is_none());
+}
+
+// Local means this machine for https too, lookalike hosts included, and it has no host of its own
+// to fall back on: with no address it is refused rather than sent to the fixed base.
+#[tokio::test]
+async fn a_local_session_refuses_every_address_off_this_machine_before_any_request() {
+    let fixed = scripted_http_server(vec![(
+        "GET /".to_string(),
+        json_response(200, &json!({ "data": [] })),
+    )]);
+    for (endpoint, kind) in [
+        (Some("https://models.invalid/v1"), "endpoint-not-local"),
+        (
+            Some("https://localhost.models.invalid/v1"),
+            "endpoint-not-local",
+        ),
+        (Some("http://models.invalid"), "endpoint-insecure"),
+        (None, "endpoint-malformed"),
+    ] {
+        let session = AiSession::default();
+        let wire = on_the_wire(
+            ai_connect_impl(&session, &fixed.base, "local", endpoint, "qwen3:8b", KEY).await,
+        );
+        assert_eq!(wire, format!("{{\"kind\":\"{kind}\"}}"), "{endpoint:?}");
+        assert!(
+            lock_field(&session.credential).is_none(),
+            "{endpoint:?} installed a credential"
+        );
+    }
+    assert!(fixed.request_lines().is_empty());
+}
+
+// What the webview receives for a model list: the answer as the command serialises it.
+fn listed<T: Serialize>(result: Result<T, AiFailure>) -> Value {
+    match result {
+        Ok(models) => serde_json::to_value(models).unwrap(),
+        Err(failure) => panic!("expected a model list, got {failure}"),
+    }
+}
+
+// Finding models sends the chosen server one bare read: no key, no body, and past any proxy the
+// environment configures, injected here as in a_loopback_endpoint_bypasses_a_configured_proxy,
+// whose control shows the injection is real. The log says it worked and never where.
+#[tokio::test]
+async fn local_model_discovery_sends_only_a_keyless_request_and_bypasses_a_proxy() {
+    let proxy = scripted_http_server(vec![]);
+    let server = scripted_http_server(vec![(
+        "GET /v1/models".to_string(),
+        json_response(
+            200,
+            &json!({ "data": [{ "id": "first-model" }, { "id": "second-model" }] }),
+        ),
+    )]);
+    let endpoint = format!("{}/v1", server.base);
+    let builder = http_client_builder().proxy(reqwest::Proxy::all(proxy.base.as_str()).unwrap());
+    let capture = ThreadLogCapture::start();
+    let found = listed(ai_local_models_impl(builder, &endpoint).await);
+    assert_eq!(
+        found,
+        json!({ "models": ["first-model", "second-model"], "omitted": false })
+    );
+    assert_eq!(capture.lines(), vec!["ai local models: ok".to_string()]);
+    assert_eq!(server.request_lines(), vec!["GET /v1/models"]);
+    let raw = server.raw_requests();
+    let (head, body) = raw[0].split_once("\r\n\r\n").unwrap();
+    let head = head.to_ascii_lowercase();
+    assert!(!head.contains("authorization"), "{head}");
+    assert!(!head.contains("x-api-key"), "{head}");
+    assert_eq!(body, "", "discovery sends no body");
+    assert!(proxy.raw_requests().is_empty(), "nothing reached the proxy");
+}
+
+// Discovery keeps Local's own address rules, https and lookalike hosts included, and its log line
+// names the refusal and never the host.
+#[tokio::test]
+async fn local_model_discovery_refuses_every_address_off_this_machine() {
+    for (endpoint, kind) in [
+        ("https://models.invalid/v1", "endpoint-not-local"),
+        ("https://localhost.models.invalid/v1", "endpoint-not-local"),
+        ("http://models.invalid", "endpoint-insecure"),
+        ("", "endpoint-malformed"),
+    ] {
+        let capture = ThreadLogCapture::start();
+        let wire = on_the_wire(ai_local_models_impl(http_client_builder(), endpoint).await);
+        assert_eq!(wire, format!("{{\"kind\":\"{kind}\"}}"), "{endpoint}");
+        let lines = capture.lines();
+        assert_eq!(lines, vec![format!("ai local models: {kind}")]);
+        assert!(lines.iter().all(|l| !l.contains("models.invalid")));
+    }
+}
+
+// The command itself, not only its implementation: it hands the list back, and a server that
+// answers with a redirect is reported rather than followed.
+#[tokio::test]
+async fn the_local_models_command_returns_the_list_and_never_follows_a_redirect() {
+    let list = json_response(
+        200,
+        &json!({ "data": [{ "id": "qwen3:8b" }, { "id": "llama3.2:3b" }] }),
+    );
+    let server = scripted_http_server(vec![("GET /v1/models".to_string(), list.clone())]);
+    let found = listed(ai_local_models(format!("{}/v1", server.base)).await);
+    assert_eq!(
+        found,
+        json!({ "models": ["qwen3:8b", "llama3.2:3b"], "omitted": false })
+    );
+
+    // The second server would answer with a good list, so following the redirect would succeed.
+    let elsewhere = scripted_http_server(vec![("GET /v1/models".to_string(), list)]);
+    let redirecting = scripted_http_server(vec![(
+        "GET /v1/models".to_string(),
+        redirect_response(&format!("{}/v1/models", elsewhere.base)),
+    )]);
+    let wire = on_the_wire(ai_local_models(format!("{}/v1", redirecting.base)).await);
+    assert_eq!(wire, "{\"kind\":\"http-status\",\"status\":302}");
+    assert_eq!(redirecting.request_lines(), vec!["GET /v1/models"]);
+    assert!(elsewhere.raw_requests().is_empty());
+}
+
+// A server that answers the model list with `sent`, then keeps the connection open and holds back
+// `tail` until the returned sender sends. Dropping the sender ends the thread at any point, so a
+// failed test leaves nothing running. The answer declares no length: only counting the bytes read
+// can tell that it is too long. A connection asking for anything else is a local port probe.
+fn withholding_server(sent: String, tail: &'static str) -> (String, std::sync::mpsc::Sender<()>) {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let base = format!("http://127.0.0.1:{}", listener.local_addr().unwrap().port());
+    let (release, released) = std::sync::mpsc::channel();
+    listener.set_nonblocking(true).unwrap();
+    std::thread::spawn(move || loop {
+        let Ok((mut socket, _)) = listener.accept() else {
+            match released.recv_timeout(Duration::from_millis(5)) {
+                Err(std::sync::mpsc::RecvTimeoutError::Timeout) => continue,
+                _ => return,
+            }
+        };
+        socket.set_nonblocking(false).unwrap();
+        socket
+            .set_read_timeout(Some(Duration::from_secs(5)))
+            .unwrap();
+        let mut request = [0_u8; 1024];
+        let read = socket.read(&mut request).unwrap_or(0);
+        if !request[..read].starts_with(b"GET /v1/models ") {
+            continue;
+        }
+        let head = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n";
+        let _ = socket.write_all(format!("{head}{sent}").as_bytes());
+        let _ = released.recv();
+        let _ = socket.write_all(tail.as_bytes());
+        return;
+    });
+    (base, release)
+}
+
+// Discovery gives up on a list over 1 MiB while the server is still sending it. The list would be
+// valid once finished, so only its size can refuse it, and waiting for the end would hang.
+#[tokio::test]
+async fn local_model_discovery_stops_reading_an_oversized_list() {
+    let sent = format!("{{\"data\":[{}", "{\"id\":\"first-model\"},".repeat(50_000));
+    let tail = "{\"id\":\"last-model\"}]}";
+    assert!(sent.len() > 1_048_576, "the part sent is over 1 MiB");
+    assert!(serde_json::from_str::<Value>(&format!("{sent}{tail}")).is_ok());
+    let (base, release) = withholding_server(sent, tail);
+    let endpoint = format!("{base}/v1");
+    let result = tokio::time::timeout(
+        Duration::from_secs(10),
+        ai_local_models_impl(http_client_builder(), &endpoint),
+    )
+    .await
+    .expect("discovery waited for the rest of an oversized list");
+    assert_eq!(on_the_wire(result), "{\"kind\":\"bad-json\"}");
+    // The server still holds the connection open, so the refusal was not a dropped connection.
+    assert!(release.send(()).is_ok(), "the tail was still withheld");
+}
+
+// The list comes from whatever program answers on that port: names the app could not send are
+// dropped and reported, a repeat is not a loss, and an answer that is no list is a failure.
+#[test]
+fn a_model_list_is_filtered_and_its_omissions_are_reported() {
+    for not_a_list in [json!({}), json!({ "data": { "id": "first-model" } })] {
+        assert_eq!(
+            on_the_wire(local_model_list(&not_a_list)),
+            "{\"kind\":\"bad-json\"}",
+            "{not_a_list}"
+        );
+    }
+    for empty in [json!({ "data": [] }), json!({ "data": null })] {
+        assert_eq!(
+            listed(local_model_list(&empty)),
+            json!({ "models": [], "omitted": false }),
+            "{empty}"
+        );
+    }
+    let repeated = json!({ "data": [{ "id": "b" }, { "id": "a" }, { "id": "b" }] });
+    assert_eq!(
+        listed(local_model_list(&repeated)),
+        json!({ "models": ["b", "a"], "omitted": false })
+    );
+
+    let names: Vec<String> = (1..=201).map(|n| format!("model-{n}")).collect();
+    let entries: Vec<Value> = names.iter().map(|name| json!({ "id": name })).collect();
+    assert_eq!(
+        listed(local_model_list(&json!({ "data": entries }))),
+        json!({ "models": names[..200], "omitted": true })
+    );
+
+    // Each unusable name is dropped alone; the longest usable one, 128 bytes, is kept beside it.
+    let longest = "m".repeat(128);
+    for unusable in [
+        json!(""),
+        json!("has a space"),
+        json!("m".repeat(129)),
+        json!(7),
+    ] {
+        let list = json!({ "data": [{ "id": unusable }, { "id": longest }] });
+        assert_eq!(
+            listed(local_model_list(&list)),
+            json!({ "models": [longest], "omitted": true }),
+            "{list}"
+        );
+    }
 }
 
 // The OpenAI shape: Bearer auth on the OpenAI paths, and none of Anthropic's headers.
@@ -713,6 +1057,23 @@ async fn openai_shape_refuses_non_function_tools_and_web_search_options() {
         let (_, wire_body) = raw.last().unwrap().split_once("\r\n\r\n").unwrap();
         assert_eq!(wire_body, text);
     }
+}
+
+// Local speaks the OpenAI shape, so a page-defined tool says "function". Everything else, the
+// Anthropic spelling included, is refused.
+#[test]
+fn the_local_shape_refuses_tools_the_page_did_not_define() {
+    for body in [
+        json!({ "tools": [{ "type": "web_search", "name": "x" }] }),
+        json!({ "tools": [{ "type": "custom", "name": "x" }] }),
+        json!({ "web_search_options": {} }),
+        json!({ "plugins": [{ "id": "web" }] }),
+    ] {
+        assert!(!only_page_tools(&body, "local"), "allowed: {body}");
+    }
+    // Positive control: the page's own function tool is allowed.
+    let body = json!({ "tools": [{ "type": "function", "function": { "name": "calculate" } }] });
+    assert!(only_page_tools(&body, "local"), "refused: {body}");
 }
 
 #[tokio::test]

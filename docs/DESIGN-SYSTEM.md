@@ -304,12 +304,20 @@ scrolling the page underneath. A bounded overlay with a pinned head and foot reu
 always on the element that scrolls. At full screen it covers the viewport on `--z-modal` over `--bg`, with its content in a centred reading
 column `760px` wide. Both are hidden while the Analysis settings panel is open. A coach answer is reading copy: paragraphs and
 list items at `--fs-sm` on `--lh-relaxed`, a heading at `--fs-base` and `--fw-semibold` on `--lh-tight`, bold at
-`--fw-semibold`. The lines around an answer are `--fs-xs`: the "Computed:" lines above it in `--font-mono` and
+`--fw-semibold`. The lines around an answer are `--fs-xs`: the "Computed:" and "Read guide:" lines above it in `--font-mono` and
 `--text-faint`, and the "Unverified figure" and "Possibly out of date" lines under it in `--text`, each led by the
 `warning` drawing with its lead words in bold. An answer that names a chart closes with a Show me action: a `.btn.btn-ghost` per chart in a `.coach-ai-row`,
 reusing the Guides "Show me on the dashboard" button grammar; when it names items, its accessible name begins with the visible text and adds the item count. Its item ring is drawn on the chart canvas as a `2px`
 `chartTheme.text` stroke `4px` outside the dot, with no fill and no motion, so it is a shape in the theme's ink and
 never a data hue; the other points are not dimmed. The outcome of the press sits in `.coach-ai-status`.
+
+**Local server form.** Choosing Local in the coach chat window draws one `.coach-ai-row` per step, `--space-2` within a
+row and `--space-3` between rows, in the same order floating and at full screen: the provider with its presets, the base
+URL with Find models, the found models, the model name, the key box, then Connect. The presets and Find models are
+`.btn.btn-ghost`, and Connect is the only `.btn-primary`. The found models are a themed select across the whole row,
+present only when a list was found. The key box is a `.talking-preview` with its chevron, its summary at least
+`--space-6` high. While it looks, Find models is `[aria-disabled="true"]` and keeps focus. Progress and results sit in
+`.coach-ai-status`, a failure in `.coach-ai-error`, and the hint in `.coach-ai-hint`.
 
 **Header and Tools.** The top header keeps brand, the web privacy cue, the desktop Boards switcher, dataset identity and eject, web Upload (on the hosted demo, the Download Flowgauge Desktop link instead),
 Appearance and native window controls under their existing gates. The sticky strip keeps the view tabs, Usage

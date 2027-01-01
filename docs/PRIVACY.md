@@ -72,14 +72,16 @@ Clearing site or app data can remove retained history. Keep the original continu
 
 ## Coach conversation (desktop app, optional)
 
-Optional desktop-only Coach tab chat; nothing leaves unless started with your own key, and the hosted web app has no AI feature at all.
+Optional desktop-only Coach tab chat; nothing from your board leaves until you start a conversation. Before that, only **Connect** (checks the provider or server you chose, with your key if you gave one) and **Find models** (asks a Local server for its model list, with no key and no board data) send a request, each only when pressed; the hosted web app has no AI feature at all.
 
 | Component | What leaves | Stored locally | Endpoint & removal |
 |---|---|---|---|
 | Provider key | Key only (tested once on **Connect**; optional locally) | Memory only | Direct to Anthropic, OpenAI, or typed endpoint (Ollama, LM Studio, OpenRouter); forgotten on quit (no Jira remembering) |
+| Local model discovery | A request for the model list, with no key and no board data, only on **Find models** | Nothing | To the Local server on this computer only |
 | Conversation & tools | Fired findings (numbers + mentioned labels, statuses, issue types, causes), coach cards/guides, typed questions, computed results | Session memory only | Direct under provider terms (no Flowgauge server/visibility); cleared on close/quit |
 
 - **Payload, endpoints & billing:** Tool results carry only allowlisted fields — item keys, titles, issue types, statuses, assignee names, project keys, labels, dates, day figures, ages, blocked flag, and for one item its export description (≤4,000 chars) — never raw export rows, capped at 20 items/list (aging: oldest and blocked). Refuses web search/fetch tools (cannot stop a model/gateway browsing on its own). Typed endpoints require `https` (`http` only for loopback `localhost`, `127.x`, `[::1]`, never proxied), never follow redirects, and are never logged. For the official OpenAI connection, Flowgauge disables stored Responses state. OpenAI's own terms still govern processing and retention. Pre-send preview shows what leaves and to whom; cancelled turns may still be billed.
+- **Local servers (Ollama, LM Studio):** **Local** accepts only `localhost`, `127.x` or `[::1]`, `https` included. It sends coach cards for the fired findings only, and a guide only when the coach looks it up. A local server can pass a conversation on, as Ollama does for its cloud models, and then your data leaves this computer.
 - **Computed & Unverified figure labelling:** Replies show `Computed:` figures and label model-stated figures absent from conversation inputs (sent findings, tool results, cards/guides, current question):
   - *Chosen inputs & ISO date exception:* Coach-chosen inputs (forecast horizon, item count, search text, calculator inputs) are not treated as given and are labelled unless given elsewhere (e.g. your question). Exception: a coach-chosen period start/end date written in full (`2026-08-31`) is unlabelled (digits inside it and other formats still check); trade-off: a fabricated claim reusing that date (`"delivered on 2026-08-31"`) is also unlabelled.
   - *Calculator gap:* Calculator outputs count as computed even from invented inputs (e.g. adding to zero); inspect `Computed:` lines.

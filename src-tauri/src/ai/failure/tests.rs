@@ -17,6 +17,10 @@ fn expected(failure: AiFailure) -> (serde_json::Value, &'static str) {
         ),
         F::EndpointInsecure => (json!({ "kind": "endpoint-insecure" }), "endpoint-insecure"),
         F::EndpointExtra => (json!({ "kind": "endpoint-extra" }), "endpoint-extra"),
+        F::EndpointNotLocal => (
+            json!({ "kind": "endpoint-not-local" }),
+            "endpoint-not-local",
+        ),
         F::InvalidModel => (json!({ "kind": "invalid-model" }), "invalid-model"),
         F::InvalidKey => (json!({ "kind": "invalid-key" }), "invalid-key"),
         F::ClientInit => (json!({ "kind": "client-init" }), "client-init"),
@@ -49,6 +53,7 @@ fn every_ai_kind_serialises_and_logs_as_pinned() {
         F::EndpointMalformed,
         F::EndpointInsecure,
         F::EndpointExtra,
+        F::EndpointNotLocal,
         F::InvalidModel,
         F::InvalidKey,
         F::ClientInit,

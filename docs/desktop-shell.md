@@ -619,14 +619,18 @@ mirrors the Jira one: Rust attaches the key and forwards the request body page J
 exactly one thing in it, the tool allowlist (every `tools[]` entry must be a page-defined tool, so a
 provider-run web search, web fetch, code execution or hosted MCP tool is refused before any request
 leaves), and every prompt, schema and provider-shape decision stays in `src/script/07c-coach-ai.js`. The host is
-chosen once, at connect: a fixed constant for a known provider (`https://api.anthropic.com`,
+chosen once, at connect: a fixed constant for a vendor (`https://api.anthropic.com`,
 `https://api.openai.com/v1`) or a base URL the user typed for a compatible host (Ollama, LM Studio,
 OpenRouter), validated in Rust (https anywhere; http only to a loopback host: `localhost`, 127.0.0.0/8
-or `[::1]`; no user name, password, query or fragment) and stored beside the credential. No other
-command takes a host, endpoint or URL argument, and a test in `src-tauri/src/ai/tests.rs` scans the command signatures to
-keep it that way, so no request can move off the connected host. Redirects stay off for every
-provider, so the key header is never replayed to another origin. The provider is the request shape:
-`anthropic` sends `x-api-key` and `anthropic-version`; `openai` sends `Authorization: Bearer`; a typed
+or `[::1]`; no user name, password, query or fragment) and stored beside the credential. The `local`
+provider is a model server on this computer: it always takes a typed base URL, under the same rules but
+to a loopback host only, for https as well as http. Its connect check reads at most 1 MiB of the model
+list and answers `bad-json` past that. Only `ai_connect` and `ai_local_models` take an `endpoint`
+argument, and `ai_local_models` takes nothing else; no other command takes a host, endpoint or URL
+argument, and a test in `src-tauri/src/ai/tests.rs` scans the command signatures to keep it that way, so
+no session request can move off the connected host. Redirects stay off for every
+provider, so the key header is never replayed to another origin. The provider sets the request shape:
+`anthropic` sends `x-api-key` and `anthropic-version`; `openai` and `local` send `Authorization: Bearer`; a typed
 endpoint with no key sends no credential header (the Anthropic shape keeps its version header, which
 names the wire shape, not the key). A loopback base gets a client that uses no proxy: reqwest honours
 `HTTP_PROXY`, `HTTPS_PROXY` and `ALL_PROXY` from the environment when a client is built, and a plaintext
@@ -634,15 +638,16 @@ request to this machine must never be routed to a proxy host with the key and th
 contract is "no provider-run tool", not "no provider-side fetch": a URL-sourced image or document part in
 `messages` or `input` would be fetched by the provider, and the pipe does not scan for one because page JS emits only
 text, tool-result content and the provider's own prior turns echoed back to that same provider; nothing
-else can author a content part. No crate: both providers ride the
+else can author a content part. No crate: every provider rides the
 existing hardened builder.
 
 A command rejects with `{kind, ...context}` (`src-tauri/src/ai/failure.rs`); a bare name in the last column is a kind with no context, and a kind shown with braces carries the context it lists.
 
 | Command | What it does | Error kinds |
 |---|---|---|
-| `ai_connect(provider, endpoint, model, key)` | Validates the provider, the optional base URL, the model name and the key in that order (each refused before any request), probes the host once with a token-free models listing (`GET /v1/models?limit=1` on the Anthropic shape, `GET /models` on the OpenAI shape), installs the credential in process memory, returns `{provider, endpoint, model, keyHint}` (the normalised base URL or `null` for a known provider; the last four key characters only) | `unsupported-provider`, `endpoint-malformed`, `endpoint-insecure`, `endpoint-extra`, `invalid-model`, `invalid-key` (an empty key is allowed only with a typed endpoint), `client-init`, `auth-failed`, `bad-request`, `forbidden`, `not-found`, `rate-limited`, `overloaded`, `network-error`, `bad-json`, `{kind:'http-status', status}` |
-| `ai_complete(provider, body)` | Checks the tool allowlist, clears the cancel bit, then posts the body otherwise verbatim to the connected host (`POST /v1/messages` for Anthropic, `POST /responses` for official OpenAI, `POST /chat/completions` for a typed OpenAI-compatible endpoint) under the connected key; returns the provider JSON | `unsupported-provider`, `bad-body` (not a JSON object), `server-tool-refused` (on the Anthropic shape a `tools[]` entry whose `type` is neither absent nor `custom`; on the OpenAI shape a `tools[]` entry whose `type` is not `function`, or a body carrying `web_search_options` or `plugins`; refused before any request), `not-connected`, `client-init`, `auth-failed`, `bad-request`, `forbidden`, `not-found`, `rate-limited`, `overloaded`, `network-error`, `bad-json`, `{kind:'http-status', status}`, `cancelled` |
+| `ai_connect(provider, endpoint, model, key)` | Validates the provider, the optional base URL, the model name and the key in that order (each refused before any request), probes the host once with a token-free models listing (`GET /v1/models?limit=1` on the Anthropic shape, `GET /models` on the OpenAI shape), installs the credential in process memory, returns `{provider, endpoint, model, keyHint}` (the normalised base URL or `null` for a vendor's own host; the last four key characters only) | `unsupported-provider`, `endpoint-malformed`, `endpoint-insecure`, `endpoint-extra`, `endpoint-not-local` (`local` only), `invalid-model`, `invalid-key` (an empty key is allowed only with a typed endpoint), `client-init`, `auth-failed`, `bad-request`, `forbidden`, `not-found`, `rate-limited`, `overloaded`, `network-error`, `bad-json`, `{kind:'http-status', status}` |
+| `ai_local_models(endpoint)` | Lists what a model server on this computer offers, before any session: validates the base URL as `local` does (refused before any request), then sends one `GET /models` with no key and no body, reading at most 1 MiB. Returns `{models, omitted}`: up to 200 distinct model ids in the server's order; `omitted` is `true` when an entry had no id the app could send or fell past the 200 | `endpoint-malformed`, `endpoint-insecure`, `endpoint-extra`, `endpoint-not-local`, `client-init`, `auth-failed`, `bad-request`, `forbidden`, `not-found`, `rate-limited`, `overloaded`, `network-error`, `bad-json`, `{kind:'http-status', status}` |
+| `ai_complete(provider, body)` | Checks the tool allowlist, clears the cancel bit, then posts the body otherwise verbatim to the connected host (`POST /v1/messages` for Anthropic, `POST /responses` for official OpenAI, `POST /chat/completions` for a typed OpenAI-compatible endpoint, `local` included) under the connected key; returns the provider JSON | `unsupported-provider`, `bad-body` (not a JSON object), `server-tool-refused` (on the Anthropic shape a `tools[]` entry whose `type` is neither absent nor `custom`; on the OpenAI shape a `tools[]` entry whose `type` is not `function`, or a body carrying `web_search_options` or `plugins`; refused before any request), `not-connected`, `client-init`, `auth-failed`, `bad-request`, `forbidden`, `not-found`, `rate-limited`, `overloaded`, `network-error`, `bad-json`, `{kind:'http-status', status}`, `cancelled` |
 | `ai_cancel()` | Sets the cooperative cancel bit; the completion in flight drops its request and returns `cancelled` (the body has already left, so the provider may still complete and bill it) | none |
 | `ai_session_status()` | `{connected, provider, endpoint, model, keyHint}` so the page can restore its state after a webview reload; never the key | none |
 | `ai_disconnect()` | Clears the credential and the cancel bit | none |
