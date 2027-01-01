@@ -983,7 +983,7 @@ The documented widths, each written as an inclusive `max-width` query:
 |---|---|
 | 560px | The Filters drawer goes full width, still starting below the sticky chrome as it does at every width (reading the measured `--chrome-h`, never a pixel constant); the view opening spans the full width and every headline card is one full strip width; the view tabs hide their icons so every label shows whole; the hosted demo's header link shortens to Download Desktop |
 | 640px | The per-group scatter small multiples (`.sm-grid`) go one column |
-| 700px | Header reflow, 16px gutters (`var(--space-4)`, pinned by `tests/responsive-narrow.spec.ts`), and [narrow-screen chart layout](ARCHITECTURE.md#charts-and-interaction); the view opening stacks, with Previous and Next right-aligned under the question; the Usage Token flow buttons go one column; the Aging chart's gutter holds ranks only and its band key shows |
+| 700px | Header reflow, 16px gutters (`var(--space-4)`, pinned by `tests/responsive-narrow.spec.ts`), and [narrow-screen chart layout](ARCHITECTURE.md#charts-and-interaction); the view opening stacks, with Previous and Next right-aligned under the question; the Usage Token flow buttons go one column; the Aging chart's gutter holds ranks only and its band key shows; the Connect a source card stacks its source rail above the pane |
 | 860px | The Coach guides library becomes the grouped accordion; the CSS rule and `coachNarrowGuidesMedia` in `src/script/07b-coach.js` stay the same width |
 | 1000px | The per-group scatter small multiples (`.sm-grid`) cap at two columns |
 | 1100px | The wide layout turns narrow: the card grid (`.grid`) goes single-column, and each cluster and tile set switches to the layout its own rule sets at this width; the Usage top figures go two-up and the pull request plots stack; headline figures retain native horizontal overflow |
@@ -1009,23 +1009,22 @@ sits on the breakpoint ladder") pins the ladder and goes red on any other width 
   viewport. Revealing existing gated actions adds no extra strip row. Tools and direct controls remain reachable down to 320px. Final production
   screenshots and measured closed-chrome comparison belong to the pull request evidence, identified by dataset,
   viewport and theme; fixture-specific measurements are not universal pixel thresholds.
-- The Connect a source card (`.connect-source` in `src/style/04a-connect.css`) is desktop-only and has no narrow
-  layout: its grid keeps a fixed 180px source rail, and the pane holding the source controls gets the rest. The
-  rail's title and tabs (`.connect-source-rail-content`) stick, so the capped row scrolls the pane under them; in a
-  short window, where the page scrolls, they stick below `--chrome-h`. The card and the drop zone use
-  `overflow: clip`, which unlike `hidden` makes no scroll box for the rail to stick to. Each pane state fills
-  exactly one action, through `watchConnectSourceNextStep` in `src/script/01-live-connect.js`. Every other action is a ghost, and Copy
-  diagnostics is `.linklike` at `--fs-sm`. Its
-  supported minimum is the desktop window's `minWidth` of 900px in `src-tauri/tauri.conf.json`. At that width the
-  GitHub repository chooser, its list and its Load action stay inside the card at 426px wide, measured in Chromium,
-  under 200% display scaling and with every `--fs-*` token doubled: display scaling keeps the layout at 900 CSS
-  pixels, and the fixed-pixel type ignores a browser's default font size. The webview has no page zoom, because
-  `zoomHotkeysEnabled` keeps Tauri's default, off. A layout narrower than about 400 CSS pixels starves the pane,
-  and a CSS zoom of 2 at a 390px viewport collapses the chooser to zero width; that is below the supported minimum,
-  not a supported state. Lowering the window minimum or turning page zoom on first needs the card to stack its rail
-  above the pane. Unverified: the doubled tokens simulate text resizing rather than a system setting, and no
-  measurement covers a built desktop app, the macOS and Linux WebKit webviews, the Windows text-size setting in
-  WebView2, or a screen reader.
+- The Connect a source card (`.connect-source` in `src/style/04a-connect.css`) is desktop-only. Above 700px its grid
+  keeps a fixed 180px source rail, and the pane holding the source controls gets the rest. At 700px and below the
+  rail stacks above the pane and both take the card's full width. Beside the pane, the rail's title and tabs
+  (`.connect-source-rail-content`) stick, so the capped row scrolls the pane under them; in a short window, where the
+  page scrolls, they stick below `--chrome-h`. The card and the drop zone use `overflow: clip`, which unlike `hidden`
+  makes no scroll box for the rail to stick to. Each pane state fills exactly one action, through
+  `watchConnectSourceNextStep` in `src/script/01-live-connect.js`. Every other action is a ghost, and Copy
+  diagnostics is `.linklike` at `--fs-sm`. Its supported minimum is the desktop window's `minWidth` of 900px in
+  `src-tauri/tauri.conf.json`. At that width the GitHub repository chooser, its list and its Load action stay inside
+  the card at 426px wide, measured in Chromium, under 200% display scaling and with every `--fs-*` token doubled:
+  display scaling keeps the layout at 900 CSS pixels, and the fixed-pixel type ignores a browser's default font size.
+  The webview has no page zoom, because `zoomHotkeysEnabled` keeps Tauri's default, off. Below that minimum, the
+  stacked layout keeps the saved copy notice and its actions readable and reachable at 390px. Lowering the window
+  minimum or turning page zoom on first needs the other pane states measured at the new width. Unverified: the
+  doubled tokens simulate text resizing rather than a system setting, and no measurement covers a built desktop app,
+  the macOS and Linux WebKit webviews, the Windows text-size setting in WebView2, or a screen reader.
 
 ## 7. Prototyping
 

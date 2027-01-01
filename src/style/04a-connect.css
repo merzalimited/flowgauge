@@ -1,6 +1,6 @@
   /* Connect: the Connect a source card, the live Jira board and GitHub, and their header chips. */
   /* "Connect a source" card (DESKTOP only — JS-injected when IS_DESKTOP, absent on web): a rail
-     of source tabs beside a pane showing the picked source's panel (.live-connect, Jira or GitHub).
+     of source tabs beside a pane (above it at 700px and below) showing the picked source's panel (.live-connect, Jira or GitHub).
      The card carries the chrome, so the panels inside it read as one surface. */
   .connect-source {
     width: min(640px, 100%); box-sizing: border-box;
@@ -15,7 +15,7 @@
     background: var(--inset); border-right: 1px solid var(--border);
   }
   /* The title and tabs stick in the capped row or below the sticky header when the page scrolls.
-     The rail column still runs the card's full height. */
+     Beside the pane, the rail column still runs the card's full height. */
   .connect-source-rail-content {
     display: flex; flex-direction: column; gap: var(--space-1);
     position: sticky; top: calc(var(--chrome-h, 0px) + var(--space-3));
@@ -37,6 +37,11 @@
   .connect-source-caption { font-size: var(--fs-sm); color: var(--text-dim); line-height: var(--lh-snug); }
   /* Matching the rail's top padding aligns both headings and gives the Jira panel room in the capped row. */
   .connect-source-pane { padding: var(--space-3) var(--space-4); min-width: 0; }
+  /* Phone: after the base rules above, at their specificity. */
+  @media (max-width: 700px) {
+    .connect-source { grid-template-columns: minmax(0, 1fr); }
+    .connect-source-rail { border-right: 0; border-bottom: 1px solid var(--border); }
+  }
   .live-connect h3 { margin: 0 0 var(--space-1); font-size: var(--fs-lg); }
   #liveConnectSignIn[hidden], #liveConnectedRow[hidden] { display: none; }
   .live-connected-row { display: flex; align-items: flex-start; justify-content: space-between; flex-wrap: wrap; gap: var(--space-2); margin-top: var(--space-3); }
@@ -64,9 +69,9 @@
   .live-connect-status.live-connect-error { color: var(--bad); }
   #liveConnectUseToken { margin-top: var(--space-2); }
   .live-credential-notice .page-banner { margin: var(--space-2) 0 var(--space-3); font-size: var(--fs-base); }
-  .live-credential-notice .pb-body > span { display: block; }
+  .live-credential-notice .pb-body > span { display: block; overflow-wrap: anywhere; }
   .live-credential-notice .pb-body > button { margin-top: var(--space-2); }
-  .live-credential-notice .pb-body > button + button { margin-left: var(--space-2); }
+  .live-credential-notice .pb-body > button:not(:last-child) { margin-right: var(--space-2); }
   .page-banner.live-credential-failed .pb-icon, .live-credential-failed .pb-body > span { color: var(--bad); }
   /* Subtle footer affordance — a diagnostics utility, not a primary action (a .linklike). */
   .live-connect-diag { margin-top: var(--space-2); font-size: var(--fs-sm); }
