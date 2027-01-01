@@ -1,3 +1,5 @@
+// Mutations for the saved data: move its call into the path argument of `with_owned_session`; move it
+// after `configure_persistence`.
 #[test]
 fn only_the_session_owner_launches_usage_telemetry() {
     let main_body = include_str!("main.rs")
@@ -26,6 +28,21 @@ fn only_the_session_owner_launches_usage_telemetry() {
         "the owned-session path must start usage telemetry"
     );
     assert_eq!(main_body.matches("launch_telemetry").count(), 1);
+
+    let before_sign_ins = owned_path
+        .split_once(
+            "|owner, block_path, github_block_path| -> Result<(), Box<dyn std::error::Error>> {",
+        )
+        .expect("the owned-session closure opens")
+        .1
+        .split_once("configure_persistence")
+        .expect("the owned session configures the saved sign-ins")
+        .0;
+    assert!(
+        before_sign_ins.contains("github::start_saved_data(app.handle());"),
+        "the owned session must open the saved GitHub data before it configures a saved sign-in"
+    );
+    assert_eq!(main_body.matches("start_saved_data").count(), 1);
 }
 
 // The page's whole core-command surface is the window bar's: start_dragging from the header's drag region on

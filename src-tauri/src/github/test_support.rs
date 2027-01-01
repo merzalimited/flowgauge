@@ -1648,6 +1648,23 @@ pub(super) fn usage_list_body(login: &str, repositories: Value) -> Value {
     json!({ "version": 1, "login": login, "repositories": repositories })
 }
 
+// The desktop app with no saved sign-in, its app data folder at `data_dir`: it manages the
+// GithubSession and answers the saved list lookup and Disconnect.
+pub(super) fn github_app_in(data_dir: &Path) -> tauri::App<tauri::test::MockRuntime> {
+    let mut context = tauri::test::mock_context(tauri::test::noop_assets());
+    context.config_mut().app.app_directories_override = Some(
+        tauri::utils::config::AppDirectoriesOverride::Root(data_dir.to_path_buf()),
+    );
+    tauri::test::mock_builder()
+        .manage(GithubSession::default())
+        .invoke_handler(tauri::generate_handler![
+            crate::github::github_usage_saved_pull_requests,
+            crate::github::github_disconnect
+        ])
+        .build(context)
+        .expect("the test app builds")
+}
+
 // The `github read:` lines a capture holds, arrival order.
 pub(super) fn github_read_lines(capture: &ThreadLogCapture) -> Vec<String> {
     capture

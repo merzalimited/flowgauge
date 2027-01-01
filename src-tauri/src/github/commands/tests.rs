@@ -1,10 +1,11 @@
 use super::*;
 use crate::github::test_support::{
-    begin_against, client, device_body, token_body, user_route, SteppedClock, ACCESS, DEVICE,
-    DEVICE_CODE, LOGIN, TOKEN, USER_CODE,
+    begin_against, cache_row, ci_cache_body, client, desktop_db_in, device_body, github_app_in,
+    other_entry, token_body, usage_list_body, usage_list_entry, usage_list_pull_requests,
+    user_route, SteppedClock, ACCESS, DEVICE, DEVICE_CODE, LOGIN, TOKEN, USER_CODE,
 };
-use crate::test_support::{json_response, scripted_http_server, ThreadLogCapture};
-use serde_json::json;
+use crate::test_support::{json_response, scripted_http_server, TempDir, ThreadLogCapture};
+use serde_json::{json, Value};
 
 #[test]
 fn github_load_line_prints_kind_outcome_and_total() {
@@ -374,5 +375,102 @@ async fn log_lines_never_carry_the_token_codes_or_login() {
         for secret in [TOKEN, DEVICE_CODE, USER_CODE, LOGIN] {
             assert!(!line.contains(secret), "log line carries {secret}: {line}");
         }
+    }
+}
+
+// ---- The saved data, through the app's own start and commands ---------------------------
+
+// Mutations: point `desktop_db_file` at another name; join another name in `disconnect_impl`.
+#[tokio::test]
+async fn the_desktop_app_imports_shows_and_disconnects_github_data() {
+    let tmp = TempDir::new("desktop-app-saved-data");
+    let path = desktop_db_in(&tmp);
+    let list = usage_list_body(LOGIN, json!({ "R_USAGE": usage_list_entry() }));
+    let verdicts = ci_cache_body(LOGIN, &[], json!({ "PR_81": other_entry() }));
+    let legacy = [
+        ("usage_list", "github-usage-pull-request-list.json", list),
+        ("ci", "github-ci-cache.json", verdicts),
+    ]
+    .map(|(name, file, body)| (name, tmp.0.join(file), serde_json::to_vec(&body).unwrap()));
+    for (_, file, saved) in &legacy {
+        std::fs::write(file, saved).unwrap();
+    }
+
+    let app = github_app_in(&tmp.0);
+    start_saved_data(app.handle());
+    for (name, _, saved) in &legacy {
+        assert!(
+            cache_row(&path, name).as_ref() == Some(saved),
+            "the start imports the {name} file"
+        );
+    }
+
+    let webview = tauri::WebviewWindowBuilder::new(&app, "main", Default::default())
+        .build()
+        .expect("the main window builds");
+    let url = if cfg!(windows) {
+        "http://tauri.localhost/"
+    } else {
+        "tauri://localhost/"
+    };
+    let call = |cmd: &str, body: Value| -> Value {
+        tauri::test::get_ipc_response(
+            &webview,
+            tauri::webview::InvokeRequest {
+                cmd: cmd.into(),
+                callback: tauri::ipc::CallbackFn(0),
+                error: tauri::ipc::CallbackFn(1),
+                url: url.parse().unwrap(),
+                body: tauri::ipc::InvokeBody::Json(body),
+                headers: Default::default(),
+                invoke_key: tauri::test::INVOKE_KEY.to_string(),
+            },
+        )
+        .unwrap_or_else(|refusal| panic!("{cmd} is refused: {refusal}"))
+        .deserialize()
+        .expect("the body is JSON")
+    };
+    let assert_shown = |when: &str| {
+        let saved = call(
+            "github_usage_saved_pull_requests",
+            json!({ "repository": "octocat/usage-demo" }),
+        );
+        assert_eq!(saved["login"], LOGIN, "{when}");
+        assert_eq!(
+            saved["read"]["pullRequests"],
+            usage_list_pull_requests(),
+            "{when}"
+        );
+    };
+    assert_shown("before any sign-in");
+
+    let server = scripted_http_server(vec![
+        (DEVICE.into(), json_response(200, &device_body(1))),
+        (ACCESS.into(), json_response(200, &token_body())),
+        user_route(),
+    ]);
+    let state = app.state::<GithubSession>();
+    begin_against(&server, &state)
+        .await
+        .expect("the sign-in begins");
+    let connected = device_wait_impl(
+        &client(),
+        &server.base,
+        &server.base,
+        &state,
+        &SteppedClock::new(),
+    )
+    .await;
+    assert!(connected.is_ok(), "{:?}", connected.err());
+    assert_shown("signed in under the same login");
+
+    let disconnected = call("github_disconnect", json!({}));
+    assert_eq!(disconnected["unremoved"], json!([]));
+    for (name, file, _) in &legacy {
+        assert!(
+            cache_row(&path, name).is_none(),
+            "Disconnect clears the {name} row"
+        );
+        assert!(!file.exists(), "and deletes {}", file.display());
     }
 }
