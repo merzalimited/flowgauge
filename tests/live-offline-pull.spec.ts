@@ -983,6 +983,65 @@ test.describe('Delete saved copy', () => {
     await expect(errorBanner(again)).toBeVisible();
     await expect(errorBanner(again)).toHaveText(SAVED_DATA_KEPT);
   });
+
+  // Mutation: stack the source rail above the pane at every width.
+  test('the saved Jira board offer stays readable and its actions reachable at 900 by 600 and 390 by 844', async ({ page }) => {
+    // An unbroken board name, so the notice has no space to wrap it at.
+    const boardName = 'PlatformReliabilityAndInfrastructureOperations';
+    await installScriptStub(page, { ...jiraPullScript(ADA),
+      jira_boards: { ok: { values: [{ id: 11, name: boardName, location: { projectKey: 'TEAM' } }] } } });
+    await pullBoard(page);
+    await expect.poll(async () => (await savedOf(page, 'jira')).length).toBe(1);
+
+    await page.locator('.file-chip__eject').click();
+    const next = await restart(page, { jira_session_status: { ok: JIRA_NONE } });
+    await pickTab(next, 'Jira');
+    await expect(showSavedBoard(next)).toBeVisible({ timeout: 10_000 });
+
+    const offer = next.locator('#liveCredentialNotice [data-saved-pull="jira"] .pb-body > span');
+    const jiraTab = next.getByRole('tab', { name: 'Jira', exact: true });
+    for (const { width, height, rail } of [{ width: 900, height: 600, rail: 'beside' }, { width: 390, height: 844, rail: 'above' }]) {
+      const at = `at ${width} by ${height}`;
+      await next.setViewportSize({ width, height });
+
+      // Every line of the offer lies inside the card, which clips what runs past it.
+      await expect(offer).toContainText(boardName);
+      const lines = await offer.evaluate(span => {
+        const card = document.getElementById('connectSourceCard')!.getBoundingClientRect();
+        const range = document.createRange();
+        range.selectNodeContents(span);
+        return [...range.getClientRects()].map(line => ({ pastLeft: card.left - line.left, pastRight: line.right - card.right }));
+      });
+      expect(lines.length, `offer text lines ${at}`).toBeGreaterThan(0);
+      expect(lines.filter(line => line.pastLeft > 0 || line.pastRight > 0), `offer text past the card ${at}`).toEqual([]);
+
+      for (const control of [jiraTab, next.getByRole('tab', { name: 'GitHub', exact: true }), showSavedBoard(next), deleteSavedCopy(next)]) {
+        await control.scrollIntoViewIfNeeded();
+        await expect(control, at).toBeInViewport({ ratio: 1 });
+      }
+
+      const railBox = (await next.locator('.connect-source-rail').boundingBox())!;
+      const paneBox = (await next.locator('.connect-source-pane').boundingBox())!;
+      const arrangement = railBox.x + railBox.width <= paneBox.x ? 'beside' : railBox.y + railBox.height <= paneBox.y ? 'above' : 'neither';
+      expect(arrangement, `source rail against the pane ${at}`).toBe(rail);
+
+      await jiraTab.focus();
+      for (const button of [showSavedBoard(next), deleteSavedCopy(next)]) {
+        await next.keyboard.press('Tab');
+        await expect(button, at).toBeFocused();
+        await expect(button, at).toBeInViewport({ ratio: 1 });
+        await expect(button, at).toHaveCSS('outline-style', 'solid');
+        await expect(button, at).toHaveCSS('outline-width', '2px');
+      }
+    }
+
+    // Still at the phone width, the keyboard opens the saved board.
+    await next.keyboard.press('Shift+Tab');
+    await expect(showSavedBoard(next)).toBeFocused();
+    await next.keyboard.press('Enter');
+    await expect(next.locator('#dashboardContent')).toBeVisible({ timeout: 10_000 });
+    await expect(stats(next)).toHaveText(offlineNote(`Ada Lovelace on ${SITE}`, '2 issues'));
+  });
 });
 
 // ── GITHUB DISCONNECT ─────────────────────────────────────────────────────────────────────
