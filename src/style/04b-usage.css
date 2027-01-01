@@ -102,6 +102,9 @@
   .usage-pr-auto { display: flex; align-items: center; min-height: var(--space-5); gap: var(--space-1-5); font-size: var(--fs-xs); color: var(--text-dim); cursor: pointer; }
   .usage-pr-auto input { accent-color: var(--accent); margin: 0; }
   .usage-pr-percentile { display: block; color: var(--p85); }
+  .usage-pr-cost-track { display: block; block-size: var(--space-1); margin-top: var(--space-1); border-radius: var(--r-xs); background: var(--standard-border); overflow: hidden; }
+  .usage-pr-cost-fill { display: block; block-size: 100%; min-width: 2px; border-radius: var(--r-xs); background: var(--accent-4); }
+  .usage-pr-cost-fill-p85 { background: var(--p85); }
   .usage-pr-search { max-width: 100%; margin-top: var(--space-3); }
   .usage-pr-search-controls { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
   .usage-pr-search-controls #usagePrSearch { width: 220px; max-width: 100%; }

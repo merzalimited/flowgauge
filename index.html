@@ -2155,6 +2155,9 @@ limitations under the License.
   .usage-pr-auto { display: flex; align-items: center; min-height: var(--space-5); gap: var(--space-1-5); font-size: var(--fs-xs); color: var(--text-dim); cursor: pointer; }
   .usage-pr-auto input { accent-color: var(--accent); margin: 0; }
   .usage-pr-percentile { display: block; color: var(--p85); }
+  .usage-pr-cost-track { display: block; block-size: var(--space-1); margin-top: var(--space-1); border-radius: var(--r-xs); background: var(--standard-border); overflow: hidden; }
+  .usage-pr-cost-fill { display: block; block-size: 100%; min-width: 2px; border-radius: var(--r-xs); background: var(--accent-4); }
+  .usage-pr-cost-fill-p85 { background: var(--p85); }
   .usage-pr-search { max-width: 100%; margin-top: var(--space-3); }
   .usage-pr-search-controls { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
   .usage-pr-search-controls #usagePrSearch { width: 220px; max-width: 100%; }
@@ -20249,7 +20252,7 @@ function usageGroupLabel(key) {
 // both directions, since Unpriced is not zero.
 /**
  * @typedef {'number'|'merged'|'tool'|'cycle'|'turns'|'rate'|'cost'} UsagePrSortKey
- * @typedef {UsagePrFact & {names: string, aboveP85: boolean, markup: SafeHtml, searchText: string}} UsagePrRow
+ * @typedef {UsagePrFact & {names: string, aboveP85: boolean, markup: (highest: number) => SafeHtml, searchText: string}} UsagePrRow
  */
 /** @type {Record<UsagePrSortKey, {label: string, first: 'ascending'|'descending', value: (row: UsagePrRow) => string|number|null}>} */
 const USAGE_PR_SORTS = {
@@ -20277,6 +20280,7 @@ function usagePaintPrRows() {
     return sign * (typeof x === 'string' ? x.localeCompare(String(y)) : x - Number(y)) || a.pr.number - b.pr.number;
   });
   const table = /** @type {HTMLElement} */ (document.getElementById('usagePullRequestTable'));
+  const highest = Math.max(0, ...shown.map(row => row.cost ?? 0));
   for (const head of /** @type {NodeListOf<HTMLElement>} */ (table.querySelectorAll('thead th:has([data-usage-sort])'))) {
     if (/** @type {HTMLElement} */ (head.querySelector('[data-usage-sort]')).dataset.usageSort === sortKey) head.setAttribute('aria-sort', sortDirection);
     else head.removeAttribute('aria-sort');
@@ -20286,7 +20290,7 @@ function usagePaintPrRows() {
     : query && aboveP85 ? 'No pull request matches both filters. Clear the search or turn off the percentile filter.'
       : aboveP85 ? `No pull request is above the 85th percentile. Turn off the percentile filter to see all ${total}.`
         : `No pull request matches this search. Clear the search to see all ${total}.`;
-  setHtml(/** @type {HTMLElement} */ (table.querySelector('tbody:not([data-usage-pr-cost-context-body])')), usageTableBody(USAGE_PR_COLUMNS.length, shown.map(row => row.markup), shown.length ? '' : empty));
+  setHtml(/** @type {HTMLElement} */ (table.querySelector('tbody:not([data-usage-pr-cost-context-body])')), usageTableBody(USAGE_PR_COLUMNS.length, shown.map(row => row.markup(highest)), shown.length ? '' : empty));
   /** @type {HTMLElement} */ (document.getElementById('usagePrSearchStatus')).textContent = query || aboveP85
     ? `Showing ${shown.length} of ${plural(total, 'pull request')}. The totals above still count all of them.` : '';
   usageApplyPrSelection();
@@ -21455,6 +21459,13 @@ function usageApplyPrSelection() {
   insertHtml(ordinary, 'beforebegin', html`<tbody data-usage-pr-cost-context-body>${context}</tbody>`);
 }
 
+// A pull request's cost as a share of the costliest one shown; an Unpriced or zero cost draws nothing.
+/** @param {number|null} cost @param {number} highest @param {boolean} aboveP85 */
+function usagePrCostBar(cost, highest, aboveP85) {
+  if (!cost) return '';
+  return html`<span class="usage-pr-cost-track" aria-hidden="true"><span class="usage-pr-cost-fill${aboveP85 ? ' usage-pr-cost-fill-p85' : ''}" style="width: ${cost / highest * 100}%"></span></span>`;
+}
+
 /** @param {UsagePullRequestRead|null} read @param {UsagePullRequestAnalysis['cohort']} cohort @param {string} message */
 function usageRenderRepositoryTables(read, cohort, message) {
   const held = usagePrTableFocus();
@@ -21475,13 +21486,16 @@ function usageRenderRepositoryTables(read, cohort, message) {
     const names = sortedTools.map(usageFlowTool).join(', ');
     const aboveP85 = priced && threshold !== null && costBillionths(tally.cost) > threshold;
     const merged = /** @type {string} */ (pr.mergedAt);
-    return { ...fact, names, aboveP85, searchText: `#${pr.number} ${pr.title} ${names}`.toLowerCase(),
-      markup: html`<tr data-usage-pr-row="${pr.number}" tabindex="-1">
-        <th scope="row">${usageRepositoryPrLink(read, pr)} <button type="button" class="linklike usage-pr-inspect" data-usage-pr-inspect="${pr.number}" aria-pressed="false">Inspect<span class="visually-hidden"> #${pr.number}</span></button>${aboveP85 ? html`<span class="usage-pr-percentile">Above 85th percentile</span>` : ''} </th>
+    // A repaint only rescales the cost bar, so everything else in the row is formatted once.
+    const cells = html`<th scope="row">${usageRepositoryPrLink(read, pr)} <button type="button" class="linklike usage-pr-inspect" data-usage-pr-inspect="${pr.number}" aria-pressed="false">Inspect<span class="visually-hidden"> #${pr.number}</span></button>${aboveP85 ? html`<span class="usage-pr-percentile">Above 85th percentile</span>` : ''} </th>
         <td><time datetime="${merged}">${fmtFullDate(new Date(merged))}</time></td><td>${sortedTools.map((tool, index) => html`${index ? ', ' : ''}${usageKpiToolName(tool)}`)}</td>
         <td class="usage-num">${cycleHours.toFixed(1)}h</td><td class="usage-num">${tally.turns.toLocaleString()}</td>
-        <td class="usage-num">${!priced ? 'No priced cost' : costPerHour === null ? 'No elapsed time' : usagePrCostAmount(costPerHour, lowerBound)}</td>
-        <td class="usage-num">${cost === null ? 'Unpriced' : usageCostLine(usageFormatCost(cost, lowerBound), lowerBound)}</td></tr>` };
+        <td class="usage-num">${!priced ? 'No priced cost' : costPerHour === null ? 'No elapsed time' : usagePrCostAmount(costPerHour, lowerBound)}</td>`;
+    const costFigure = cost === null ? 'Unpriced' : usageCostLine(usageFormatCost(cost, lowerBound), lowerBound);
+    return { ...fact, names, aboveP85, searchText: `#${pr.number} ${pr.title} ${names}`.toLowerCase(),
+      markup: highest => html`<tr data-usage-pr-row="${pr.number}" tabindex="-1">
+        ${cells}
+        <td class="usage-num">${costFigure}${usagePrCostBar(cost, highest, aboveP85)}</td></tr>` };
   });
   Object.assign(state.usage.prTable, { rows: prs, total: prs.length });
   if (!prs.length && state.usage.pullRequests.status === 'unavailable' && searchField.contains(document.activeElement)) {

@@ -243,8 +243,8 @@ describe('design tokens', () => {
       '.detail-age-band.amber', '.detail-age-band.blue', '.detail-age-band.green', '.detail-age-band.red',
       // The Aging chart's band key, which names the percentile bands the phone gutter holds as ranks only
       '.aging-band-key li[data-pct="p50"]', '.aging-band-key li[data-pct="p85"]', '.aging-band-key li[data-pct="p95"]',
-      // Usage pull request label naming the 85th percentile
-      '.usage-pr-percentile',
+      // Usage pull request label naming the 85th percentile, and the cost bar fill of a pull request above it
+      '.usage-pr-percentile', '.usage-pr-cost-fill-p85',
       // Storefront chart guide, which depicts the 85th percentile line
       '.empty-state-chart .g-pct',
       // Chrome: application state borrowing the channel as its own tint, not a percentile
