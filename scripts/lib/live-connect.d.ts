@@ -136,11 +136,11 @@ interface GithubRestoreRecord { source: 'github-project'; projectRef: string; }
 type GithubSavedSignIn = 'remembered'|'not-saved'|'unconfirmed'|'none'|'forgotten'|'forget-pending'|'forget-failed'
   |'ended'|'unreadable'|'unchecked'|'unavailable';
 interface GithubDeviceBegin { userCode: string; verificationUri: string; expiresIn: number; browserOpened: boolean; }
-type GithubUnremovedFile = 'ci_cache'|'usage_list';
+type GithubUnremovedFile = 'ci_cache'|'usage_list'|'database_busy'|'database_unreadable';
 interface GithubDisconnected { saved: GithubSavedSignIn; unremoved: GithubUnremovedFile[]|null; }
-// Stand-in responses may omit userId. The native commands always return a string or null.
-interface GithubConnected { login: string; userId?: string|null; saved: GithubSavedSignIn; }
-interface GithubSessionStatus { connected: boolean; login: string|null; userId?: string|null; saved: GithubSavedSignIn; }
+// Stand-in responses may omit userId. The native commands always return a string or null. savedDataKept is sent only when true.
+interface GithubConnected { login: string; userId?: string|null; saved: GithubSavedSignIn; savedDataKept?: boolean; }
+interface GithubSessionStatus { connected: boolean; login: string|null; userId?: string|null; saved: GithubSavedSignIn; savedDataKept?: boolean; }
 interface GithubProjectProgress { phase: string; loaded: number; total: number; }
 interface GithubCiUpdate { id: string; ci: GithubCiVerdict|null; }
 interface GithubProjectRead { projectId: string; }

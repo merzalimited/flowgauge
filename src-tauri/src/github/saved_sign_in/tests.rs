@@ -1157,7 +1157,7 @@ async fn the_newer_of_two_overlapping_saves_decides_what_the_next_start_restores
             expires_at: ten_minutes_left(),
             refresh: REFRESH.into(),
         };
-        install_in(&mut cell, Some(configured.clone()), mine, session)
+        install_in(&mut cell, Some(configured.clone()), None, mine, session)
             .unwrap()
             .unwrap()
     };

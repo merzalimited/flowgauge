@@ -100,8 +100,9 @@ use usage::{
     usage_pull_requests_impl, usage_saved_impl, UsagePullRequestRead, UsageSavedPullRequests,
 };
 
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Instant;
 
 use serde::{Deserialize, Serialize};
@@ -144,6 +145,10 @@ pub struct GithubSession {
     // The secure store and restore block, set once at start-up in the desktop app; None leaves the
     // sign-in for this run only.
     persistence: Mutex<Option<Arc<GithubPersistence>>>,
+    // The database both at-rest caches live in, set once at start-up in the desktop app even when it
+    // could not be opened then; a sign-in clears what another login saved there. Unset, it clears
+    // nothing.
+    saved_data: OnceLock<PathBuf>,
     // Whether this process has tried to restore the saved sign-in; held across the attempt so the
     // first status read waits for it.
     restore: tokio::sync::Mutex<bool>,

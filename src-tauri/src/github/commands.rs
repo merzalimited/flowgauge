@@ -685,9 +685,13 @@ fn desktop_db_file<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Option<std::
 
 // Opens the saved GitHub data when the app starts, so the files an earlier version left are imported
 // before anything reads or clears it. A failure is only logged: the next open that succeeds imports
-// them. `closed` says the import is over, not that there was a file to import.
+// them. `closed` says the import is over, not that there was a file to import. The session keeps the
+// path either way, so each sign-in can clear what another login saved there.
 pub fn start_saved_data<R: tauri::Runtime>(app: &tauri::AppHandle<R>) {
-    let outcome = match desktop_db_file(app).map(|path| desktop_db::open(&path)) {
+    let session = app.state::<GithubSession>();
+    let opened =
+        desktop_db_file(app).map(|path| desktop_db::open(session.saved_data.get_or_init(|| path)));
+    let outcome = match opened {
         Some(Ok(_)) => "closed",
         Some(Err(issue)) => issue.label(),
         None => "no-data-folder",

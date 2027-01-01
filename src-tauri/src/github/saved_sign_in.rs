@@ -15,7 +15,7 @@ use super::sign_in::{
     commit_if_current, drop_current, refresh_grant, refresh_grant_answered, remaining_secs,
     Session, SessionCell,
 };
-use super::{GithubFailure, GithubSession, LOGIN_BASE};
+use super::{desktop_db, GithubFailure, GithubSession, LOGIN_BASE};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
@@ -24,6 +24,7 @@ use std::time::{Duration, SystemTime};
 use serde::{Deserialize, Serialize};
 
 use crate::desktop_instance::InstanceOwner;
+use crate::diagnostics::event_line;
 use crate::jira_credentials::{
     clear_restore_block, delete_verified_in, establish_restore_block, restore_block_present,
     save_verified_in, CredentialIssue, CredentialStore, NativeCredentialStore, MAX_SECRET_BYTES,
@@ -210,16 +211,26 @@ enum StoreAction {
     },
 }
 
-// Install `session` while `mine` is current. With persistence configured, the block goes up in the
-// same hold, and the store write it guards is returned for the caller to settle.
+// Install `session` while `mine` is current, and clear what any other login saved in the database at
+// `saved_data` in the same hold. A clear that fails is logged and kept for the page, never refusing
+// the sign-in: the login each cache names keeps its rows hidden. With persistence configured, the
+// block goes up in that hold too, and the store write it guards is returned for the caller to settle.
 pub(super) fn install_in(
     cell: &mut SessionCell,
     persistence: Option<Arc<GithubPersistence>>,
+    saved_data: Option<&Path>,
     mine: u64,
     session: Session,
 ) -> Result<Option<StoreWrite>, GithubFailure> {
     let record = encode_record(&session.refresh);
+    let login = session.login.clone();
     commit_if_current(cell, mine, session).map_err(|_| GithubFailure::Superseded)?;
+    let cleared = saved_data.map_or(Ok(()), |path| desktop_db::clear_others(path, &login));
+    cell.saved_data_kept = cleared.is_err();
+    if let Err(issue) = cleared {
+        let outcome = format!("clear={}", issue.label());
+        log::info!("{}", event_line("github saved data", &outcome));
+    }
     Ok(persistence.map(|persistence| {
         cell.saved = SavedSignIn::Unconfirmed;
         guarded_save(cell, persistence, record, SavedSignIn::Remembered)
@@ -593,6 +604,7 @@ async fn run_restore(client: &reqwest::Client, api_base: &str, state: &GithubSes
             match install_in(
                 &mut lock_field(&state.cell),
                 Some(persistence),
+                state.saved_data.get().map(PathBuf::as_path),
                 mine,
                 session,
             ) {

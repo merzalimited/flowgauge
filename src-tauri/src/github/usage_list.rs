@@ -28,7 +28,7 @@ pub(super) const ROW: &str = "usage_list";
 const VERSION: u32 = 1;
 // A payload larger than this is refused before it is parsed, and a list that would be larger is not
 // saved whole.
-const MAX_PAYLOAD_BYTES: u64 = 32 * 1024 * 1024;
+pub(super) const MAX_PAYLOAD_BYTES: u64 = 32 * 1024 * 1024;
 // How long a saved list is brought up to date by its changes alone before a load reads every pull
 // request again: GitHub does not document which edits move updatedAt, so a change that does not
 // move it is seen within a day.
@@ -75,7 +75,7 @@ fn parse(bytes: &[u8]) -> Result<UsageList, SavedIssue> {
 }
 
 // The login a payload was saved under; None for one this app could not have written.
-fn payload_login(bytes: &[u8]) -> Option<String> {
+pub(super) fn payload_login(bytes: &[u8]) -> Option<String> {
     parse(bytes).ok().map(|list| list.login)
 }
 

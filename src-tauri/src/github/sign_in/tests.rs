@@ -1127,6 +1127,7 @@ fn the_page_facing_shapes_carry_exactly_their_declared_keys() {
         login: LOGIN.into(),
         user_id: None,
         saved: SavedSignIn::Remembered,
+        saved_data_kept: false,
     };
     assert_eq!(
         keys(serde_json::to_value(connected).unwrap()),
@@ -1137,6 +1138,7 @@ fn the_page_facing_shapes_carry_exactly_their_declared_keys() {
         login: Some(LOGIN.into()),
         user_id: None,
         saved: SavedSignIn::Remembered,
+        saved_data_kept: false,
     };
     assert_eq!(
         keys(serde_json::to_value(status).unwrap()),

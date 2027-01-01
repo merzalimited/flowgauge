@@ -165,6 +165,14 @@ fn payload(conn: &Connection, name: &str, max: u64) -> Result<Option<Vec<u8>>, S
     .transpose()
 }
 
+// The same read, with a payload longer than `max` bytes as None.
+fn usable_payload(conn: &Connection, name: &str, max: u64) -> Result<Option<Vec<u8>>, SavedIssue> {
+    match payload(conn, name, max) {
+        Err(SavedIssue::Corrupt) => Ok(None),
+        saved => saved,
+    }
+}
+
 // None when nothing is saved under `name`.
 pub(super) fn load(path: &Path, name: &str, max: u64) -> Result<Option<Vec<u8>>, SavedIssue> {
     payload(&open(path)?, name, max)
@@ -180,17 +188,37 @@ pub(super) fn update(
 ) -> Result<(), SavedIssue> {
     let mut conn = open(path)?;
     let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-    let saved = match payload(&tx, name, max) {
-        Err(SavedIssue::Corrupt) => None,
-        saved => saved?,
-    };
-    match f(saved) {
+    match f(usable_payload(&tx, name, max)?) {
         Some(bytes) => tx.execute(
             "INSERT OR REPLACE INTO github_cache(name, payload) VALUES (?1, ?2)",
             params![name, bytes],
         )?,
         None => tx.execute("DELETE FROM github_cache WHERE name = ?1", [name])?,
     };
+    tx.commit()?;
+    Ok(())
+}
+
+// A sign-in's clear: only what `login` saved stays. A row another login saved, or one whose payload
+// this app could not have written, goes, and both are judged in one transaction.
+pub(super) fn clear_others(path: &Path, login: &str) -> Result<(), SavedIssue> {
+    type PayloadLogin = fn(&[u8]) -> Option<String>;
+    let caches: [(&str, u64, PayloadLogin); 2] = [
+        (cache::ROW, cache::MAX_PAYLOAD_BYTES, cache::payload_login),
+        (
+            usage_list::ROW,
+            usage_list::MAX_PAYLOAD_BYTES,
+            usage_list::payload_login,
+        ),
+    ];
+    let mut conn = open(path)?;
+    let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    for (name, max, payload_login) in caches {
+        let saved_under = usable_payload(&tx, name, max)?.and_then(|bytes| payload_login(&bytes));
+        if saved_under.as_deref() != Some(login) {
+            tx.execute("DELETE FROM github_cache WHERE name = ?1", [name])?;
+        }
+    }
     tx.commit()?;
     Ok(())
 }

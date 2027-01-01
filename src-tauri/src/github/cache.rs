@@ -27,7 +27,7 @@ const VERSION: u32 = 5;
 // A no-checks read is final once a read this long after the first one agrees with it.
 const CONFIRM_AFTER_MS: u64 = 24 * 60 * 60 * 1000;
 // A payload larger than this is refused before it is parsed.
-const MAX_PAYLOAD_BYTES: u64 = 8 * 1024 * 1024;
+pub(super) const MAX_PAYLOAD_BYTES: u64 = 8 * 1024 * 1024;
 // No pull request fails on more heads than this; a payload claiming more is not one this app wrote.
 const MAX_FAILED_HEADS: u32 = 10_000;
 // A GitHub node id is short and base64url-like; the bound keeps a hostile key out of memory.
@@ -218,7 +218,7 @@ fn parse(bytes: &[u8]) -> Result<CiCache, SavedIssue> {
 }
 
 // The login a payload was saved under; None for one this app could not have written.
-fn payload_login(bytes: &[u8]) -> Option<String> {
+pub(super) fn payload_login(bytes: &[u8]) -> Option<String> {
     parse(bytes).ok().map(|cache| cache.fingerprint.login)
 }
 

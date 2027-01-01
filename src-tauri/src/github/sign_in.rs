@@ -9,7 +9,7 @@ use super::saved_sign_in::{
     StoreWrite,
 };
 use super::{cache, saved_file, str_field, u64_field, usage_list, GithubFailure, GithubSession};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant, SystemTime};
 
@@ -73,6 +73,9 @@ pub(super) struct SessionCell {
     // Whether the last restore failed without GitHub answering it, or on a server error: the one
     // failure a retry may repeat.
     pub(super) restore_unreachable: bool,
+    // Whether the last install could not clear what another login may have saved on this device. Only
+    // an install writes it, so every read until the next one reports the same.
+    pub(super) saved_data_kept: bool,
 }
 
 impl EpochCell for SessionCell {
@@ -108,6 +111,8 @@ pub struct Connected {
     pub(super) login: String,
     user_id: Option<String>,
     pub(super) saved: SavedSignIn,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    saved_data_kept: bool,
 }
 
 #[derive(Serialize)]
@@ -117,6 +122,8 @@ pub struct SessionStatus {
     login: Option<String>,
     user_id: Option<String>,
     pub(super) saved: SavedSignIn,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    saved_data_kept: bool,
 }
 
 // The parsed device-code response, bounds applied.
@@ -359,7 +366,8 @@ fn install_if_current(
     if state.cancel.load(Ordering::SeqCst) {
         return Err(GithubFailure::Cancelled);
     }
-    install_in(&mut cell, persistence, mine, session)
+    let saved_data = state.saved_data.get().map(PathBuf::as_path);
+    install_in(&mut cell, persistence, saved_data, mine, session)
 }
 
 // The device wait's time source, so its pacing and deadline are testable without real time.
@@ -439,10 +447,12 @@ pub(super) async fn device_wait_impl(
                 if let Some(write) = install_if_current(state, pending.epoch, session)? {
                     settle_install(state, write).await?;
                 }
+                let cell = lock_field(&state.cell);
                 return Ok(Connected {
                     login,
                     user_id,
-                    saved: lock_field(&state.cell).saved,
+                    saved: cell.saved,
+                    saved_data_kept: cell.saved_data_kept,
                 });
             }
         }
@@ -463,6 +473,7 @@ pub(super) fn session_status_impl(state: &GithubSession) -> SessionStatus {
         login: g.current.as_ref().map(|s| s.login.clone()),
         user_id: g.current.as_ref().and_then(|s| s.user_id.clone()),
         saved: g.saved,
+        saved_data_kept: g.saved_data_kept,
     }
 }
 
@@ -523,6 +534,8 @@ fn settle_check(
                 login,
                 user_id,
                 saved: g.saved,
+                // A check installs nothing, so it has no clear to report.
+                saved_data_kept: false,
             })
         }
         Err(failure) => {
