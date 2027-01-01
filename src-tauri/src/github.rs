@@ -32,6 +32,7 @@ mod changes;
 mod checks;
 mod ci;
 mod commands;
+mod desktop_db;
 mod engineering;
 mod estimate;
 mod failure;

@@ -315,6 +315,26 @@ fn no_command_takes_a_host_parameter_and_egress_is_the_fixed_constants() {
             "unexpected host literal {lit}"
         );
     }
+    // Every command that reads or saves a cache names the one database.
+    let commands = include_str!("../commands.rs");
+    for name in [
+        "github_usage_pull_requests",
+        "github_usage_saved_pull_requests",
+        "github_project_ci_fetch",
+        "github_ci_retry",
+        "github_repository_ci_fetch",
+    ] {
+        let start = [format!("fn {name}("), format!("fn {name}<")]
+            .iter()
+            .find_map(|signature| commands.find(signature))
+            .unwrap_or_else(|| panic!("no command {name}"));
+        let body = &commands[start..];
+        let body = &body[..body.find("\n}\n").expect("a command body closes")];
+        assert!(
+            body.contains("desktop_db_file(&app).as_deref()"),
+            "{name} does not pass the database path"
+        );
+    }
 }
 
 // ---- T6: nothing secret in the diagnostics log -----------------------------------------

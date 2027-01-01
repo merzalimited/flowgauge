@@ -1,8 +1,10 @@
 use super::*;
 use crate::github::test_support::{
-    begin_against, client, device_body, granted, persistence, queued_http_server, record, restart,
-    serve_in_order, token_body, user_body, user_route, FakeStore, HeldServer, SteppedClock, ACCESS,
-    DEVICE, DEVICE_CODE, LOGIN, REFRESH, ROTATED_REFRESH, ROTATED_TOKEN, TOKEN, USER, USER_CODE,
+    begin_against, cache_row, ci_cache_body, client, connected_session, desktop_db_in, device_body,
+    granted, persistence, queued_http_server, record, restart, seed_cache_rows, serve_in_order,
+    token_body, usage_list_body, usage_list_entry, user_body, user_route, FakeStore, HeldServer,
+    SteppedClock, ACCESS, DEVICE, DEVICE_CODE, LOGIN, REFRESH, ROTATED_REFRESH, ROTATED_TOKEN,
+    TOKEN, USER, USER_CODE,
 };
 use crate::test_support::{json_response, scripted_http_server, ProcessLogCapture, TempDir};
 use serde_json::json;
@@ -736,6 +738,37 @@ fn disconnect_clears_everything_and_cancels() {
     assert!(state.cancel.load(Ordering::SeqCst));
     let status = session_status_impl(&state);
     assert!(!status.connected && status.login.is_none());
+}
+
+// Mutations: skip `clear_all`; drop `secure_delete`.
+#[test]
+fn disconnect_clears_both_rows() {
+    let tmp = TempDir::new("disconnect-rows");
+    let path = desktop_db_in(&tmp);
+    let list = usage_list_body(LOGIN, json!({ "R_USAGE": usage_list_entry() }));
+    let verdicts = ci_cache_body(LOGIN, &[], json!({}));
+    seed_cache_rows(
+        &path,
+        &[
+            ("usage_list", &serde_json::to_vec(&list).unwrap()),
+            ("ci", &serde_json::to_vec(&verdicts).unwrap()),
+        ],
+    );
+    let holds_title = || {
+        let title = b"Closed work";
+        std::fs::read(&path)
+            .unwrap()
+            .windows(title.len())
+            .any(|bytes| bytes == title)
+    };
+    assert!(holds_title(), "the seeded title is in the file");
+
+    let unremoved = disconnect_impl(&connected_session(), Some(&tmp.0));
+    assert!(unremoved.is_empty(), "{unremoved:?}");
+    for name in ["usage_list", "ci"] {
+        assert!(cache_row(&path, name).is_none(), "the {name} row is gone");
+    }
+    assert!(!holds_title(), "and so are the bytes it held");
 }
 
 // ---- status, expiry and the check -------------------------------------------------------

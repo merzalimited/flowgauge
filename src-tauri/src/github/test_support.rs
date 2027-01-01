@@ -13,6 +13,7 @@ use crate::test_support::{
     isolated_test_owner, json_response, ScriptedServer, TempDir, ThreadLogCapture,
 };
 use futures_util::future::BoxFuture;
+use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::json;
 use std::path::Path;
 use std::sync::atomic::AtomicUsize;
@@ -1560,6 +1561,90 @@ pub(super) fn aggregate_answers(empty: bool) -> Vec<String> {
         b[3].clone(),
     ]));
     answers
+}
+
+// The published database name, not the constant the code uses.
+pub(super) fn desktop_db_in(tmp: &TempDir) -> std::path::PathBuf {
+    tmp.0.join("desktop.sqlite3")
+}
+
+// The published schema of the cache table, written out here so a change to the code's own copy fails.
+pub(super) const GITHUB_CACHE_SCHEMA: &str = "CREATE TABLE github_cache(
+  name TEXT PRIMARY KEY CHECK (name IN ('ci', 'usage_list')),
+  payload BLOB NOT NULL
+) STRICT;";
+
+// Writes these rows, each a name and its payload bytes, into the version 1 database at `path`,
+// which is created when the file does not exist yet.
+pub(super) fn seed_cache_rows(path: &Path, rows: &[(&str, &[u8])]) {
+    let new = !path.exists();
+    let mut conn = Connection::open(path).unwrap();
+    let tx = conn.transaction().unwrap();
+    if new {
+        tx.execute_batch(GITHUB_CACHE_SCHEMA).unwrap();
+        tx.pragma_update(None, "user_version", 1).unwrap();
+    }
+    for (name, payload) in rows {
+        tx.execute(
+            "INSERT OR REPLACE INTO github_cache(name, payload) VALUES (?1, ?2)",
+            params![name, payload],
+        )
+        .unwrap();
+    }
+    tx.commit().unwrap();
+}
+
+// The payload saved under `name`, None when the table holds no such row.
+pub(super) fn cache_row(path: &Path, name: &str) -> Option<Vec<u8>> {
+    assert!(path.exists(), "no database at {}", path.display());
+    assert!(
+        std::fs::read(path)
+            .unwrap()
+            .starts_with(b"SQLite format 3\0"),
+        "{} is not a SQLite database",
+        path.display()
+    );
+    Connection::open(path)
+        .unwrap()
+        .query_row(
+            "SELECT payload FROM github_cache WHERE name = ?1",
+            [name],
+            |row| row.get(0),
+        )
+        .optional()
+        .unwrap()
+}
+
+// When a seeded list, or a save a test makes, last read every pull request.
+pub(super) const SAVED_FULL_READ_MS: u64 = 1_000_000_000_000;
+
+// The fixture's three pull requests, in the shape the page receives and the file keeps.
+pub(super) fn usage_list_pull_requests() -> Value {
+    json!([
+        {"id":"PR_OPEN","number":42,"title":"Open <work>","state":"OPEN","isDraft":true,"createdAt":"2026-09-01T10:00:00Z","closedAt":null,"mergedAt":null,"headRefName":"job/6","headRepository":{"id":"R_USAGE","nameWithOwner":"octocat/usage-demo"}},
+        {"id":"PR_CLOSED","number":43,"title":"Closed work","state":"CLOSED","isDraft":false,"createdAt":"2026-09-02T10:00:00Z","closedAt":"2026-09-03T10:00:00Z","mergedAt":null,"headRefName":"deleted-branch","headRepository":null},
+        {"id":"PR_MERGED","number":44,"title":"Fork work","state":"MERGED","isDraft":false,"createdAt":"2026-09-04T10:00:00Z","closedAt":"2026-09-05T10:00:00Z","mergedAt":"2026-09-05T10:00:00Z","headRefName":"feature","headRepository":{"id":"R_FORK","nameWithOwner":"fork-owner/usage-demo"}}
+    ])
+}
+
+// octocat/usage-demo as the file keeps it.
+pub(super) fn usage_list_entry() -> Value {
+    json!({
+        "installation_id": 101,
+        "name_with_owner": "octocat/usage-demo",
+        "is_private": false,
+        "is_archived": false,
+        "has_issues": false,
+        "default_branch": "develop",
+        "read_at": "2026-09-13T09:00:00Z",
+        "high_water": null,
+        "full_read_ms": SAVED_FULL_READ_MS,
+        "pull_requests": usage_list_pull_requests()
+    })
+}
+
+pub(super) fn usage_list_body(login: &str, repositories: Value) -> Value {
+    json!({ "version": 1, "login": login, "repositories": repositories })
 }
 
 // The `github read:` lines a capture holds, arrival order.

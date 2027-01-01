@@ -69,7 +69,7 @@ fn export_streams_the_existing_format_from_the_store() {
 }
 
 // The backup is the only copy of the history from before the store; Export never writes over it.
-// Mutation: drop `usage-delete-ended` from `app_owned`.
+// Mutations: drop `usage-delete-ended` or `desktop.sqlite3` from `app_owned`.
 #[test]
 fn export_refuses_an_app_owned_target() {
     let tmp = TempDir::new("export-reserved");
@@ -99,6 +99,22 @@ fn export_refuses_an_app_owned_target() {
         "an export to usage-delete-ended"
     );
     assert!(!ended_marker.exists());
+    for name in [
+        "desktop.sqlite3",
+        "desktop.sqlite3-wal",
+        "desktop.sqlite3-shm",
+    ] {
+        let target = data.join(name);
+        fs::write(&target, b"saved GitHub data").unwrap();
+        assert_eq!(
+            wire(export(&UsageLocks::default(), &backup, || Some(
+                target.clone()
+            ))),
+            Err(json!({ "kind": "export-target-reserved" })),
+            "an export to {name}"
+        );
+        assert_eq!(fs::read(&target).unwrap(), b"saved GitHub data", "{name}");
+    }
 }
 
 // Paused stops reading, never the history already kept. Mutation: refuse Export while Paused.
