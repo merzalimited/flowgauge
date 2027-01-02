@@ -2777,6 +2777,18 @@ function usageRenderSessionTurns(timeline, { turns, peak }, selected) {
   more(timeline);
 }
 
+// Names the sessions card for the opened Cost trend day or the picked range. Clearing the view calls it too, so a hidden
+// card never keeps the day.
+function usageNameSessions() {
+  const { costDay } = state.usage;
+  const title = /** @type {HTMLElement} */ (document.getElementById('usageSessionTitle'));
+  const subtitle = /** @type {HTMLElement} */ (document.getElementById('usageSessionSubtitle'));
+  const back = /** @type {HTMLButtonElement} */ (document.getElementById('usageBackToCostTrend'));
+  title.textContent = costDay ? `Sessions on ${usageFullDate(costDay.day)}` : 'Largest sessions';
+  subtitle.textContent = costDay ? 'Each session’s Turns on this day with the current filters' : 'Each session’s Turns in the picked range and filters';
+  back.hidden = costDay === null;
+}
+
 // usageViewSection and usageMountFigures create these render targets before any figure render.
 // A Cost trend day the figures no longer list was dropped before the summary was asked for (usageSummaryRequest).
 /** @param {UsageSummary} summary @param {string} message */
@@ -2786,9 +2798,7 @@ function usageRenderSessions(summary, message) {
   let sessions = summary.figures.sessions;
   const result = /** @type {HTMLElement} */ (document.getElementById('usageSessionResult'));
   const title = /** @type {HTMLElement} */ (document.getElementById('usageSessionTitle'));
-  const subtitle = /** @type {HTMLElement} */ (document.getElementById('usageSessionSubtitle'));
   const back = /** @type {HTMLButtonElement} */ (document.getElementById('usageBackToCostTrend'));
-  const dayLabel = costDay ? usageFullDate(costDay.day) : '';
   if (costDay) {
     const day = /** @type {NonNullable<UsageSummary['costDay']>} */ (summary.costDay);
     sessions = day.sessions;
@@ -2798,9 +2808,7 @@ function usageRenderSessions(summary, message) {
 
   // A repaint rewrites the card, so carry forward focus on the session or Turn where it survives.
   const held = document.activeElement;
-  title.textContent = costDay ? `Sessions on ${dayLabel}` : 'Largest sessions';
-  subtitle.textContent = costDay ? 'Each session’s Turns on this day with the current filters' : 'Each session’s Turns in the picked range and filters';
-  back.hidden = costDay === null;
+  usageNameSessions();
   back.onclick = usageCloseCostDay;
   if (back.hidden && held === back) title.focus();
   const refocus = held !== null && result.contains(held);

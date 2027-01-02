@@ -228,6 +228,7 @@ function usageClearFigures() {
   usagePlace = null;
   state.usage.branchSearch = '';
   state.usage.costDay = null;
+  usageNameSessions();
   usageDestroyCharts();
   /** @type {HTMLElement} */ (document.getElementById('usageView')).removeAttribute('data-subview');
   state.usage.tokenFlowPainted = null;

@@ -484,6 +484,40 @@ test.describe('Refreshing over shown figures (desktop)', () => {
     expect(errors).toEqual([]);
   });
 
+  // Mutation: leave the sessions card's header as it was when the figures are cleared.
+  test('leaving Usage with a Cost trend day open leaves nothing naming that day', async ({ page }) => {
+    const errors: string[] = [];
+    const title = page.locator('#usageSessionTitle');
+    const back = page.locator('#usageBackToCostTrend');
+    const openDay = async () => {
+      await page.locator('#usageCostData > summary').click();
+      await page.locator('#usagePeriodTable').getByRole('button', { name: 'View sessions on Sat, Sep 12, 2026', exact: true }).click();
+      await expect(title).toHaveText('Sessions on Sat, Sep 12, 2026');
+      await sectionsPainted(page);
+    };
+    await load(page, { usage_extent: { store: FIRST } }, errors);
+    await showUsageTab(page);
+    await sectionsPainted(page);
+    await openDay();
+    expect(await view(page).evaluate((el) => el.outerHTML)).toContain('Sep 12');
+    // Clicked and read in one call, so nothing asynchronous runs between them.
+    const left = await page.evaluate(() => {
+      document.querySelector<HTMLButtonElement>('#tabStrip button[data-tab="now"]')!.click();
+      return document.getElementById('usageView')!.outerHTML;
+    });
+    expect(left).not.toContain('Sep 12');
+    await expect(view(page)).toBeHidden();
+    await showUsageTab(page);
+    await sectionsPainted(page);
+    await expect(title).toHaveText('Largest sessions');
+    await expect(page.locator('#usageSessionSubtitle')).toHaveText('Each session’s Turns in the picked range and filters');
+    await expect(back).toBeHidden();
+    await pickUsageSubview(page, 'Overview');
+    await openDay();
+    await expect(back).toBeVisible();
+    expect(errors).toEqual([]);
+  });
+
   // existing behaviour: with no usage file yet, a read answers `busy` for as long as the first scan runs.
   // Mutations: show the no-file notice on `busy`; stop the ring while the view has no figures.
   test('a new machine keeps its loading state until the first scan commits', async ({ page }) => {
