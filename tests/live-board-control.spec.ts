@@ -868,6 +868,8 @@ test.describe('Live board control — Change board / Disconnect (desktop)', () =
   });
 
   test('a live Jira board with one occupied stage explains the two-band view without naming an export', async ({ page }) => {
+    // The sample issue dates from January 2025, and a chart reaching more than 730 days back adds an omission note.
+    await page.clock.setFixedTime(new Date('2026-12-31T12:00:00Z'));
     const numericColumn = boardConfig([
       ['To Do', [['To Do', 'new']]],
       ['10001', [['In Progress', 'indeterminate']]],

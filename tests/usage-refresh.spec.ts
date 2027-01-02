@@ -1101,14 +1101,14 @@ test.describe('Refreshing over shown figures (desktop)', () => {
     const flows = page.locator('#usageTokenFlow .usage-flow-button');
     const flow = (name: string) => page.locator('#usageTokenFlow').getByRole('button', { name, exact: true });
     await expect(flows).toHaveCount(2);
-    await expect(flows.nth(1)).toHaveAccessibleName('Claude Code to Main / coordinator, 100 recorded tokens. Filter to Claude Code');
+    await expect(flows.nth(1)).toHaveAccessibleName('Claude Code to Main / coordinator 100 recorded tokens. Filter to Claude Code');
     await flows.nth(1).focus();
     await expect(flows.nth(1)).toBeFocused();
     await releaseUsage(page, 0);
-    await expect(flow('Codex to Main / coordinator, 100 recorded tokens. Filter to Codex')).toBeVisible();
-    await expect(flow('Claude Code to Main / coordinator, 200 recorded tokens. Filter to Claude Code')).toBeVisible();
+    await expect(flow('Codex to Main / coordinator 100 recorded tokens. Filter to Codex')).toBeVisible();
+    await expect(flow('Claude Code to Main / coordinator 200 recorded tokens. Filter to Claude Code')).toBeVisible();
     await sectionsPainted(page);
-    await expect(flow('Claude Code to Main / coordinator, 200 recorded tokens. Filter to Claude Code')).toBeFocused();
+    await expect(flow('Claude Code to Main / coordinator 200 recorded tokens. Filter to Claude Code')).toBeFocused();
   });
 
   // existing behaviour
@@ -1126,7 +1126,7 @@ test.describe('Refreshing over shown figures (desktop)', () => {
     await pickUsageSubview(page, 'Overview');
     await sectionsPainted(page);
     const flows = page.locator('#usageTokenFlow .usage-flow-button');
-    const toMain = page.locator('#usageTokenFlow').getByRole('button', { name: 'Claude Code to Main / coordinator, 100 recorded tokens. Filter to Claude Code', exact: true });
+    const toMain = page.locator('#usageTokenFlow').getByRole('button', { name: 'Claude Code to Main / coordinator 100 recorded tokens. Filter to Claude Code', exact: true });
     await expect(flows).toHaveCount(2);
     await toMain.focus();
     await expect(toMain).toBeFocused();
