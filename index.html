@@ -21134,9 +21134,9 @@ function usageRenderTokenFlow(summary, message, read) {
     const count = flow.tokens.toLocaleString();
     // The name already says "at least", so the visible mark is the ≥ alone: a hidden "At least" would clip in the list.
     const lowerBound = usageTokensLowerBound(flow);
-    const name = `${route}, ${lowerBound ? 'at least ' : ''}${count} recorded tokens. Filter to ${usageFlowTool(flow.runtime)}`;
+    const name = `${route} ${lowerBound ? '≥' : ''}${count} recorded tokens${lowerBound ? ', at least' : ''}. Filter to ${usageFlowTool(flow.runtime)}`;
     return html`<li><button type="button" class="btn btn-ghost usage-flow-button" data-usage-flow="${index}" data-usage-place="${route}" data-outcome="${flow.outcome}" aria-label="${name}" aria-description="Share of source: ${layout?.shares[index]}" aria-pressed="${flow.runtime === runtime}"${layout?.edges[index].clip ? html` style="clip-path: url('#usageTokenFlowClip${index}');"` : ''}>
-      <span class="usage-flow-swatch" aria-hidden="true"></span><span class="usage-flow-name">${route}</span><span class="usage-flow-count">${lowerBound ? html`<span class="usage-lower-bound" aria-hidden="true">≥</span>` : ''}<span>${count}</span></span>
+      <span class="usage-flow-swatch" aria-hidden="true"></span><span class="usage-flow-name">${route}</span> <span class="usage-flow-count">${lowerBound ? html`<span class="usage-lower-bound" aria-hidden="true">≥</span>` : ''}<span>${count}</span></span>
       <progress class="usage-flow-track" aria-hidden="true" max="${recordedTokens}" value="${flow.tokens}"></progress>
     </button></li>`;
   });
@@ -21617,7 +21617,7 @@ function usageRenderSessionTurns(timeline, { turns, peak }, selected) {
     });
     return html`<label class="usage-turn-choice">
       <input class="visually-hidden" type="radio" name="usage-session-turn" value="${index}" data-usage-turn="${identity}"${index === selected ? html` checked` : ''}
-        aria-label="${number}, ${label.time}, ${label.model}${changed ? ', Model change' : ''}">
+        aria-description="${label.time}, ${label.model}">
       <span class="usage-turn-stack" aria-hidden="true">${segments}</span>
       <span class="usage-turn-number">${number}</span>
       <span class="usage-turn-change">${changed ? 'Model change' : ''}</span>
